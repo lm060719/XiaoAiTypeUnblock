@@ -40,6 +40,7 @@ object AdaptationStatus {
         HostSymbols.KEYBOARD_SWIPE to "字母下滑快捷操作",
         HostSymbols.KEYBOARD_LETTER_APPEARANCE to "18/14键字母排版",
         HostSymbols.KEYBOARD_SURFACE_TEXT to "候选栏与剪贴板条字色",
+        HostSymbols.KEYBOARD_CANDIDATE_TEXT_SIZE to "统一候选词字号",
         HostSymbols.KEYBOARD_KEY_PREVIEW to "单点字母提示框配色",
         HostSymbols.KEYBOARD_KEY_PREVIEW_FILL to "单点字母提示框配色",
         HostSymbols.KOTLIN_COROUTINES to "虎码/五笔与18/14键引擎",

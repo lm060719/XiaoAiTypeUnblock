@@ -9,6 +9,7 @@ import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.hooks.AiAbilityUnlockHook
 import io.mo.xatype.hooks.AiSafetyHook
+import io.mo.xatype.hooks.CandidateTextSizeHook
 import io.mo.xatype.hooks.ClipboardPermanentHook
 import io.mo.xatype.hooks.ClipboardSensitiveHook
 import io.mo.xatype.hooks.ClipboardSplitHook
@@ -330,6 +331,13 @@ class XiaoAiTypeModule : XposedModule() {
             KeyboardToolbarHeightHook.install(this)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "Error installing KeyboardToolbarHeightHook", t)
+        }
+
+        try {
+            CandidateTextSizeHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_CANDIDATE_TEXT_SIZE, t)
+            XposedUtils.logError(this, "Expanded candidate text size unavailable", t)
         }
 
         AdaptationReporter.report(this, TARGET_PACKAGE, HostSymbols)

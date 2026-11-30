@@ -1,7 +1,7 @@
 package io.mo.xatype.compat
 
 /** Members of the input method (com.xiaomi.type), located by [HostFingerprints]. */
-object HostSymbols : SymbolTable(16, HostFingerprints::resolve) {
+object HostSymbols : SymbolTable(17, HostFingerprints::resolve) {
     const val ONE_HAND_MENU_GRID = "keyboard.oneHandMenuGrid"
     const val ONE_HAND_MENU_CARD = "keyboard.oneHandMenuCard"
     const val ONE_HAND_MENU_PANEL = "keyboard.oneHandMenuPanel"
@@ -49,6 +49,7 @@ object HostSymbols : SymbolTable(16, HostFingerprints::resolve) {
     const val KEYBOARD_SWIPE = "keyboard.swipe"
     const val KEYBOARD_LETTER_APPEARANCE = "keyboard.letterAppearance"
     const val KEYBOARD_SURFACE_TEXT = "keyboard.surfaceText"
+    const val KEYBOARD_CANDIDATE_TEXT_SIZE = "keyboard.candidateTextSize"
     const val AI_SAFETY_PARSERS = "aiSafety.parsers"
     const val VOICE_MODERATION = "voice.moderation"
     const val ASR_ERROR_MAPPER = "asr.errorMapper"
@@ -81,6 +82,7 @@ object HostSymbols : SymbolTable(16, HostFingerprints::resolve) {
         TOOLBAR_HEIGHT, TOOLBAR_TOTAL_HEIGHT, TOOLBAR_HEIGHT_CONSUME, TOOLBAR_HEIGHT_CALLERS,
         KEYBOARD_ENGINE, KEYBOARD_LAYOUT, KEYBOARD_ACTIONS, KEYBOARD_PICKER,
         KEYBOARD_SETTINGS, KEYBOARD_SWIPE, KEYBOARD_LETTER_APPEARANCE, KEYBOARD_SURFACE_TEXT,
+        KEYBOARD_CANDIDATE_TEXT_SIZE,
         T9_SHUANGPIN_INIT, T9_SHUANGPIN_BOOLEAN, T9_SHUANGPIN_STRING, CLOUD_BLACKLIST,
         PANEL_EXPANSION, PANEL_SNAP, PANEL_ANIMATE, PANEL_SPRING,
         UI_MANAGER, UI_MODE, UI_FLOATING, UI_CLOSING, UI_CLOSING_STATE, UI_AI_MODE, PANEL_CLOSE
@@ -101,6 +103,7 @@ object HostSymbols : SymbolTable(16, HostFingerprints::resolve) {
         key == PANEL_CLOSE || key == KEYBOARD_KEY_PREVIEW_FILL ->
             values.isEmpty() || (values.size == 1 && super.validateValues(key, values))
         key == KOTLIN_COROUTINES -> values.size == 3 && super.validateValues(key, values)
+        key == KEYBOARD_CANDIDATE_TEXT_SIZE -> values.size in setOf(1, 3, 5) && super.validateValues(key, values)
         else -> values.size == 1 && super.validateValues(key, values)
     }
 }

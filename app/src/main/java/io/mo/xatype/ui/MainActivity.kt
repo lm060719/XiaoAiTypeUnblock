@@ -450,6 +450,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, KeyboardPositionsActivity::class.java))
             },
             featureSwitch(FeatureCatalog.keyboardHeight).view,
+            featureSwitch(FeatureCatalog.matchExpandedCandidateTextSize).view,
             toolbarHeightRow(),
             bottomSpacingRow()
         ))

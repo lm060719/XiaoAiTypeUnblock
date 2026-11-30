@@ -101,6 +101,7 @@ internal object HostFingerprints {
             HostSymbols.BOTTOM_SPACING_CALLERS) { bottomSpacing(bridge, loader) }
         collector.put(HostSymbols.TOOLBAR_HEIGHT, HostSymbols.TOOLBAR_TOTAL_HEIGHT,
             HostSymbols.TOOLBAR_HEIGHT_CONSUME, HostSymbols.TOOLBAR_HEIGHT_CALLERS) { toolbarHeight(bridge, loader) }
+        collector.put(HostSymbols.KEYBOARD_CANDIDATE_TEXT_SIZE) { listOf(candidateTextSize(bridge)) }
         collector.put(HostSymbols.CLOUD_BLACKLIST) { listOf(listOf(cloudBlacklistAttach(bridge))) }
         collector.put(HostSymbols.PANEL_EXPANSION, HostSymbols.PANEL_SNAP, HostSymbols.PANEL_ANIMATE,
             HostSymbols.PANEL_SPRING) { panelExpansion(bridge, loader) }
@@ -258,6 +259,49 @@ internal object HostFingerprints {
         check(callers.isNotEmpty()) { "top bar height callers" }
         return listOf(listOf(bar.descriptor), listOf(base.descriptor),
             listOf(consume.descriptor), callers)
+    }
+
+    private fun candidateTextSize(bridge: DexKitBridge): List<String> {
+        val collapsed = single(bridge.findMethod {
+            matcher {
+                modifiers(Modifier.STATIC)
+                returnType("long")
+                paramCount(1)
+                addUsingField(FieldMatcher().name("candidate_text_size"))
+            }
+        }, "collapsed candidate text size")
+        val composer = collapsed.paramTypeNames.single()
+        val expanded = single(bridge.findMethod {
+            matcher {
+                returnType("java.lang.Object")
+                paramTypes("java.lang.Object", "java.lang.Object", "java.lang.Object")
+                usingEqStrings("\$this\$BoxWithConstraints")
+                addUsingField(FieldMatcher().name("candidate_page_text_horizontal_padding"))
+            }
+        }, "expanded candidate layout")
+        val fields = expanded.usingFields.map { it.field }
+        val invokes = expanded.invokes
+        if (fields.none { it.name == "candidate_page_text_size" } &&
+            invokes.any { it.descriptor == collapsed.descriptor }) {
+            // Older layouts already use the collapsed getter for the expanded list.
+            return listOf(collapsed.descriptor)
+        }
+        if (fields.none { it.name == "candidate_page_text_size" }) {
+            throw FingerprintMiss("Expanded candidate text size resource missing")
+        }
+        val packedSizeCalls = invokes.filter {
+            it.isMethod && Modifier.isStatic(it.modifiers) && it.returnTypeName == "long"
+        }.distinctBy { it.descriptor }
+        val scale = single(packedSizeCalls.filter { it.paramTypeNames == listOf("long", composer) },
+            "expanded candidate text scaling")
+        val result = listOf(expanded.descriptor, collapsed.descriptor, scale.descriptor)
+        val minima = fields.filter {
+            it.name == "candidate_page_text_size_min" && it.typeName == "int" && Modifier.isStatic(it.modifiers)
+        }.distinctBy { it.descriptor }
+        if (minima.isEmpty()) return result
+        val dimension = single(packedSizeCalls.filter { it.paramTypeNames == listOf("int", composer) },
+            "expanded candidate text dimension")
+        return result + listOf(dimension.descriptor, single(minima, "expanded candidate minimum size").descriptor)
     }
 
     /** JSON parsers of AI smart replies; their input carries `safety_blocked`. */

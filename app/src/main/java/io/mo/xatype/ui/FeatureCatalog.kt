@@ -70,6 +70,9 @@ internal object FeatureCatalog {
 
     val toolbarHeight = Feature(ConfigManager.KEY_TOOLBAR_HEIGHT_ENABLED, "自定义顶部功能栏高度")
 
+    val matchExpandedCandidateTextSize = Feature(ConfigManager.KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE,
+        "统一候选词字号", Detail("让展开列表中的候选词沿用收起时的字号。"))
+
     private fun shortcutTable(kit: SettingsKit): View {
         val context = kit.context
         val table = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

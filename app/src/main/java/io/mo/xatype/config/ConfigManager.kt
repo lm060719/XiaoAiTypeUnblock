@@ -53,6 +53,7 @@ object ConfigManager {
     val HANDWRITING_SIDE_DISTANCE_RANGE get() = ConfigSchema.HANDWRITING_SIDE_DISTANCE_RANGE
     const val KEY_T9_SHUANGPIN = "pref_t9_shuangpin"
     const val KEY_EMOJI_CANDIDATES = "pref_emoji_candidates"
+    const val KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE = "pref_match_expanded_candidate_text_size"
     const val KEY_PERSONAL_DICTIONARY = "pref_personal_dictionary"
     const val KEY_PERSONAL_DICTIONARY_ENTRIES = "pref_personal_dictionary_entries"
     const val KEY_PREDICTION_MODE = "pref_prediction_mode"
@@ -273,6 +274,7 @@ object ConfigManager {
     fun isBottomSpacingEnabled() = bool(KEY_BOTTOM_SPACING_ENABLED)
     fun getBottomSpacing() = int(KEY_BOTTOM_SPACING)
     fun isToolbarHeightEnabled() = bool(KEY_TOOLBAR_HEIGHT_ENABLED)
+    fun shouldMatchExpandedCandidateTextSize() = bool(KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE)
     fun getToolbarHeight() = int(KEY_TOOLBAR_HEIGHT)
     fun isShortcutLabelsEnabled() = bool(KEY_SHORTCUT_LABELS)
     fun getShortcutLabelSize() = int(KEY_SHORTCUT_LABEL_SIZE)
