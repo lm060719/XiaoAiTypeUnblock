@@ -22,7 +22,8 @@ internal object SettingsWindow {
         topBar: View? = null,
         bottomBar: View? = null,
         insetTop: Boolean = true,
-        insetIme: Boolean = true
+        insetIme: Boolean = true,
+        insetNavigation: Boolean = true
     ) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
@@ -63,7 +64,7 @@ internal object SettingsWindow {
                 initialRoot.right + bars.right,
                 initialRoot.bottom + when {
                     typing -> imeBottom
-                    bottomBar == null -> bars.bottom
+                    bottomBar == null && insetNavigation -> bars.bottom
                     else -> 0
                 }
             )

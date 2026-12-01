@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Build
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -111,10 +112,30 @@ internal class SettingsKit(val context: Context) {
 
     private fun addLeading(row: LinearLayout, iconRes: Int?) {
         iconRes ?: return
-        val size = dimen(R.dimen.icon_tile)
-        row.addView(iconTile(iconRes), LinearLayout.LayoutParams(size, size).apply {
+        val size = if (miuiX) dp(24) else dimen(R.dimen.icon_tile)
+        val icon = if (miuiX) ImageView(context).apply {
+            setImageResource(iconRes)
+            imageTintList = ColorStateList.valueOf(color(R.color.text_primary))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        } else iconTile(iconRes)
+        row.addView(icon, LinearLayout.LayoutParams(size, size).apply {
             marginEnd = dimen(R.dimen.space_md)
         })
+    }
+
+    private fun rowText(title: CharSequence, summary: CharSequence?): View {
+        if (!miuiX) return rowTitle(title)
+        val heading = label(title, 16f, R.color.text_primary)
+        if (summary.isNullOrBlank()) return heading
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, dp(10))
+            addView(heading)
+            addView(label(summary, 13f, R.color.text_secondary).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
     }
 
     /** The full explanation of a setting, shown in an [InfoSheet] instead of under its title. */
@@ -155,13 +176,14 @@ internal class SettingsKit(val context: Context) {
         checked: Boolean,
         iconRes: Int? = null,
         detail: Detail? = null,
+        summary: CharSequence? = null,
         onChange: (Boolean) -> Unit
     ): SwitchRow {
         val row = row()
         addLeading(row, iconRes)
         row.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         row.isFocusable = false
-        row.addView(rowTitle(title).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+        row.addView(rowText(title, summary ?: detail?.about).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val target = dimen(R.dimen.settings_touch_height)
         detail?.let { row.addView(infoButton(title, it), LinearLayout.LayoutParams(target, target)) }
@@ -177,7 +199,7 @@ internal class SettingsKit(val context: Context) {
             }
             isChecked = checked
             setPadding(0, 0, 0, 0)
-            contentDescription = title
+            contentDescription = if (miuiX && summary != null) "$title，$summary" else title
             setOnCheckedChangeListener { view, value ->
                 confirmHaptic(view)
                 onChange(value)
@@ -196,11 +218,12 @@ internal class SettingsKit(val context: Context) {
         iconRes: Int? = null,
         detail: Detail? = null,
         value: TextView? = null,
+        summary: CharSequence? = null,
         onClick: () -> Unit
     ): LinearLayout {
         val row = row()
         addLeading(row, iconRes)
-        row.addView(rowTitle(title), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(rowText(title, summary ?: detail?.about), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         value?.let { row.addView(it) }
         val target = dimen(R.dimen.settings_touch_height)
         detail?.let { row.addView(infoButton(title, it), LinearLayout.LayoutParams(target, target)) }

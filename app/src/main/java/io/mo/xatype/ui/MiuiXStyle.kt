@@ -17,8 +17,8 @@ internal object MiuiXStyle {
     }
 
     fun surface(context: Context) = GradientDrawable().apply {
-        setColor(context.getColor(R.color.surface_light))
-        cornerRadius = 24f * context.resources.displayMetrics.density
+        setColor(context.getColor(R.color.miui_surface))
+        cornerRadius = 16f * context.resources.displayMetrics.density
     }
 
     fun styleToolbar(toolbar: Toolbar) {

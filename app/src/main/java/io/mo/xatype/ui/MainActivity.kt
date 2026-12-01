@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -23,7 +24,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
+import android.widget.ImageButton
+import android.view.inputmethod.InputMethodManager
+import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
@@ -52,6 +55,9 @@ class MainActivity : AppCompatActivity() {
     private val indicatorSpring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING) {
         navIndicator.translationX = it
     }
+    private var glassBar: GlassTabBar? = null
+    private lateinit var testRow: View
+    private lateinit var pageContents: List<LinearLayout>
     private var currentTab = TAB_HOME
 
     private lateinit var restartBar: View
@@ -73,18 +79,26 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        // The test keyboard overlays this page; keep its bottom navigation in place.
-        SettingsWindow.apply(window, findViewById(R.id.settingsRoot),
-            topBar = findViewById(R.id.toolbar), bottomBar = findViewById(R.id.navBar),
-            insetIme = false)
         kit = SettingsKit(this)
-        prefs = ConfigManager.getLocalPrefs(this)
+        val root = findViewById<LinearLayout>(R.id.settingsRoot)
+        val toolbar = findViewById<View>(R.id.toolbar)
+        val navBar = findViewById<FrameLayout>(R.id.navBar)
         val testInput = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
+        testRow = testInput.parent as View
         if (kit.miuiX) {
-            (testInput.parent as View).background = MiuiXStyle.surface(this)
+            root.setBackgroundColor(getColor(R.color.miui_canvas))
             findViewById<View>(R.id.pageAppearance).setBackgroundColor(getColor(R.color.miui_canvas))
+            toolbar.visibility = View.GONE
+            navBar.visibility = View.GONE
             findViewById<View>(R.id.toolbarDivider).visibility = View.GONE
+            findViewById<View>(R.id.navigationDivider).visibility = View.GONE
+            testRow.background = MiuiXStyle.surface(this)
+            testRow.visibility = if (savedInstanceState?.getBoolean(STATE_TEST_OPEN) == true) View.VISIBLE else View.GONE
+            SettingsWindow.apply(window, root, insetNavigation = false)
+        } else {
+            SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = navBar, insetIme = false)
         }
+        prefs = ConfigManager.getLocalPrefs(this)
         val clearTest = findViewById<Button>(R.id.clearKeyboardTest)
         clearTest.isEnabled = !testInput.text.isNullOrEmpty()
         testInput.doAfterTextChanged { clearTest.isEnabled = !it.isNullOrEmpty() }
@@ -106,7 +120,7 @@ class MainActivity : AppCompatActivity() {
             Tab("键盘", R.drawable.ic_nav_keyboard_outline, findViewById(R.id.pageKeyboard)),
             Tab("外观", R.drawable.ic_nav_palette, findViewById(R.id.pageAppearance))
         )
-        buildNavigation(findViewById(R.id.navBar))
+        if (kit.miuiX) buildGlassNavigation() else buildNavigation(navBar)
 
         if (savedInstanceState?.getBoolean(STATE_RESTART_PENDING) == true) markRestartNeeded()
         selectTab(savedInstanceState?.getInt(STATE_TAB, TAB_HOME) ?: TAB_HOME, animate = false)
@@ -127,6 +141,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_TEST_OPEN, testRow.visibility == View.VISIBLE && kit.miuiX)
         outState.putInt(STATE_TAB, currentTab)
         outState.putBoolean(STATE_RESTART_PENDING, restartPending)
         appearancePage.saveState(outState)
@@ -187,10 +202,87 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildGlassNavigation() {
+        val host = findViewById<FrameLayout>(R.id.pageHost)
+        val bar = GlassTabBar(this) { selectTab(it) }
+        glassBar = bar
+        pageContents = listOf(R.id.homeContent, R.id.purifyContent, R.id.keyboardContent, R.id.layoutOptions)
+            .map { findViewById(it) }
+        tabs.forEachIndexed { index, tab ->
+            val content = pageContents[index]
+            val side = kit.dp(12)
+            content.setPadding(side, kit.dp(8), side, content.paddingBottom)
+            val header = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = kit.dp(84)
+                setPadding(side, kit.dp(16), 0, 0)
+            }
+            val title = kit.label(tab.label, 30f, R.color.text_primary)
+            ViewCompat.setAccessibilityHeading(title, true)
+            header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            header.addView(ImageButton(this).apply {
+                setImageResource(R.drawable.ic_nav_keyboard_outline)
+                imageTintList = ColorStateList.valueOf(getColor(R.color.text_secondary))
+                background = kit.selectableBackground()
+                contentDescription = "显示或收起键盘测试框"
+                setOnClickListener {
+                    val open = testRow.visibility != View.VISIBLE
+                    testRow.visibility = if (open) View.VISIBLE else View.GONE
+                    val input = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
+                    val ime = getSystemService(InputMethodManager::class.java)
+                    if (open) {
+                        input.requestFocus()
+                        ime.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                    } else {
+                        ime.hideSoftInputFromWindow(input.windowToken, 0)
+                        input.clearFocus()
+                    }
+                }
+            }, LinearLayout.LayoutParams(kit.dp(48), kit.dp(48)))
+            content.addView(header, 0)
+            bar.addTab(tab.label, tab.icon)
+        }
+        val margin = kit.dp(8)
+        host.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = margin
+        })
+        // Inset the scroll view's viewport, keeping clipToPadding off so rows travel behind the dock.
+        val scrolls = listOf(R.id.pageHome, R.id.pagePurify, R.id.pageKeyboard, R.id.appearanceScroll)
+            .map { findViewById<ViewGroup>(it) }
+        val root = findViewById<LinearLayout>(R.id.settingsRoot)
+        root.removeView(restartBar)
+        root.addView(restartBar, root.indexOfChild(host))
+        val panel = findViewById<View>(R.id.overlayPanel)
+        val preview = findViewById<FloatingPreviewCard>(R.id.floatingPreview)
+        host.viewTreeObserver.addOnGlobalLayoutListener {
+            val insets = ViewCompat.getRootWindowInsets(host)
+            val navigation = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            val editing = currentTab == TAB_APPEARANCE && panel.visibility == View.VISIBLE
+            val typing = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            bar.visibility = if (editing || typing) View.INVISIBLE else View.VISIBLE
+            val position = bar.layoutParams as FrameLayout.LayoutParams
+            if (position.bottomMargin != margin + navigation) {
+                position.bottomMargin = margin + navigation
+                bar.layoutParams = position
+            }
+            val clearance = when {
+                typing -> 0
+                editing -> navigation
+                else -> bar.height + position.bottomMargin
+            }
+            preview.bottomClearance = clearance
+            scrolls.forEach {
+                if (it.paddingBottom != clearance) {
+                    it.clipToPadding = false
+                    it.setPadding(it.paddingLeft, it.paddingTop, it.paddingRight, clearance)
+                }
+            }
+        }
+    }
+
     private fun buildNavigation(bar: FrameLayout) {
         val row = bar.findViewById<LinearLayout>(R.id.navTabs)
         navIndicator = bar.findViewById(R.id.navIndicator)
-        if (kit.miuiX) navIndicator.visibility = View.GONE
         val iconSize = kit.dimen(R.dimen.nav_icon_size)
         val verticalPadding = kit.dimen(R.dimen.space_sm)
         tabs.forEachIndexed { index, tab ->
@@ -212,14 +304,7 @@ class MainActivity : AppCompatActivity() {
                 setImageResource(tab.icon)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            if (kit.miuiX) {
-                icon.scaleType = ImageView.ScaleType.CENTER_INSIDE
-                val pad = kit.dp(3)
-                icon.setPadding(pad, pad, pad, pad)
-                item.addView(icon, LinearLayout.LayoutParams(kit.dp(48), iconSize + 2 * pad))
-            } else {
-                item.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
-            }
+            item.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
             val label = kit.resourceLabel(tab.label, R.dimen.nav_label_size, R.color.text_secondary).apply {
                 setPadding(0, kit.dimen(R.dimen.space_xs), 0, 0)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -248,31 +333,35 @@ class MainActivity : AppCompatActivity() {
     private fun selectTab(index: Int, animate: Boolean = true) {
         val previous = currentTab
         currentTab = index.coerceIn(0, tabs.lastIndex)
-        if (kit.miuiX) findViewById<Toolbar>(R.id.toolbar).title = tabs[currentTab].label
+        if (glassBar != null && testRow.parent !== pageContents[currentTab]) {
+            (testRow.parent as ViewGroup).removeView(testRow)
+            pageContents[currentTab].addView(testRow, 1, LinearLayout.LayoutParams(-1, -2))
+        }
         if (currentTab != TAB_APPEARANCE) appearancePage.closePanel()
         tabs.forEachIndexed { i, tab ->
             val show = i == currentTab
             tab.page.visibility = if (show) View.VISIBLE else View.GONE
             if (show && animate && previous != currentTab && ValueAnimator.areAnimatorsEnabled()) {
+                tab.page.animate().cancel()
                 tab.page.alpha = 0f
-                tab.page.animate().alpha(1f).setDuration(150).start()
+                if (kit.miuiX) {
+                    val direction = if (currentTab > previous) 1 else -1
+                    tab.page.translationX = kit.dp(12).toFloat() * direction
+                }
+                tab.page.animate().alpha(1f).translationX(0f).setDuration(if (kit.miuiX) 210L else 150L).start()
             }
         }
         navItems.forEachIndexed { i, item ->
             val selected = i == currentTab
             val tint = getColor(if (selected) R.color.primary else R.color.text_secondary)
-            if (kit.miuiX) {
-                item.icon.background = if (selected) GradientDrawable().apply {
-                    cornerRadius = kit.dp(16).toFloat()
-                    setColor(getColor(R.color.primary_container))
-                } else null
-            }
             item.icon.imageTintList = ColorStateList.valueOf(tint)
             item.label.setTextColor(tint)
             item.label.typeface = if (selected) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
             item.root.isSelected = selected
         }
-        positionNavIndicator(animate && previous != currentTab)
+        val glass = glassBar
+        if (glass == null) positionNavIndicator(animate && previous != currentTab)
+        else glass.select(currentTab, tabs[currentTab].page, animate)
         backToHome.isEnabled = currentTab != TAB_HOME
     }
 
@@ -307,7 +396,14 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setTextColor(getColor(R.color.on_primary))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setBackgroundResource(R.drawable.bg_button_primary)
+            if (kit.miuiX) {
+                setTextColor(getColor(R.color.miui_accent))
+                val pill = GradientDrawable().apply {
+                    cornerRadius = kit.dp(24).toFloat()
+                    setColor(getColor(R.color.primary_container))
+                }
+                background = RippleDrawable(ColorStateList.valueOf(getColor(R.color.ripple)), pill, null)
+            } else setBackgroundResource(R.drawable.bg_button_primary)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener { restartInputMethod() }
@@ -322,17 +418,21 @@ class MainActivity : AppCompatActivity() {
 
         val launcherAlias = ComponentName(this, "$packageName.ui.LauncherAlias")
         kit.group(root, "模块设置", listOf(
-            kit.switchRow("MIUI X 界面风格", kit.miuiX) { enabled ->
+            kit.switchRow("MIUI X 界面风格", kit.miuiX,
+                iconRes = if (kit.miuiX) R.drawable.ic_nav_palette else null,
+                summary = "使用悬浮玻璃导航和分组设置") { enabled ->
                 MiuiXStyle.setEnabled(this, enabled)
                 recreate()
             }.view,
-            prefSwitch(ConfigManager.KEY_VERBOSE_LOG, "输出详细调试日志", needsRestart = false).view,
-            kit.switchRow("启动动画", prefs.getBoolean(ConfigManager.KEY_SPLASH_ANIMATION, true)) { checked ->
+            prefSwitch(ConfigManager.KEY_VERBOSE_LOG, "输出详细调试日志", needsRestart = false, icon = R.drawable.ic_bug).view,
+            kit.switchRow("启动动画", prefs.getBoolean(ConfigManager.KEY_SPLASH_ANIMATION, true),
+                iconRes = if (kit.miuiX) R.drawable.ic_open_in_full else null, summary = "打开设置时播放启动动画") { checked ->
                 prefs.edit().putBoolean(ConfigManager.KEY_SPLASH_ANIMATION, checked).apply()
             }.view,
             // Component state, not a preference: the launcher reads it directly.
             kit.switchRow("隐藏桌面图标",
                 packageManager.getComponentEnabledSetting(launcherAlias) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                iconRes = if (kit.miuiX) R.drawable.ic_nav_home else null,
                 detail = SettingsKit.Detail("隐藏后，可从 LSPosed 管理器的模块列表打开设置。")
             ) { hide ->
                 packageManager.setComponentEnabledSetting(
@@ -354,11 +454,12 @@ class MainActivity : AppCompatActivity() {
 
         updateValue = kit.rowValue("")
         kit.group(root, "版本更新", listOf(
-            kit.navRow("检查更新", value = updateValue) {
+            kit.navRow("检查更新", if (kit.miuiX) R.drawable.ic_shape_import else null, value = updateValue) {
                 val available = updater.available()
                 if (available != null) updater.show(available) else updater.check(manual = true)
             },
-            kit.switchRow("打开设置时自动检查更新", updater.autoCheck) { checked ->
+            kit.switchRow("打开设置时自动检查更新", updater.autoCheck,
+                iconRes = if (kit.miuiX) R.drawable.ic_shape_restore else null, summary = "在应用启动后检查是否有新版本") { checked ->
                 updater.autoCheck = checked
                 if (checked) updater.maybeAutoCheck()
             }.view
@@ -392,8 +493,8 @@ class MainActivity : AppCompatActivity() {
             statusDesc.text = "请安装超级小爱输入法（com.xiaomi.type）"
         }
         statusDot.setBackgroundResource(if (ready) R.drawable.dot_active else R.drawable.dot_inactive)
-        statusCard.background = GradientDrawable().apply {
-            cornerRadius = resources.getDimension(if (kit.miuiX) R.dimen.radius_lg else R.dimen.radius_card)
+        statusCard.background = if (kit.miuiX) MiuiXStyle.surface(this) else GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_card)
             setColor(getColor(if (ready) R.color.status_active_container else R.color.status_inactive_container))
         }
     }
@@ -670,8 +771,10 @@ class MainActivity : AppCompatActivity() {
         title: String,
         detail: SettingsKit.Detail? = null,
         needsRestart: Boolean = true,
+        icon: Int? = null,
         onChange: ((Boolean) -> Unit)? = null
-    ): SettingsKit.SwitchRow = kit.switchRow(title, prefs.getBoolean(key, false), detail = detail) { checked ->
+    ): SettingsKit.SwitchRow = kit.switchRow(title, prefs.getBoolean(key, false),
+        iconRes = if (kit.miuiX) icon else null, detail = detail) { checked ->
         prefs.edit().putBoolean(key, checked).apply()
         if (key == ConfigManager.KEY_SCREENSHOT_CLIPBOARD) {
             contentResolver.notifyChange(ConfigManager.SCREENSHOT_CONFIG_URI, null)
@@ -681,6 +784,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private companion object {
+        const val STATE_TEST_OPEN = "miui_keyboard_test_open"
         const val STATE_TAB = "main_tab"
         const val STATE_RESTART_PENDING = "restart_pending"
         const val TAB_HOME = 0

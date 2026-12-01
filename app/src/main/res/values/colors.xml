@@ -18,6 +18,12 @@
     <color name="status_inactive_container">#FFF3DD</color>
     <color name="overlay_scrim">#66000000</color>
     <color name="ripple">#1F0066FF</color>
-    <color name="miui_canvas">#F3F3F3</color>
+    <color name="miui_canvas">#F4F5F8</color>
     <color name="miui_switch_off">#D4D5D8</color>
+    <color name="miui_surface">#FFFFFF</color>
+    <color name="miui_glass_tint">#BADDE1EB</color>
+    <color name="miui_glass_lens">#72FFFFFF</color>
+    <color name="miui_glass_rim">#AFFFFFFF</color>
+    <color name="miui_accent">#315C99</color>
+    <color name="miui_switch_knob">#FFFFFF</color>
 </resources>

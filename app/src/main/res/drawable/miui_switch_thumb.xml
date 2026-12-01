@@ -1,6 +1,14 @@
-<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="3dp">
-    <shape android:shape="oval">
-        <size android:width="22dp" android:height="22dp" />
-        <solid android:color="@android:color/white" />
-    </shape>
-</inset>
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <size android:width="24dp" android:height="28dp" />
+            <solid android:color="@android:color/transparent" />
+        </shape>
+    </item>
+    <item android:width="19dp" android:height="19dp" android:gravity="center">
+        <shape android:shape="oval">
+            <solid android:color="@color/miui_switch_knob" />
+        </shape>
+    </item>
+</layer-list>

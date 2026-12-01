@@ -28,6 +28,13 @@ class FloatingPreviewCard @JvmOverloads constructor(
     /** Called when the card is tapped rather than dragged. */
     var onTap: (() -> Unit)? = null
 
+    var bottomClearance = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            placeFromFractions()
+        }
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val margin = resources.getDimension(R.dimen.floating_margin)
     private var prefs: SharedPreferences? = null
@@ -109,7 +116,7 @@ class FloatingPreviewCard @JvmOverloads constructor(
 
     private fun rangeY(): Range? {
         val p = parent as? View ?: return null
-        return if (p.height == 0 || height == 0) null else range(p.height, height)
+        return if (p.height == 0 || height == 0) null else range(p.height - bottomClearance, height)
     }
 
     private fun placeFromFractions() {

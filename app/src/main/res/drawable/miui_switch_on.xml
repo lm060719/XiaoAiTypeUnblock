@@ -1,5 +1,5 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/primary" />
+    <solid android:color="@color/miui_accent" />
     <size android:width="48dp" android:height="28dp" />
     <corners android:radius="14dp" />
 </shape>
