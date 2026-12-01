@@ -27,8 +27,9 @@ import kotlin.math.sin
 internal class ShapeUiStyle(val context: Context) {
     val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     private fun color(id: Int) = ContextCompat.getColor(context, id)
-    val background = color(R.color.shape_background)
-    val surface = color(R.color.shape_surface)
+    private val miuiX = MiuiXStyle.enabled(context)
+    val background = color(if (miuiX) R.color.miui_canvas else R.color.shape_background)
+    val surface = color(if (miuiX) R.color.surface_light else R.color.shape_surface)
     val primary = color(R.color.shape_primary)
     val secondary = color(R.color.shape_secondary)
     val outline = color(R.color.shape_outline)

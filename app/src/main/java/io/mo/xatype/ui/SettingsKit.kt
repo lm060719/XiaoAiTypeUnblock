@@ -22,6 +22,8 @@ import kotlin.math.roundToInt
 /** Builds the grouped settings rows shared by the main tabs. Every size and color comes from resources. */
 internal class SettingsKit(val context: Context) {
 
+    val miuiX = MiuiXStyle.enabled(context)
+
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
     fun dimen(res: Int): Int = context.resources.getDimensionPixelSize(res)
     fun color(res: Int): Int = context.getColor(res)
@@ -40,7 +42,7 @@ internal class SettingsKit(val context: Context) {
         if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    fun sectionHeader(title: String, first: Boolean = false) = label(title, 13f, R.color.text_secondary, bold = true).apply {
+    fun sectionHeader(title: String, first: Boolean = false) = label(title, if (miuiX) 14f else 13f, R.color.text_secondary, bold = true).apply {
         setPadding(dimen(R.dimen.space_xs), if (first) dimen(R.dimen.space_sm) else dimen(R.dimen.space_xl),
             dimen(R.dimen.space_xs), dimen(R.dimen.space_sm))
         ViewCompat.setAccessibilityHeading(this, true)
@@ -48,7 +50,7 @@ internal class SettingsKit(val context: Context) {
 
     fun card() = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundResource(R.drawable.bg_card)
+        if (miuiX) background = MiuiXStyle.surface(context) else setBackgroundResource(R.drawable.bg_card)
         clipToOutline = true
     }
 
@@ -65,7 +67,7 @@ internal class SettingsKit(val context: Context) {
         title?.let { parent.addView(sectionHeader(it, first)) }
         val card = card()
         rows.forEachIndexed { index, row ->
-            if (index > 0) card.addView(divider())
+            if (index > 0 && !miuiX) card.addView(divider())
             card.addView(row)
         }
         parent.addView(card)
@@ -75,7 +77,7 @@ internal class SettingsKit(val context: Context) {
     fun row() = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(60)
+        minimumHeight = dp(if (miuiX) 64 else 60)
         val padding = dimen(R.dimen.settings_row_padding)
         setPadding(padding, dimen(R.dimen.space_xs), padding, dimen(R.dimen.space_xs))
         isClickable = true
@@ -164,6 +166,15 @@ internal class SettingsKit(val context: Context) {
         val target = dimen(R.dimen.settings_touch_height)
         detail?.let { row.addView(infoButton(title, it), LinearLayout.LayoutParams(target, target)) }
         val switch = SwitchCompat(context).apply {
+            if (miuiX) {
+                setTrackResource(R.drawable.miui_switch_track)
+                setThumbResource(R.drawable.miui_switch_thumb)
+                trackTintList = null
+                thumbTintList = null
+                switchMinWidth = dp(48)
+                splitTrack = false
+                showText = false
+            }
             isChecked = checked
             setPadding(0, 0, 0, 0)
             contentDescription = title

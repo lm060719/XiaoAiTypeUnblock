@@ -6,6 +6,8 @@ import android.os.Build
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
+import androidx.appcompat.widget.Toolbar
+import io.mo.xatype.R
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -42,6 +44,10 @@ internal object SettingsWindow {
             isAppearanceLightNavigationBars = !dark
         }
 
+        if (topBar is Toolbar && MiuiXStyle.enabled(root.context)) {
+            root.setBackgroundColor(root.context.getColor(R.color.miui_canvas))
+            MiuiXStyle.styleToolbar(topBar)
+        }
         val initialRoot = InitialBounds(root)
         val initialTop = topBar?.let(::InitialBounds)
         val initialBottom = bottomBar?.let(::InitialBounds)
@@ -69,7 +75,7 @@ internal object SettingsWindow {
         root.doOnAttach { ViewCompat.requestApplyInsets(it) }
     }
 
-    private fun isToolbar(view: View) = view is androidx.appcompat.widget.Toolbar || view is android.widget.Toolbar
+    private fun isToolbar(view: View) = view is Toolbar || view is android.widget.Toolbar
 
     /** Insets are always relative to the original padding and height, never to the last dispatch. */
     private class InitialBounds(view: View) {

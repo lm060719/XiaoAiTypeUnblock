@@ -18,4 +18,6 @@
     <color name="status_inactive_container">#FFF3DD</color>
     <color name="overlay_scrim">#66000000</color>
     <color name="ripple">#1F0066FF</color>
+    <color name="miui_canvas">#F3F3F3</color>
+    <color name="miui_switch_off">#D4D5D8</color>
 </resources>

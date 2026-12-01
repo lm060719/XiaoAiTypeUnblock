@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
@@ -79,6 +80,11 @@ class MainActivity : AppCompatActivity() {
         kit = SettingsKit(this)
         prefs = ConfigManager.getLocalPrefs(this)
         val testInput = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
+        if (kit.miuiX) {
+            (testInput.parent as View).background = MiuiXStyle.surface(this)
+            findViewById<View>(R.id.pageAppearance).setBackgroundColor(getColor(R.color.miui_canvas))
+            findViewById<View>(R.id.toolbarDivider).visibility = View.GONE
+        }
         val clearTest = findViewById<Button>(R.id.clearKeyboardTest)
         clearTest.isEnabled = !testInput.text.isNullOrEmpty()
         testInput.doAfterTextChanged { clearTest.isEnabled = !it.isNullOrEmpty() }
@@ -184,6 +190,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildNavigation(bar: FrameLayout) {
         val row = bar.findViewById<LinearLayout>(R.id.navTabs)
         navIndicator = bar.findViewById(R.id.navIndicator)
+        if (kit.miuiX) navIndicator.visibility = View.GONE
         val iconSize = kit.dimen(R.dimen.nav_icon_size)
         val verticalPadding = kit.dimen(R.dimen.space_sm)
         tabs.forEachIndexed { index, tab ->
@@ -205,7 +212,14 @@ class MainActivity : AppCompatActivity() {
                 setImageResource(tab.icon)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            item.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
+            if (kit.miuiX) {
+                icon.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                val pad = kit.dp(3)
+                icon.setPadding(pad, pad, pad, pad)
+                item.addView(icon, LinearLayout.LayoutParams(kit.dp(48), iconSize + 2 * pad))
+            } else {
+                item.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
+            }
             val label = kit.resourceLabel(tab.label, R.dimen.nav_label_size, R.color.text_secondary).apply {
                 setPadding(0, kit.dimen(R.dimen.space_xs), 0, 0)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -234,6 +248,7 @@ class MainActivity : AppCompatActivity() {
     private fun selectTab(index: Int, animate: Boolean = true) {
         val previous = currentTab
         currentTab = index.coerceIn(0, tabs.lastIndex)
+        if (kit.miuiX) findViewById<Toolbar>(R.id.toolbar).title = tabs[currentTab].label
         if (currentTab != TAB_APPEARANCE) appearancePage.closePanel()
         tabs.forEachIndexed { i, tab ->
             val show = i == currentTab
@@ -246,6 +261,12 @@ class MainActivity : AppCompatActivity() {
         navItems.forEachIndexed { i, item ->
             val selected = i == currentTab
             val tint = getColor(if (selected) R.color.primary else R.color.text_secondary)
+            if (kit.miuiX) {
+                item.icon.background = if (selected) GradientDrawable().apply {
+                    cornerRadius = kit.dp(16).toFloat()
+                    setColor(getColor(R.color.primary_container))
+                } else null
+            }
             item.icon.imageTintList = ColorStateList.valueOf(tint)
             item.label.setTextColor(tint)
             item.label.typeface = if (selected) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
@@ -269,7 +290,7 @@ class MainActivity : AppCompatActivity() {
         }
         statusDot = View(this)
         titleRow.addView(statusDot, LinearLayout.LayoutParams(kit.dp(12), kit.dp(12)))
-        statusTitle = kit.label("", 17f, R.color.text_primary, bold = true).apply {
+        statusTitle = kit.label("", if (kit.miuiX) 22f else 17f, R.color.text_primary, bold = true).apply {
             setPadding(kit.dimen(R.dimen.space_sm), 0, 0, 0)
             ViewCompat.setAccessibilityHeading(this, true)
         }
@@ -301,6 +322,10 @@ class MainActivity : AppCompatActivity() {
 
         val launcherAlias = ComponentName(this, "$packageName.ui.LauncherAlias")
         kit.group(root, "模块设置", listOf(
+            kit.switchRow("MIUI X 界面风格", kit.miuiX) { enabled ->
+                MiuiXStyle.setEnabled(this, enabled)
+                recreate()
+            }.view,
             prefSwitch(ConfigManager.KEY_VERBOSE_LOG, "输出详细调试日志", needsRestart = false).view,
             kit.switchRow("启动动画", prefs.getBoolean(ConfigManager.KEY_SPLASH_ANIMATION, true)) { checked ->
                 prefs.edit().putBoolean(ConfigManager.KEY_SPLASH_ANIMATION, checked).apply()
@@ -368,7 +393,7 @@ class MainActivity : AppCompatActivity() {
         }
         statusDot.setBackgroundResource(if (ready) R.drawable.dot_active else R.drawable.dot_inactive)
         statusCard.background = GradientDrawable().apply {
-            cornerRadius = resources.getDimension(R.dimen.radius_card)
+            cornerRadius = resources.getDimension(if (kit.miuiX) R.dimen.radius_lg else R.dimen.radius_card)
             setColor(getColor(if (ready) R.color.status_active_container else R.color.status_inactive_container))
         }
     }
