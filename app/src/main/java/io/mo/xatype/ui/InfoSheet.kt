@@ -21,6 +21,7 @@ import io.mo.xatype.R
 
 /** Settings explanations and choices share the same themed, scrollable bottom sheet. */
 internal object InfoSheet {
+    class Action(val label: String, val onClick: () -> Unit)
 
     fun show(context: Context, title: CharSequence, detail: SettingsKit.Detail) {
         val kit = SettingsKit(context)
@@ -76,12 +77,17 @@ internal object InfoSheet {
      * A sheet with [body] plus a primary button above the dismiss button. [onPrimary] gets the
      * button, so long work can show progress on it; the sheet stays open until dismissed.
      */
-    fun withAction(context: Context, title: CharSequence, body: View, primary: String, dismiss: String,
-                   onPrimary: (Button) -> Unit): Dialog =
-        present(context, title, body, dismiss, primary, onPrimary)
+    fun withAction(
+        context: Context, title: CharSequence, body: View, primary: String, dismiss: String,
+        onDismissAction: (() -> Unit)? = null, extraAction: Action? = null,
+        onPrimary: (Button) -> Unit,
+    ): Dialog = present(context, title, body, dismiss, primary, onPrimary, onDismissAction, extraAction)
 
-    private fun present(context: Context, title: CharSequence, body: View, action: String,
-                        primary: String? = null, onPrimary: ((Button) -> Unit)? = null): Dialog {
+    private fun present(
+        context: Context, title: CharSequence, body: View, action: String,
+        primary: String? = null, onPrimary: ((Button) -> Unit)? = null,
+        onDismissAction: (() -> Unit)? = null, extraAction: Action? = null,
+    ): Dialog {
         val kit = SettingsKit(context)
         val sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,7 +111,10 @@ internal object InfoSheet {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(body)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            // Keep all three actions visible when the update notes fill a short window.
+            if (extraAction != null) weight = 1f
+        })
 
         val dialog = Sheet(context, sheet)
         if (primary != null && onPrimary != null) sheet.addView(Button(context).apply {
@@ -117,23 +126,32 @@ internal object InfoSheet {
             kit.primaryButton(this)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
-            setOnClickListener { onPrimary(this) }
+            setOnClickListener { if (!dialog.leaving) onPrimary(this) }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = kit.dimen(R.dimen.space_xl)
         })
-        sheet.addView(Button(context).apply {
-            text = action
-            textSize = 15f
-            isAllCaps = false
-            setTextColor(kit.color(R.color.primary))
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setBackgroundResource(R.drawable.bg_button_outlined)
-            stateListAnimator = null
-            minHeight = kit.dimen(R.dimen.settings_touch_height)
-            setOnClickListener { dialog.cancel() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = kit.dimen(if (primary != null) R.dimen.space_sm else R.dimen.space_xl)
-        })
+        fun addDismissButton(label: String, spacing: Int, onClick: (() -> Unit)?) {
+            sheet.addView(Button(context).apply {
+                text = label
+                textSize = 15f
+                isAllCaps = false
+                setTextColor(kit.color(R.color.primary))
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setBackgroundResource(R.drawable.bg_button_outlined)
+                stateListAnimator = null
+                minHeight = kit.dimen(R.dimen.settings_touch_height)
+                setOnClickListener {
+                    if (dialog.leaving) return@setOnClickListener
+                    onClick?.let { action ->
+                        SettingsKit.confirmHaptic(this)
+                        action()
+                    }
+                    dialog.cancel()
+                }
+            }, spaced(kit, spacing))
+        }
+        addDismissButton(action, if (primary != null) R.dimen.space_sm else R.dimen.space_xl, onDismissAction)
+        extraAction?.let { addDismissButton(it.label, R.dimen.space_sm, it.onClick) }
         dialog.show()
         return dialog
     }
@@ -155,7 +173,14 @@ internal object InfoSheet {
     /** Scrolls only once its content is taller than [maxHeight]. */
     private class BoundedScrollView(context: Context, private val maxHeight: Int) : ScrollView(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
+            val heightSpec = when (MeasureSpec.getMode(heightMeasureSpec)) {
+                MeasureSpec.EXACTLY -> heightMeasureSpec
+                MeasureSpec.AT_MOST -> MeasureSpec.makeMeasureSpec(
+                    minOf(maxHeight, MeasureSpec.getSize(heightMeasureSpec)), MeasureSpec.AT_MOST,
+                )
+                else -> MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
+            }
+            super.onMeasure(widthMeasureSpec, heightSpec)
         }
     }
 
@@ -164,7 +189,8 @@ internal object InfoSheet {
         private val spring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING) {
             panel.translationY = it
         }
-        private var leaving = false
+        var leaving = false
+            private set
 
         init {
             requestWindowFeature(Window.FEATURE_NO_TITLE)

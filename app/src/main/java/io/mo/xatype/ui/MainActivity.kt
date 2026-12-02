@@ -75,6 +75,7 @@ class MainActivity : SettingsActivity() {
     private lateinit var statusDesc: TextView
     private lateinit var updater: AppUpdater
     private lateinit var updateValue: TextView
+    private var splashShowing = false
 
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = selectTab(TAB_HOME)
@@ -107,7 +108,7 @@ class MainActivity : SettingsActivity() {
         clearTest.isEnabled = !testInput.text.isNullOrEmpty()
         testInput.doAfterTextChanged { clearTest.isEnabled = !it.isNullOrEmpty() }
         clearTest.setOnClickListener { testInput.text?.clear() }
-        updater = AppUpdater(this, ::refreshUpdate)
+        updater = AppUpdater(this, ::refreshUpdate) { !splashShowing }
 
         initRestartBar()
         // Registered first so the appearance panel's own back handling wins while it is open.
@@ -141,7 +142,12 @@ class MainActivity : SettingsActivity() {
         super.onResume()
         // Reports arrive whenever the input method restarts.
         refreshStatus()
-        updater.maybeAutoCheck()
+        updater.onResume()
+    }
+
+    override fun onPause() {
+        updater.onPause()
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -162,6 +168,7 @@ class MainActivity : SettingsActivity() {
     // ------------------------------------------------------------ chrome
 
     private fun showSplash() {
+        splashShowing = true
         val content = findViewById<ViewGroup>(android.R.id.content)
         val main = content.getChildAt(0)
         main.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -175,7 +182,11 @@ class MainActivity : SettingsActivity() {
                 pageHost.translationY = it
             }.start(rise, 0f)
         }
-        splash.onFinished = { content.removeView(splash) }
+        splash.onFinished = {
+            content.removeView(splash)
+            splashShowing = false
+            updater.maybeShowAvailable()
+        }
         content.addView(splash, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 

@@ -17,11 +17,14 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Toast
+import androidx.core.content.edit
 import androidx.core.content.FileProvider
 import io.mo.xatype.BuildConfig
 import io.mo.xatype.R
 import io.mo.xatype.dict.OnlineDictClient
 import io.mo.xatype.update.AppUpdateClient
+import io.mo.xatype.update.UPDATE_SNOOZE_MS
+import io.mo.xatype.update.shouldShowUpdateReminder
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -31,11 +34,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Checks the module's GitHub Releases, shows the release notes, then downloads, verifies and
  * hands the APK to the system installer. The latest release found is cached for offline display.
  */
-internal class AppUpdater(private val activity: Activity, private val onChanged: () -> Unit) {
+internal class AppUpdater(
+    private val activity: Activity,
+    private val onChanged: () -> Unit,
+    private val canShowAutomatically: () -> Boolean,
+) {
     private val kit = SettingsKit(activity)
     private val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val worker = Executors.newSingleThreadExecutor()
+    private var resumed = false
     private var checking = false
+    private var activeDialog: Dialog? = null
     private var downloading: AtomicBoolean? = null
 
     var autoCheck: Boolean
@@ -59,12 +68,32 @@ internal class AppUpdater(private val activity: Activity, private val onChanged:
         )
     }
 
-    /** Checks quietly when enabled and the last check is older than [AUTO_INTERVAL_MS]. */
+    fun onResume() {
+        resumed = true
+        maybeAutoCheck()
+    }
+
+    fun onPause() {
+        resumed = false
+    }
+
+    /** Refreshes the release if due, otherwise uses the cached release for automatic reminders. */
     fun maybeAutoCheck() {
         if (!autoCheck) return
         val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-        if (System.currentTimeMillis() - last in 0 until AUTO_INTERVAL_MS) return
-        check(manual = false)
+        if (System.currentTimeMillis() - last in 0 until AUTO_INTERVAL_MS) {
+            maybeShowAvailable()
+        } else {
+            check(manual = false)
+        }
+    }
+
+    fun maybeShowAvailable() {
+        if (!autoCheck || checking || !resumed || !canShowAutomatically()) return
+        val release = available() ?: return
+        val ignoredTags = prefs.getStringSet(KEY_IGNORED_TAGS, null).orEmpty()
+        val snoozedUntil = prefs.getLong(KEY_SNOOZED_UNTIL, 0L)
+        if (shouldShowUpdateReminder(release.tag, ignoredTags, snoozedUntil, System.currentTimeMillis())) show(release)
     }
 
     /** A manual check reports its outcome and opens the notes when an update exists. */
@@ -80,16 +109,18 @@ internal class AppUpdater(private val activity: Activity, private val onChanged:
                 result.onSuccess { release ->
                     store(release)
                     onChanged()
-                    if (!manual) return@onSuccess
+                    if (!manual || !resumed) return@onSuccess
                     if (AppUpdateClient.isNewer(release.tag, BuildConfig.VERSION_NAME)) show(release)
                     else toast("已是最新版本（${BuildConfig.VERSION_NAME}）")
-                }.onFailure { if (manual) toast(OnlineDictClient.describe(it)) }
+                }.onFailure { if (manual && resumed) toast(OnlineDictClient.describe(it)) }
+                if (!manual) maybeShowAvailable()
             }
         }
     }
 
     fun destroy() {
         downloading?.set(true)
+        activeDialog?.dismiss()
         worker.shutdownNow()
     }
 
@@ -110,6 +141,7 @@ internal class AppUpdater(private val activity: Activity, private val onChanged:
 
     /** The release notes sheet with the update button. */
     fun show(release: AppUpdateClient.Release) {
+        if (!resumed || activity.isFinishing || activity.isDestroyed || activeDialog != null) return
         val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val meta = buildList {
             add("${BuildConfig.VERSION_NAME} → ${release.tag}")
@@ -135,7 +167,16 @@ internal class AppUpdater(private val activity: Activity, private val onChanged:
         }, spaced(R.dimen.space_md))
 
         lateinit var dialog: Dialog
-        dialog = InfoSheet.withAction(activity, "发现新版本 ${release.tag}", body, "下载并安装", "稍后") { button ->
+        dialog = InfoSheet.withAction(
+            activity, "发现新版本 ${release.tag}", body, "下载并安装", "以后再说",
+            onDismissAction = {
+                prefs.edit { putLong(KEY_SNOOZED_UNTIL, System.currentTimeMillis() + UPDATE_SNOOZE_MS) }
+            },
+            extraAction = InfoSheet.Action("忽略本次更新") {
+                val ignored = prefs.getStringSet(KEY_IGNORED_TAGS, null).orEmpty() + release.tag
+                prefs.edit { putStringSet(KEY_IGNORED_TAGS, ignored) }
+            },
+        ) { button ->
             if (downloading != null) return@withAction
             fun report(message: String, failed: Boolean) {
                 status.visibility = android.view.View.VISIBLE
@@ -187,7 +228,11 @@ internal class AppUpdater(private val activity: Activity, private val onChanged:
                 }
             }
         }
-        dialog.setOnDismissListener { downloading?.set(true) }
+        activeDialog = dialog
+        dialog.setOnDismissListener {
+            downloading?.set(true)
+            activeDialog = null
+        }
     }
 
     private fun apkFile(release: AppUpdateClient.Release): File {
@@ -267,6 +312,8 @@ internal class AppUpdater(private val activity: Activity, private val onChanged:
         const val AUTO_INTERVAL_MS = 60 * 60 * 1000L
         const val KEY_AUTO_CHECK = "auto_check"
         const val KEY_LAST_CHECK = "last_check"
+        const val KEY_IGNORED_TAGS = "ignored_tags"
+        const val KEY_SNOOZED_UNTIL = "snoozed_until"
         const val KEY_TAG = "tag"
         const val KEY_NAME = "name"
         const val KEY_NOTES = "notes"

@@ -7,6 +7,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppUpdateTest {
+    @Test fun `ignoring a release still allows reminders for a later release`() {
+        val ignored = setOf("2.2.5", "2.2.6")
+        assertFalse(shouldShowUpdateReminder("2.2.6", ignored, snoozedUntil = 0L, now = 1L))
+        assertFalse(shouldShowUpdateReminder("2.2.5", ignored, snoozedUntil = 0L, now = 1L))
+        assertTrue(shouldShowUpdateReminder("2.2.7", ignored, snoozedUntil = 0L, now = 1L))
+    }
+
+    @Test fun `postponing blocks automatic reminders for 24 hours including newer releases`() {
+        val postponedAt = 1_000L
+        val snoozedUntil = postponedAt + UPDATE_SNOOZE_MS
+        val lastMillisecond = postponedAt + 86_399_999L
+        val nextDay = postponedAt + 86_400_000L
+        assertFalse(shouldShowUpdateReminder("2.2.6", emptySet(), snoozedUntil, lastMillisecond))
+        assertFalse(shouldShowUpdateReminder("2.2.7", emptySet(), snoozedUntil, lastMillisecond))
+        assertTrue(shouldShowUpdateReminder("2.2.7", emptySet(), snoozedUntil, nextDay))
+        assertFalse(shouldShowUpdateReminder("2.2.6", setOf("2.2.6"), snoozedUntil, nextDay))
+    }
+
     @Test fun `versions compare numerically and ignore prefixes and suffixes`() {
         assertTrue(AppUpdateClient.isNewer("2.2.3", "2.2.2"))
         assertTrue(AppUpdateClient.isNewer("v2.10.0", "2.9.9"))
