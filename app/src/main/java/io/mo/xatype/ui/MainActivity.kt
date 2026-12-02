@@ -239,19 +239,7 @@ class MainActivity : SettingsActivity() {
                 imageTintList = ColorStateList.valueOf(getColor(R.color.text_secondary))
                 background = kit.selectableBackground()
                 contentDescription = "显示或收起键盘测试框"
-                setOnClickListener {
-                    val open = testRow.visibility != View.VISIBLE
-                    testRow.visibility = if (open) View.VISIBLE else View.GONE
-                    val input = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
-                    val ime = getSystemService(InputMethodManager::class.java)
-                    if (open) {
-                        input.requestFocus()
-                        ime.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
-                    } else {
-                        ime.hideSoftInputFromWindow(input.windowToken, 0)
-                        input.clearFocus()
-                    }
-                }
+                setOnClickListener { toggleKeyboardTest() }
             }, LinearLayout.LayoutParams(kit.dp(48), kit.dp(48)))
             content.addView(header, 0)
         }
@@ -311,6 +299,25 @@ class MainActivity : SettingsActivity() {
         host.viewTreeObserver.addOnGlobalLayoutListener { updateClearance() }
     }
 
+    private fun toggleKeyboardTest() {
+        // Resolve from the activity, not the ImageButton's apply receiver.
+        val input = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
+        val ime = getSystemService(InputMethodManager::class.java)
+        if (testRow.visibility != View.VISIBLE) {
+            testRow.visibility = View.VISIBLE
+            input.requestFocus()
+            input.post {
+                if (input.isShown && input.hasFocus()) {
+                    ime?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        } else {
+            ime?.hideSoftInputFromWindow(input.windowToken, 0)
+            input.clearFocus()
+            testRow.visibility = View.GONE
+        }
+    }
+
     private fun buildNavigation(bar: FrameLayout) {
         val row = bar.findViewById<LinearLayout>(R.id.navTabs)
         navIndicator = bar.findViewById(R.id.navIndicator)
@@ -366,7 +373,9 @@ class MainActivity : SettingsActivity() {
         currentTab = index.coerceIn(0, tabs.lastIndex)
         if (kit.miuiX && testRow.parent !== pageContents[currentTab]) {
             (testRow.parent as ViewGroup).removeView(testRow)
-            pageContents[currentTab].addView(testRow, 1, LinearLayout.LayoutParams(-1, -2))
+            pageContents[currentTab].addView(testRow, 1, LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = kit.dimen(R.dimen.space_md)
+            })
         }
         if (currentTab != TAB_APPEARANCE) appearancePage.closePanel()
         tabs.forEachIndexed { i, tab ->

@@ -974,7 +974,7 @@ class AppearancePage(
         row.addView(label(title, 14f, R.color.text_primary).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val switch = SwitchCompat(this).apply {
+        val switch = kit.themedSwitch().apply {
             isChecked = checked
             contentDescription = title
             minHeight = kit.dimen(R.dimen.settings_touch_height)

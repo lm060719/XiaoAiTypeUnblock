@@ -6,6 +6,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -131,13 +132,16 @@ internal object InfoSheet {
             topMargin = kit.dimen(R.dimen.space_xl)
         })
         fun addDismissButton(label: String, spacing: Int, onClick: (() -> Unit)?) {
+            val accent = kit.color(R.color.primary)
             sheet.addView(Button(context).apply {
                 text = label
                 textSize = 15f
                 isAllCaps = false
-                setTextColor(kit.color(R.color.primary))
+                setTextColor(accent)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setBackgroundResource(R.drawable.bg_button_outlined)
+                // Tint the outline layer while preserving the ripple and the transparent center.
+                (background.mutate() as RippleDrawable).getDrawable(0).setTint(accent)
                 stateListAnimator = null
                 minHeight = kit.dimen(R.dimen.settings_touch_height)
                 setOnClickListener {

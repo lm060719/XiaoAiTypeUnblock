@@ -16,7 +16,7 @@ import io.mo.xatype.R
 
 internal enum class ThemeOption(val label: String, val default: Boolean) {
     MONET("启用 Monet 颜色", false), BLUR("模糊", true), FLOAT("悬浮底栏", true),
-    GLASS("液态玻璃", true), BADGES("导航栏角标", true),
+    GLASS("液态玻璃", true),
     PREDICT("预测性返回手势", false), SWIPE("横移返回手势", true)
 }
 

@@ -79,8 +79,7 @@ class ManagerThemeActivity : SettingsActivity() {
             })
         section(toggle(ThemeOption.BLUR, "模糊顶栏和底栏后方的内容", Build.VERSION.SDK_INT >= 33),
             toggle(ThemeOption.FLOAT, "将底栏悬浮在页面上方"),
-            toggle(ThemeOption.GLASS, "在悬浮底栏使用玻璃折射效果", themeOptions[ThemeOption.FLOAT] && Build.VERSION.SDK_INT >= 33),
-            toggle(ThemeOption.BADGES, "显示净化和键盘页已开启的功能数"))
+            toggle(ThemeOption.GLASS, "在悬浮底栏使用玻璃折射效果", themeOptions[ThemeOption.FLOAT] && Build.VERSION.SDK_INT >= 33))
         section(toggle(ThemeOption.PREDICT, "返回时随系统手势进度预览动画", Build.VERSION.SDK_INT >= 34),
             toggle(ThemeOption.SWIPE, "从屏幕边缘向内滑动返回"))
         val host = ComposeView(this)
@@ -145,7 +144,6 @@ class ManagerThemeActivity : SettingsActivity() {
             ThemeOption.BLUR -> R.drawable.ic_drag_indicator
             ThemeOption.FLOAT -> R.drawable.ic_nav_keyboard_outline
             ThemeOption.GLASS -> R.drawable.ic_miuix_palette
-            ThemeOption.BADGES -> R.drawable.ic_info
             ThemeOption.PREDICT -> R.drawable.ic_shape_restore
             ThemeOption.SWIPE -> R.drawable.ic_arrow_back
         }

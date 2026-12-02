@@ -8,7 +8,7 @@
     </item>
     <item android:width="19dp" android:height="19dp" android:gravity="center">
         <shape android:shape="oval">
-            <solid android:color="@color/miui_switch_knob" />
+            <solid android:color="@color/miui_switch_thumb_fill" />
         </shape>
     </item>
 </layer-list>

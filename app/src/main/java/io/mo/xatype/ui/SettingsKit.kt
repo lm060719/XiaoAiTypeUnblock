@@ -182,6 +182,21 @@ internal class SettingsKit(val context: Context) {
 
     class SwitchRow(val view: LinearLayout, val switch: SwitchCompat)
 
+    fun themedSwitch() = SwitchCompat(context).apply {
+        if (miuiX) {
+            setTrackResource(R.drawable.miui_switch_track)
+            setThumbResource(R.drawable.miui_switch_thumb)
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(color(R.color.primary), color(R.color.miui_switch_off)),
+            )
+            thumbTintList = null
+            switchMinWidth = dp(48)
+            splitTrack = false
+            showText = false
+        }
+    }
+
     /** The whole row toggles; [onChange] fires on every change after creation. */
     fun switchRow(
         title: CharSequence,
@@ -199,16 +214,7 @@ internal class SettingsKit(val context: Context) {
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val target = dimen(R.dimen.settings_touch_height)
         detail?.let { row.addView(infoButton(title, it), LinearLayout.LayoutParams(target, target)) }
-        val switch = SwitchCompat(context).apply {
-            if (miuiX) {
-                setTrackResource(R.drawable.miui_switch_track)
-                setThumbResource(R.drawable.miui_switch_thumb)
-                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(appearance.accent, color(R.color.miui_switch_off)))
-                thumbTintList = null
-                switchMinWidth = dp(48)
-                splitTrack = false
-                showText = false
-            }
+        val switch = themedSwitch().apply {
             isChecked = checked
             setPadding(0, 0, 0, 0)
             contentDescription = if (miuiX && summary != null) "$title，$summary" else title

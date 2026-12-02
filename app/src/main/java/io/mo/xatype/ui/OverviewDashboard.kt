@@ -9,6 +9,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,4 +95,24 @@ private fun InfoLine(label: String, value: String) {
         Text(label, fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurface)
         Text(value, fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
+}
+
+@Composable
+internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
+    fun read(): Map<Int, Int> {
+        val purify = FeatureCatalog.purifyGroups.sumOf { (_, features) -> features.count { prefs.getBoolean(it.key, false) } }
+        val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.shortcutLabels,
+            FeatureCatalog.keyboardHandwriting, FeatureCatalog.emojiCandidates, FeatureCatalog.keyboardHaptics,
+            FeatureCatalog.keyboardHeight, FeatureCatalog.matchExpandedCandidateTextSize, FeatureCatalog.toolbarHeight,
+            FeatureCatalog.bottomSpacing, FeatureCatalog.t9Shuangpin).count { prefs.getBoolean(it.key, false) }
+        return mapOf(1 to purify, 2 to keyboard)
+    }
+    var counts by remember(prefs) { mutableStateOf(read()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> counts = read() }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        counts = read()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return counts
 }

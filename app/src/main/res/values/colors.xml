@@ -19,8 +19,9 @@
     <color name="overlay_scrim">#66000000</color>
     <color name="ripple">#1F0066FF</color>
     <color name="miui_canvas">#F4F5F8</color>
-    <color name="miui_switch_off">#D4D5D8</color>
+    <color name="miui_switch_off">#DFE0E4</color>
     <color name="miui_surface">#FFFFFF</color>
     <color name="miui_accent">#315C99</color>
     <color name="miui_switch_knob">#FFFFFF</color>
+    <color name="miui_switch_knob_off">#686B74</color>
 </resources>
