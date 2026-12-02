@@ -24,7 +24,7 @@ class ShapeInputActivity : SettingsActivity() {
         pendingRestart = savedInstanceState?.getBoolean(STATE_PENDING_RESTART) ?: false
         page = ShapeSettingsView(this, ShapeSettingsView.Actions(
             back = { finish() }, help = ::showHelp, importTable = ::importDialog,
-            restore = ::restoreDialog, maxCode = ::maxCodeDialog,
+            restore = ::restoreDialog, maxCode = ::saveMaxCode,
             restart = { ImeRestarter.restart(this) { if (!isDestroyed && !isFinishing) render() } },
             retry = { prepareTable() }, toggle = ::saveToggle
         ))
@@ -74,25 +74,16 @@ class ShapeInputActivity : SettingsActivity() {
             } }.setNegativeButton("取消", null).show()
     }
 
-    private fun maxCodeDialog() {
-        val snapshot = runCatching { ShapeStore.snapshot(this) }.getOrElse {
-            page.showError(it.message ?: "无法读取当前设置。")
-            return
+    private fun saveMaxCode(length: Int) {
+        val result = runCatching {
+            val sp = ShapeStore.prefs(this)
+            check(sp.edit().putInt(ShapeStore.MAX_CODE, length)
+                .putLong(ShapeStore.REVISION, sp.getLong(ShapeStore.REVISION, 0) + 1)
+                .remove(ShapeStore.STATUS).remove(ShapeStore.STATUS_TIME).commit())
+            pendingRestart = true
         }
-        val minimum = snapshot.getInt(ShapeStore.DICT_MAX, 1).coerceIn(1, 8)
-        val values = (minimum..8).toList()
-        InfoSheet.choose(this, "最大码长", values.map { "$it 码" },
-            values.indexOf(snapshot.getInt(ShapeStore.MAX_CODE, 4))) { index ->
-            val result = runCatching {
-                val sp = ShapeStore.prefs(this)
-                check(sp.edit().putInt(ShapeStore.MAX_CODE, values[index])
-                    .putLong(ShapeStore.REVISION, sp.getLong(ShapeStore.REVISION, 0) + 1)
-                    .remove(ShapeStore.STATUS).remove(ShapeStore.STATUS_TIME).commit())
-                pendingRestart = true
-            }
-            render()
-            result.onFailure { page.showError("无法保存最大码长，请重试。") }
-        }
+        render()
+        result.onFailure { page.showError("无法保存最大码长，请重试。") }
     }
 
     private fun showHelp() {

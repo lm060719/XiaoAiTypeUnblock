@@ -2,11 +2,7 @@ package io.mo.xatype.ui
 
 import android.app.Dialog
 import android.content.Context
-import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.LinearLayout
-import android.widget.Spinner
 import androidx.appcompat.widget.AppCompatCheckBox
 import io.mo.xatype.R
 import io.mo.xatype.keyboard.ShortcutKeyChord
@@ -19,14 +15,7 @@ internal object ShortcutChordEditor {
         val preview = kit.resourceLabel(initial.label, R.dimen.settings_chord_preview_size, R.color.primary, bold = true)
         body.addView(preview)
         val names = ShortcutKeyChord.keys.keys.toList()
-        val key = Spinner(context).apply {
-            contentDescription = "组合键主键"
-            minimumHeight = kit.dimen(R.dimen.settings_touch_height)
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, names).apply {
-                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            }
-            setSelection(names.indexOf(initial.key))
-        }
+        var keyIndex = names.indexOf(initial.key)
         val modifiers = listOf("Ctrl" to initial.ctrl, "Alt" to initial.alt, "Shift" to initial.shift).map { (name, checked) ->
             AppCompatCheckBox(context).apply {
                 text = name
@@ -36,17 +25,13 @@ internal object ShortcutChordEditor {
                 body.addView(this)
             }
         }
-        fun chord() = ShortcutKeyChord(names[key.selectedItemPosition], modifiers[0].isChecked,
+        fun chord() = ShortcutKeyChord(names[keyIndex], modifiers[0].isChecked,
             modifiers[1].isChecked, modifiers[2].isChecked)
         modifiers.forEach { it.setOnCheckedChangeListener { _, _ -> preview.text = chord().label } }
-        key.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                preview.text = chord().label
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-        body.addView(kit.resourceLabel("主键", R.dimen.settings_description_size, R.color.text_secondary))
-        body.addView(key, LinearLayout.LayoutParams(-1, -2))
+        body.addView(kit.choiceRow("组合键主键", R.drawable.ic_nav_keyboard, null, names, { keyIndex }) { index ->
+            keyIndex = index
+            preview.text = chord().label
+        })
         lateinit var dialog: Dialog
         dialog = InfoSheet.withAction(context, "自定义组合键", body, "保存", "取消") { button ->
             onSave(chord().encoded)

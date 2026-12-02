@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -117,7 +118,14 @@ class ShortcutKeysActivity : SettingsActivity() {
 
     private fun render() {
         body.removeAllViews()
-        body.addView(tabs())
+        val keyboards = ShortcutKeyboard.entries
+        kit.group(body, null, listOf(kit.choiceRow("键盘布局", R.drawable.ic_nav_keyboard, null,
+            keyboards.map { it.title }, { selected.ordinal }) { index ->
+            if (selected != keyboards[index]) {
+                selected = keyboards[index]
+                render()
+            }
+        }))
 
         val mapping = ShortcutMappings.load(this, selected)
         val card = kit.card().apply {
@@ -154,36 +162,6 @@ class ShortcutKeysActivity : SettingsActivity() {
     /** Wider keys for grouped letters, so 18/14-key rows keep their shape. */
     private fun keyWeight(key: String) = if (selected == ShortcutKeyboard.NINE) 1f else 1f + (key.length - 1) * 0.35f
 
-    private fun tabs(): View {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = rounded(kit.color(R.color.surface_light), kit.color(R.color.card_stroke))
-            val pad = kit.dp(3)
-            setPadding(pad, pad, pad, pad)
-        }
-        ShortcutKeyboard.entries.forEach { keyboard ->
-            val active = keyboard == selected
-            bar.addView(TextView(this).apply {
-                text = keyboard.title
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(kit.color(if (active) R.color.on_primary else R.color.text_primary))
-                if (active) background = rounded(kit.color(R.color.primary), null)
-                isClickable = true
-                isFocusable = true
-                isSelected = active
-                minHeight = kit.dimen(R.dimen.settings_touch_height)
-                setOnClickListener {
-                    if (keyboard == selected) return@setOnClickListener
-                    SettingsKit.tickHaptic(it)
-                    selected = keyboard
-                    render()
-                }
-            }, LinearLayout.LayoutParams(0, -1, 1f))
-        }
-        return bar
-    }
-
     private fun keyView(key: String, action: String?): View {
         val bound = action != null
         val cell = LinearLayout(this).apply {
@@ -195,7 +173,6 @@ class ShortcutKeysActivity : SettingsActivity() {
             isFocusable = true
             foreground = kit.selectableBackground()
             contentDescription = "${selected.keyLabel(key)} 键，" + (action?.let { "下滑${KeyboardShortcuts.label(it)}" } ?: "未设置")
-            setOnClickListener { choose(key) }
             ViewCompat.replaceAccessibilityAction(this, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
                 "编辑下滑操作") { view, _ -> view.performClick() }
         }
@@ -211,10 +188,11 @@ class ShortcutKeysActivity : SettingsActivity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
         }
-        return LinearLayout(this).apply {
+        return FrameLayout(this).apply {
+            cell.setOnClickListener { choose(key, this) }
             val gap = kit.dp(2)
             setPadding(gap, gap, gap, gap)
-            addView(cell, LinearLayout.LayoutParams(-1, -1))
+            addView(cell, FrameLayout.LayoutParams(-1, -1))
         }
     }
 
@@ -229,11 +207,11 @@ class ShortcutKeysActivity : SettingsActivity() {
         }, LinearLayout.LayoutParams(-1, -1))
     }
 
-    private fun choose(key: String) {
+    private fun choose(key: String, anchor: FrameLayout) {
         val mapping = ShortcutMappings.load(this, selected)
         val options = listOf("不设置") + KeyboardShortcuts.actionOrder + "自定义组合键…"
         val current = mapping[key]?.let { options.indexOf(it).takeIf { index -> index >= 0 } ?: options.lastIndex } ?: 0
-        InfoSheet.choose(this, "${selected.title} ${selected.keyLabel(key)} 键下滑", options, current) selection@{ index ->
+        anchor.showChoicePopup(options, current) selection@{ index ->
             if (index == options.lastIndex) {
                 val keyboard = selected
                 ShortcutChordEditor.show(this, mapping[key]) { action ->

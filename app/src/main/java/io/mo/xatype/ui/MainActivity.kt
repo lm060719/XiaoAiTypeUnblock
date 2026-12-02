@@ -465,12 +465,13 @@ class MainActivity : SettingsActivity() {
         kit.group(root, "模块设置", listOfNotNull(
             if (kit.miuiX) kit.navRow("重启输入法", R.drawable.ic_restart) { restartInputMethod() }
                 .also { restartButtons += it } else null,
-            kit.switchRow("MIUI X 界面风格", kit.miuiX,
-                iconRes = if (kit.miuiX) R.drawable.ic_nav_palette else null,
-                summary = "使用悬浮玻璃导航和分组设置") { enabled ->
-                MiuiXStyle.setEnabled(this, enabled)
-                recreate()
-            }.view,
+            kit.choiceRow("界面风格", R.drawable.ic_nav_palette, "选择应用的界面风格",
+                listOf("Miuix", "原版"), { if (MiuiXStyle.enabled(this)) 0 else 1 }) { index ->
+                if ((index == 0) != kit.miuiX) {
+                    MiuiXStyle.setEnabled(this, index == 0)
+                    recreate()
+                }
+            },
             if (kit.miuiX) kit.navRow("主题设置", R.drawable.ic_nav_palette, summary = "颜色、导航栏和返回手势") {
                 startActivity(Intent(this, ManagerThemeActivity::class.java))
             } else null,
@@ -666,11 +667,10 @@ class MainActivity : SettingsActivity() {
     private fun predictionModeRow(): View {
         val modes = PredictionMode.entries
         fun selected() = PredictionMode.resolve(prefs.getString(ConfigManager.KEY_PREDICTION_MODE, null))
-        val value = kit.rowValue(selected().title)
-        return kit.navRow("上屏后联想", value = value) {
-            InfoSheet.choose(this, "上屏后联想", modes.map { it.title }, modes.indexOf(selected())) { index ->
+        return kit.choiceRow("上屏后联想", R.drawable.ic_text_fields, "选择文字上屏后的联想方式",
+            modes.map { it.title }, { selected().ordinal }) { index ->
+            if (modes[index] != selected()) {
                 prefs.edit().putString(ConfigManager.KEY_PREDICTION_MODE, modes[index].name).apply()
-                value.text = modes[index].title
                 markRestartNeeded()
             }
         }
@@ -680,12 +680,11 @@ class MainActivity : SettingsActivity() {
         val schemes = T9ShuangpinScheme.entries
         fun selected() = T9ShuangpinScheme.resolve(
             prefs.getString(ConfigManager.KEY_T9_SHUANGPIN_SCHEME, null))
-        val value = kit.rowValue(selected().title)
-        return kit.navRow("九键双拼方案", value = value) {
-            InfoSheet.choose(this, "九键双拼方案", schemes.map { it.title }, schemes.indexOf(selected())) { index ->
-                val scheme = schemes[index]
+        return kit.choiceRow("九键双拼方案", R.drawable.ic_nav_keyboard, "选择九键键盘使用的双拼方案",
+            schemes.map { it.title }, { schemes.indexOf(selected()) }) { index ->
+            val scheme = schemes[index]
+            if (scheme != selected()) {
                 prefs.edit().putString(ConfigManager.KEY_T9_SHUANGPIN_SCHEME, scheme.name).apply()
-                value.text = scheme.title
                 markRestartNeeded()
             }
         }

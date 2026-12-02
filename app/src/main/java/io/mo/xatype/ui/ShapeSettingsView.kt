@@ -43,7 +43,7 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
         val help: () -> Unit,
         val importTable: () -> Unit,
         val restore: () -> Unit,
-        val maxCode: () -> Unit,
+        val maxCode: (Int) -> Unit,
         val restart: () -> Unit,
         val retry: () -> Unit,
         val toggle: (String, Boolean) -> Unit
@@ -65,7 +65,9 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
     private lateinit var metrics: LinearLayout
     private lateinit var skeleton: LinearLayout
     private lateinit var hostStatus: TextView
-    private lateinit var maxCode: TextView
+    private val codeLengthSlot = FrameLayout(context)
+    private var minimumCode = 1
+    private var currentCode = 4
     private lateinit var restart: AppCompatButton
     private lateinit var errorCard: LinearLayout
     private lateinit var errorMessage: TextView
@@ -155,8 +157,7 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
         tables.addView(actionRow("恢复内置虎码", R.drawable.ic_shape_restore, action = actions.restore))
 
         val rules = group(body, "输入规则")
-        maxCode = text("—", BODY, style.accentText, true)
-        rules.addView(actionRow("最大码长", value = maxCode, needsDictionary = true, action = actions.maxCode))
+        rules.addView(codeLengthSlot)
         rules.addView(toggleRow("唯一候选自动上屏", "达到最大码长，且只有一个候选时提交", ShapeStore.AUTO_COMMIT))
         rules.addView(toggleRow("满码顶屏", "继续输入时提交首选，再开始下一组编码", ShapeStore.OVERFLOW))
         rules.addView(toggleRow("按权重排序", "关闭时保留码表中的原始候选顺序", ShapeStore.SORT_WEIGHT))
@@ -200,7 +201,8 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
         name.text = snapshot.getString(ShapeStore.NAME, "尚未选择码表")
         count.text = if (hasDictionary) NumberFormat.getIntegerInstance().format(snapshot.getInt(ShapeStore.COUNT)) else "—"
         longest.text = if (hasDictionary) "${snapshot.getInt(ShapeStore.DICT_MAX)} 码" else "—"
-        maxCode.text = "${snapshot.getInt(ShapeStore.MAX_CODE, 4)} 码"
+        minimumCode = snapshot.getInt(ShapeStore.DICT_MAX, 1).coerceIn(1, 8)
+        currentCode = snapshot.getInt(ShapeStore.MAX_CODE, 4)
         toggles.forEach { (key, toggle) ->
             toggle.isChecked = snapshot.getBoolean(key, key != ShapeStore.SORT_WEIGHT)
         }
@@ -235,6 +237,13 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
     }
 
     private fun updateEnabled() {
+        val values = (minimumCode..8).toList()
+        codeLengthSlot.removeAllViews()
+        codeLengthSlot.addView(SettingsKit(context).choiceRow("最大码长", R.drawable.ic_text_fields, null,
+            values.map { "$it 码" }, { values.indexOf(currentCode) }, enabled = !busy && hasDictionary) { index ->
+            if (values[index] != currentCode) actions.maxCode(values[index])
+        })
+
         interactive.forEach { view ->
             view.isEnabled = !busy && (view !in dictionaryControls || hasDictionary)
             view.alpha = if (view.isEnabled) 1f else DISABLED_ALPHA
@@ -293,24 +302,21 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
         }
     }
 
-    private fun actionRow(title: String, icon: Int? = null, value: TextView? = null,
-                          needsDictionary: Boolean = false, action: () -> Unit): View = row().apply {
+    private fun actionRow(title: String, icon: Int, action: () -> Unit): View = row().apply {
         setPadding(style.dp(LG), style.dp(LG), style.dp(LG), style.dp(LG))
         minimumHeight = style.dp(TOUCH)
         background = style.ripple()
-        if (icon != null) addView(icon(icon, style.accent).apply {
+        addView(icon(icon, style.accent).apply {
             background = style.surface(style.accentSurface, SMALL_RADIUS)
             pad(MD)
         }, LayoutParams(style.dp(ICON_TILE), style.dp(ICON_TILE)).apply { marginEnd = style.dp(MD) })
         addView(labels(title), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        value?.let { addView(it, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = style.dp(SM) }) }
         addView(icon(R.drawable.ic_shape_chevron, style.secondary),
             LayoutParams(style.dp(ICON), style.dp(ICON)).apply { marginStart = style.dp(SM) })
         setOnClickListener { action() }
         // One accessibility node for the entire action, including its current value.
         isFocusable = true
         interactive.add(this)
-        if (needsDictionary) dictionaryControls.add(this)
     }
 
     private fun text(value: String, size: Float, color: Int, medium: Boolean = false) = TextView(context).apply {

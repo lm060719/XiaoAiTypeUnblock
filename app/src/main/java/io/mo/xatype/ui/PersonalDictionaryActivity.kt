@@ -226,7 +226,7 @@ class PersonalDictionaryActivity : SettingsActivity() {
             holder.itemView.contentDescription = "${entry.shortcut}，${entry.phrase}"
             holder.itemView.setOnClickListener { edit(entry) }
             holder.itemView.setOnLongClickListener {
-                InfoSheet.choose(this@PersonalDictionaryActivity, entry.shortcut, listOf("置顶", "删除"), -1) { action ->
+                InfoSheet.choose(this@PersonalDictionaryActivity, entry.shortcut, listOf("置顶", "删除")) { action ->
                     if (action == 0) save(listOf(entry) + (dictionary.entries - entry))
                     else save(dictionary.entries - entry)
                 }

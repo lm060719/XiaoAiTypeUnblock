@@ -2,7 +2,6 @@ package io.mo.xatype.ui
 
 import android.app.Dialog
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -14,13 +13,12 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.RadioGroup
 import android.widget.ScrollView
-import androidx.appcompat.widget.AppCompatRadioButton
+import androidx.activity.ComponentDialog
 import androidx.core.view.ViewCompat
 import io.mo.xatype.R
 
-/** Settings explanations and choices share the same themed, scrollable bottom sheet. */
+/** Scrollable bottom sheets for explanations, actions and editors. */
 internal object InfoSheet {
     class Action(val label: String, val onClick: () -> Unit)
 
@@ -37,23 +35,14 @@ internal object InfoSheet {
         present(context, title, body, "知道了")
     }
 
-    fun choose(context: Context, title: CharSequence, labels: List<CharSequence>, selectedIndex: Int = -1,
+    fun choose(context: Context, title: CharSequence, labels: List<CharSequence>,
                onSelected: (Int) -> Unit) {
         val kit = SettingsKit(context)
-        val body = RadioGroup(context).apply { orientation = LinearLayout.VERTICAL }
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         lateinit var dialog: Dialog
         var chosen = false
         labels.forEachIndexed { index, label ->
-            val option = if (selectedIndex >= 0) AppCompatRadioButton(context).apply {
-                // RadioGroup reads the checked child's ID before assigning missing IDs.
-                id = View.generateViewId()
-                isChecked = index == selectedIndex
-                buttonTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(kit.color(R.color.primary), kit.color(R.color.text_secondary)))
-                if (isChecked) setBackgroundResource(R.drawable.bg_key_chip)
-            } else kit.rowTitle(label)
-            option.apply {
-                text = label
+            val option = kit.rowTitle(label).apply {
                 textSize = 15f
                 setTextColor(kit.color(R.color.text_primary))
                 gravity = Gravity.CENTER_VERTICAL
@@ -189,7 +178,7 @@ internal object InfoSheet {
     }
 
     /** Slides [panel] up on open and back down before every dismissal by back, outside tap or button. */
-    private class Sheet(context: Context, private val panel: View) : Dialog(context, R.style.Theme_XiaoAiTypeUnblock_Sheet) {
+    private class Sheet(context: Context, private val panel: View) : ComponentDialog(context, R.style.Theme_XiaoAiTypeUnblock_Sheet) {
         private val spring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING) {
             panel.translationY = it
         }

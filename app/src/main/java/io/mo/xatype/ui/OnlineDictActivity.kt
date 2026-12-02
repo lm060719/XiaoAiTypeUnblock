@@ -125,20 +125,22 @@ class OnlineDictActivity : SettingsActivity() {
 
         val busy = busyMessage != null
         kit.group(body, null, listOf(statusRow(state, current)))
-        val sourceRows = OnlineDictSource.entries.map { source ->
-            kit.navRow(source.title, R.drawable.ic_text_fields,
-                value = if (source == current) kit.rowValue("当前") else null) {
-                if (!busy) confirmSwitch(source, current)
-            }.apply { isSelected = source == current }
-        }.toMutableList()
-        sourceRows += kit.navRow("手动导入词库", R.drawable.ic_shape_import,
+        val sources = OnlineDictSource.entries
+        val sourceRows = mutableListOf<View>(kit.choiceRow("词库来源", R.drawable.ic_text_fields,
+            "选择在线词库的来源", sources.map { it.title }, { sources.indexOf(current) }, enabled = !busy) { index ->
+            if (busyMessage == null) confirmSwitch(sources[index], current)
+        })
+        sourceRows += kit.choiceRow("手动导入词库", R.drawable.ic_shape_import, "从设备存储选择词库文件",
+            sources.map { it.title }, { -1 }, enabled = !busy && !pickingFiles, emptyLabel = "选择来源",
             detail = SettingsKit.Detail("从设备存储选择雾凇拼音或万象拼音词库，无需连接 GitHub。",
                 notes = listOf("支持上游 ZIP 词库包或 UTF-8 .dict.yaml 文件，可多选词表合并导入。",
                     "ZIP 中提取雾凇的 base、ext 或万象的 jichu 词表；其他压缩格式请先解压。",
-                    "导入成功后替换上次导入的词，并关闭自动在线更新；重启输入法生效。"))) {
-            if (!busy && !pickingFiles) chooseLocalSource()
+                    "导入成功后替换上次导入的词，并关闭自动在线更新；重启输入法生效。"))) { index ->
+            if (!busy && !pickingFiles) confirmLocalSource(sources[index])
         }
-        kit.group(body, "词库来源", sourceRows)
+        kit.group(body, null, sourceRows).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = kit.dimen(R.dimen.space_lg)
+        }
 
         val rows = ArrayList<View>()
         if (current != null) {
@@ -163,11 +165,13 @@ class OnlineDictActivity : SettingsActivity() {
             }
         }
         val cap = state.getInt(OnlineDictStore.MAX_WORDS)
-        rows += kit.navRow("词条数量上限", value = kit.rowValue("$cap 条"),
+        val caps = OnlineDictStore.CAPS
+        rows += kit.choiceRow("词条数量上限", R.drawable.ic_text_fields, "重新导入后生效",
+            caps.map { "$it 条" }, { caps.indexOf(cap) }, enabled = !busy,
             detail = SettingsKit.Detail("小爱输入法的用户词库总共只能存约 1.6 万个词，与你自己输入、学习的词和联系人共用，存满后会挤掉旧词。",
                 notes = listOf("导入后用户词库总数不超过 1.2 万，给你自己的新词留出空间；不够时会少导入，不会挤掉原有的词。",
-                    "修改后需重新导入才会生效。", "仅保留 2–7 个汉字的词条，单字与带字母数字的词不导入。"))) {
-            if (!busy) chooseCap(cap, current)
+                    "修改后需重新导入才会生效。", "仅保留 2–7 个汉字的词条，单字与带字母数字的词不导入。"))) { index ->
+            if (caps[index] != cap) changeCap(caps[index], current)
         }
         rows += kit.switchRow("打开页面时自动更新",
             state.getBoolean(OnlineDictStore.AUTO_UPDATE), R.drawable.ic_restart) { value ->
@@ -268,22 +272,19 @@ class OnlineDictActivity : SettingsActivity() {
 
     // -------------------------------------------------------------------- actions
 
-    private fun chooseLocalSource() {
-        InfoSheet.choose(this, "选择本地词库来源", OnlineDictSource.entries.map { it.title }, -1) { index ->
-            val source = OnlineDictSource.entries[index]
-            AlertDialog.Builder(this).setTitle("导入${source.title}")
-                .setMessage("选择 ZIP 词库包或解压后的 UTF-8 .dict.yaml 文件，可多选词表。" +
-                    "\n\n将替换上次导入的词，并关闭自动在线更新。词库版权归原项目所有。")
-                .setPositiveButton("选择文件") { _, _ ->
-                    importSource = source
-                    pickingFiles = true
-                    runCatching { openFiles.launch(arrayOf("*/*")) }.onFailure {
-                        pickingFiles = false
-                        importSource = null
-                        toast("无法打开文件选择器，请确认设备已安装文件管理器")
-                    }
-                }.setNegativeButton("取消", null).show()
-        }
+    private fun confirmLocalSource(source: OnlineDictSource) {
+        AlertDialog.Builder(this).setTitle("导入${source.title}")
+            .setMessage("选择 ZIP 词库包或解压后的 UTF-8 .dict.yaml 文件，可多选词表。" +
+                "\n\n将替换上次导入的词，并关闭自动在线更新。词库版权归原项目所有。")
+            .setPositiveButton("选择文件") { _, _ ->
+                importSource = source
+                pickingFiles = true
+                runCatching { openFiles.launch(arrayOf("*/*")) }.onFailure {
+                    pickingFiles = false
+                    importSource = null
+                    toast("无法打开文件选择器，请确认设备已安装文件管理器")
+                }
+            }.setNegativeButton("取消", null).show()
     }
 
     private fun importLocal(source: OnlineDictSource, uris: List<Uri>) = runTask("正在读取本地词库…", local = true) {
@@ -329,18 +330,18 @@ class OnlineDictActivity : SettingsActivity() {
             }.setNegativeButton("取消", null).show()
     }
 
-    private fun chooseCap(cap: Int, current: OnlineDictSource?) {
-        val caps = OnlineDictStore.CAPS
-        InfoSheet.choose(this, "词条数量上限", caps.map { "$it 条" }, caps.indexOf(cap)) { index ->
-            runCatching { OnlineDictStore.setMaxWords(this, caps[index]) }.onFailure { toast("无法保存设置") }
-            render()
-            if (OnlineDictStore.snapshot(this).getBoolean(OnlineDictStore.LOCAL)) {
-                toast("请重新选择本地词库文件，按新的数量上限导入")
-            } else if (current != null) AlertDialog.Builder(this).setTitle("重新导入？")
-                .setMessage("按新的数量上限重新下载并导入${current.title}。")
-                .setPositiveButton("重新导入") { _, _ -> install(current) }
-                .setNegativeButton("稍后", null).show()
+    private fun changeCap(cap: Int, current: OnlineDictSource?) {
+        runCatching { OnlineDictStore.setMaxWords(this, cap) }.onFailure {
+            toast("无法保存设置")
+            return
         }
+        render()
+        if (OnlineDictStore.snapshot(this).getBoolean(OnlineDictStore.LOCAL)) {
+            toast("请重新选择本地词库文件，按新的数量上限导入")
+        } else if (current != null) AlertDialog.Builder(this).setTitle("重新导入？")
+            .setMessage("按新的数量上限重新下载并导入${current.title}。")
+            .setPositiveButton("重新导入") { _, _ -> install(current) }
+            .setNegativeButton("稍后", null).show()
     }
 
     private fun maybeAutoCheck() {

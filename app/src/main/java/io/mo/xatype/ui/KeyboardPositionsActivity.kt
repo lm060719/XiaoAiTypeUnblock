@@ -20,7 +20,6 @@ import java.util.Collections
 class KeyboardPositionsActivity : SettingsActivity() {
     private val prefs by lazy { ConfigManager.getLocalPrefs(this) }
     private lateinit var kit: SettingsKit
-    private lateinit var profileValue: TextView
     private lateinit var instructions: TextView
     private lateinit var nineNote: TextView
     private lateinit var keyboard: LinearLayout
@@ -60,11 +59,11 @@ class KeyboardPositionsActivity : SettingsActivity() {
         }
         root.addView(NestedScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        profileValue = kit.rowValue("")
-        kit.group(body, null, listOf(kit.navRow(getString(R.string.key_positions_layout), value = profileValue) {
-            val profiles = KeyboardPositions.entries
-            InfoSheet.choose(this, getString(R.string.key_positions_layout), profiles.map { it.title }, profile.ordinal) {
-                profile = profiles[it]
+        val profiles = KeyboardPositions.entries
+        kit.group(body, null, listOf(kit.choiceRow(getString(R.string.key_positions_layout),
+            R.drawable.ic_nav_keyboard, null, profiles.map { it.title }, { profile.ordinal }) { index ->
+            if (profile != profiles[index]) {
+                profile = profiles[index]
                 selectedSlot = -1
                 showLayout()
             }
@@ -120,7 +119,6 @@ class KeyboardPositionsActivity : SettingsActivity() {
     }
 
     private fun showLayout() {
-        profileValue.text = profile.title
         nineNote.visibility = if (profile == KeyboardPositions.NINE) View.VISIBLE else View.GONE
         order = profile.decode(prefs.getString(profile.prefKey, null)).toMutableList()
         if (selectedSlot !in order.indices) selectedSlot = -1

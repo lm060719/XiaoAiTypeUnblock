@@ -22,8 +22,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -231,13 +229,13 @@ class AppearancePage(
         styleSwitch = toggle.switch
         kit.group(root, null, listOf(toggle.view))
 
-        section(root, "配置", listOf(
-            Option("深浅色配置", Focus.NONE,
+        kit.group(root, "配置", listOf(
+            optionRow(Option("深浅色配置", Focus.NONE,
                 { Summary((if (editingDark) "深色" else "浅色") +
                     if (prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)) " · 跟随系统" else "") },
-                ::buildProfilePanel),
-            Option("外观预设", Focus.NONE, build = ::buildPresetPanel),
-            Option(SCHEME_PANEL_TITLE, Focus.NONE, build = ::buildSchemePanel)
+                ::buildProfilePanel)),
+            presetRow(),
+            optionRow(Option(SCHEME_PANEL_TITLE, Focus.NONE, build = ::buildSchemePanel))
         ))
 
         section(root, "形状与背景", listOf(
@@ -360,62 +358,49 @@ class AppearancePage(
     }
 
     private fun buildProfilePanel(panel: LinearLayout) {
-        val light = radio("")
-        val dark = radio("")
-        fun labelChoices(follow: Boolean) {
-            light.text = if (follow) "编辑浅色" else "使用浅色"
-            dark.text = if (follow) "编辑深色" else "使用深色"
-        }
         val follow = prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)
         switchRow(panel, "跟随系统切换深浅色", follow) { checked ->
             prefs.edit().putBoolean(AppearanceProfiles.FOLLOW_SYSTEM, checked)
                 .putBoolean(AppearanceProfiles.MANUAL_DARK, editingDark).apply()
-            labelChoices(checked)
+            panel.removeAllViews()
+            buildProfilePanel(panel)
         }
-        labelChoices(follow)
-        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-        group.addView(light, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        group.addView(dark, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        group.check(if (editingDark) dark.id else light.id)
-        group.setOnCheckedChangeListener { _, id ->
-            editingDark = id == dark.id
+        panel.addView(kit.choiceRow(if (follow) "编辑配置" else "使用配置", R.drawable.ic_nav_palette, null,
+            listOf("浅色", "深色"), { if (editingDark) 1 else 0 }) { index ->
+            editingDark = index == 1
             if (!prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)) {
                 prefs.edit().putBoolean(AppearanceProfiles.MANUAL_DARK, editingDark).apply()
             }
             panelChanged = true
             refresh()
-        }
-        panel.addView(group)
+        })
     }
 
 
     // --------------------------------------------- preset and scheme library
 
-    private fun buildPresetPanel(panel: LinearLayout)
-    {
-        AppearancePresetStore.presets.forEach { preset ->
-            panel.addView(kit.navRow(preset.name) {
-                AlertDialog.Builder(activity)
-                    .setTitle("应用「" + preset.name + "」")
-                    .setMessage("将替换当前" + (if (editingDark) "深色" else "浅色") +
-                        "外观的全部颜色、透明度和圆角设置。" +
-                        preset.description.takeIf { it.isNotEmpty() }?.let {
-                            "\n\n$it。应用其他预设后可恢复编辑。"
-                        }.orEmpty())
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("应用") { _, _ ->
-                        if (AppearancePresetStore.applyPreset(prefs, editingDark, preset.id))
-                        {
-                            panelChanged = true
-                            refresh()
-                            Toast.makeText(this, "已应用预设，重启输入法后生效", Toast.LENGTH_SHORT).show()
-                        }
-                        else
-                        {
-                            Toast.makeText(this, "应用预设失败", Toast.LENGTH_SHORT).show()
-                        }
-                    }.show()
-            })
+    private fun presetRow(): View {
+        val presets = AppearancePresetStore.presets
+        return kit.choiceRow("外观预设", R.drawable.ic_nav_palette, null, presets.map { it.name },
+            { -1 }, emptyLabel = "选择预设") { index ->
+            val preset = presets[index]
+            AlertDialog.Builder(activity)
+                .setTitle("应用「" + preset.name + "」")
+                .setMessage("将替换当前" + (if (editingDark) "深色" else "浅色") +
+                    "外观的全部颜色、透明度和圆角设置。" +
+                    preset.description.takeIf { it.isNotEmpty() }?.let {
+                        "\n\n$it。应用其他预设后可恢复编辑。"
+                    }.orEmpty())
+                .setNegativeButton("取消", null)
+                .setPositiveButton("应用") { _, _ ->
+                    if (AppearancePresetStore.applyPreset(prefs, editingDark, preset.id)) {
+                        refresh()
+                        onConfigChanged()
+                        Toast.makeText(this, "已应用预设，重启输入法后生效", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "应用预设失败", Toast.LENGTH_SHORT).show()
+                    }
+                }.show()
         }
     }
 
@@ -588,13 +573,6 @@ class AppearancePage(
 
     private fun buildBackgroundPanel(panel: LinearLayout) {
         val p = stylePrefs()
-        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val glass = radio("动态毛玻璃")
-        val solid = radio("纯色背景")
-        group.addView(glass, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        group.addView(solid, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        panel.addView(group)
-
         val solidConfig = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(solidConfig)
         val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -621,13 +599,12 @@ class AppearancePage(
         }
 
         val type = p.getInt(ConfigManager.KEY_BG_TYPE, 0)
-        group.check(if (type == 1) solid.id else glass.id)
         solidConfig.visibility = if (type == 1) View.VISIBLE else View.GONE
-        group.setOnCheckedChangeListener { _, id ->
-            val newType = if (id == solid.id) 1 else 0
-            stylePrefs().edit().putInt(ConfigManager.KEY_BG_TYPE, newType).apply()
+        panel.addView(kit.choiceRow("背景类型", R.drawable.ic_nav_palette, null, listOf("动态毛玻璃", "纯色背景"),
+            { p.getInt(ConfigManager.KEY_BG_TYPE, 0) }) { newType ->
+            p.edit().putInt(ConfigManager.KEY_BG_TYPE, newType).apply()
             solidConfig.visibility = if (newType == 1) View.VISIBLE else View.GONE
-        }
+        }, 0)
     }
 
     /** One value per profile: 0 is off, otherwise the highlight strength. */
@@ -645,16 +622,10 @@ class AppearancePage(
             level = it
             stylePrefs().edit().putInt(ConfigManager.KEY_RIM_HIGHLIGHT, it).apply()
         }
-        config.addView(label("光源方向", 14f, R.color.text_primary).apply { setPadding(0, dp(12), 0, 0) })
-        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val choices = GlassRim.LIGHT_NAMES.map { radio(it) }
-        choices.forEach { group.addView(it, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)) }
-        group.check(choices[stylePrefs().getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(0, 2)].id)
-        group.setOnCheckedChangeListener { _, id ->
-            val direction = choices.indexOfFirst { it.id == id }
-            if (direction >= 0) stylePrefs().edit().putInt(ConfigManager.KEY_RIM_LIGHT, direction).apply()
-        }
-        config.addView(group)
+        config.addView(kit.choiceRow("光源方向", R.drawable.ic_nav_palette, null, GlassRim.LIGHT_NAMES,
+            { stylePrefs().getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(GlassRim.LIGHT_NAMES.indices) }) { direction ->
+            stylePrefs().edit().putInt(ConfigManager.KEY_RIM_LIGHT, direction).apply()
+        })
     }
 
     private fun buildScrimPanel(panel: LinearLayout) {
@@ -947,14 +918,6 @@ class AppearancePage(
         this.text = text
         textSize = size
         setTextColor(getColor(colorRes))
-    }
-
-    private fun radio(text: String) = RadioButton(this).apply {
-        id = View.generateViewId()
-        this.text = text
-        minHeight = kit.dimen(R.dimen.settings_touch_height)
-        setTextColor(getColor(R.color.text_primary))
-        buttonTintList = ColorStateList.valueOf(getColor(R.color.primary))
     }
 
     private fun switchRow(

@@ -8,7 +8,6 @@ import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatDelegate
@@ -49,30 +48,21 @@ class ManagerThemeActivity : SettingsActivity() {
         })
         val modes = listOf("跟随系统" to AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
             "浅色" to AppCompatDelegate.MODE_NIGHT_NO, "深色" to AppCompatDelegate.MODE_NIGHT_YES)
-        val row = LinearLayout(this)
-        for ((label, mode) in modes) {
-            row.addView(Button(this).apply {
-                text = label
-                isSelected = themeOptions.nightMode == mode
-                setTextColor(if (isSelected) themeOptions.accent else getColor(R.color.text_secondary))
-                background = GradientDrawable().apply {
-                    cornerRadius = kit.dp(12).toFloat()
-                    setColor(if (mode == themeOptions.nightMode) themeOptions.surface else themeOptions.canvas)
-                    if (mode != themeOptions.nightMode) setStroke(kit.dp(1), getColor(R.color.card_stroke))
-                }
-                setOnClickListener { if (!isSelected) { themeOptions.prefs.edit().putInt("mode", mode).apply(); recreate() } }
-            }, LinearLayout.LayoutParams(0, kit.dp(44), 1f).apply { setMargins(kit.dp(2), 0, kit.dp(2), 0) })
-        }
-        body.addView(row)
         fun section(vararg views: android.view.View) {
             kit.group(body, null, views.toList()).also {
                 (it.layoutParams as LinearLayout.LayoutParams).topMargin = kit.dp(12)
             }
         }
-        section(toggle(ThemeOption.MONET, "使用系统壁纸配色", Build.VERSION.SDK_INT >= 31),
-            kit.navRow("强调色", R.drawable.ic_nav_palette,
-                value = kit.rowValue(SettingsTheme.accentNames.getOrElse(themeOptions.prefs.getInt("accent", 0)) { "默认" })) {
-                InfoSheet.choose(this, "强调色", SettingsTheme.accentNames, themeOptions.prefs.getInt("accent", 0)) { index ->
+        section(kit.choiceRow("主题模式", R.drawable.ic_nav_palette, null, modes.map { it.first },
+            { modes.indexOfFirst { it.second == themeOptions.nightMode } }) { index ->
+            if (modes[index].second != themeOptions.nightMode) {
+                themeOptions.prefs.edit().putInt("mode", modes[index].second).apply()
+                recreate()
+            }
+        }, toggle(ThemeOption.MONET, "使用系统壁纸配色", Build.VERSION.SDK_INT >= 31),
+            kit.choiceRow("强调色", R.drawable.ic_nav_palette, null, SettingsTheme.accentNames,
+                { themeOptions.prefs.getInt("accent", 0) }) { index ->
+                if (index != themeOptions.prefs.getInt("accent", 0)) {
                     themeOptions.prefs.edit().putInt("accent", index).apply()
                     recreate()
                 }

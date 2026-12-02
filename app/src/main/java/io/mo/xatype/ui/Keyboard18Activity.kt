@@ -48,7 +48,6 @@ class Keyboard18Activity : SettingsActivity() {
     private lateinit var candidateRow: LinearLayout
     private lateinit var languageButton: AppCompatButton
     private lateinit var shiftButton: AppCompatButton
-    private lateinit var schemeButton: AppCompatButton
     private lateinit var keypad: LinearLayout
     private val letterButtons = LinkedHashMap<String, AppCompatButton>()
     private val englishButtons = LinkedHashMap<Char, AppCompatButton>()
@@ -114,14 +113,12 @@ class Keyboard18Activity : SettingsActivity() {
             }
         }
         settings.addView(doublePinyin, spaced())
-        schemeButton = button("双拼方案：${ShuangpinScheme.resolve(initialSettings.getString(Keyboard18Store.SCHEME)).title}") {
-            val schemes = ShuangpinScheme.entries
-            val selected = ShuangpinScheme.resolve(Keyboard18Store.snapshot(this).getString(Keyboard18Store.SCHEME))
-            InfoSheet.choose(this, "${keys.title}双拼方案", schemes.map { it.title }, schemes.indexOf(selected)) { index ->
-                saveShuangpin(doublePinyin.isChecked, schemes[index])
-            }
-        }
-        settings.addView(schemeButton, spaced())
+        val schemes = ShuangpinScheme.entries
+        fun selectedScheme() = ShuangpinScheme.resolve(Keyboard18Store.snapshot(this).getString(Keyboard18Store.SCHEME))
+        settings.addView(SettingsKit(this).choiceRow("${keys.title}双拼方案", R.drawable.ic_nav_keyboard, null,
+            schemes.map { it.title }, { schemes.indexOf(selectedScheme()) }) { index ->
+            if (schemes[index] != selectedScheme()) saveShuangpin(doublePinyin.isChecked, schemes[index])
+        }, spaced())
         body.addView(settings)
 
         body.addView(text("键盘预览", ShapeUiStyle.HEADING, strong = true), spaced())
@@ -203,7 +200,6 @@ class Keyboard18Activity : SettingsActivity() {
             flush()
             restoreRaw = ""
             pendingRestart = true
-            schemeButton.text = "双拼方案：${scheme.title}"
             updateStatus()
             prepareDictionary()
         }.onFailure {
