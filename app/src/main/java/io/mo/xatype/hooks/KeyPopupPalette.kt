@@ -16,7 +16,7 @@ internal class KeyPopupPalette(type: Class<*>) {
             java.lang.Float.TYPE -> 0f
             else -> { check(!it.isPrimitive); null }
         }
-    }.toTypedArray()
+    }.toTypedArray<Any?>()
     private val fields = type.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
         .onEach { it.isAccessible = true }
     private val labels = DataClassLabels.resolve(type)

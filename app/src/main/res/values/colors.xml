@@ -21,9 +21,6 @@
     <color name="miui_canvas">#F4F5F8</color>
     <color name="miui_switch_off">#D4D5D8</color>
     <color name="miui_surface">#FFFFFF</color>
-    <color name="miui_glass_tint">#BADDE1EB</color>
-    <color name="miui_glass_lens">#72FFFFFF</color>
-    <color name="miui_glass_rim">#AFFFFFFF</color>
     <color name="miui_accent">#315C99</color>
     <color name="miui_switch_knob">#FFFFFF</color>
 </resources>

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Miuix skips its RuntimeShader backdrop below API 33. -->
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
     <!-- Added by androidx.core but unused. Without requested permissions,
          Android 10+ adds no app-info icon once the launcher alias is hidden. -->

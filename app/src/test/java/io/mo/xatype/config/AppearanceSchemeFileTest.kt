@@ -26,7 +26,7 @@ class AppearanceSchemeFileTest {
         val encoded = AppearanceSchemeFile.encode(original)
         val document = read(encoded)
         assertEquals(original.name, document.name)
-        assertTrue(original.snapshot.similar(document.snapshot))
+        assertEquals(snapshotValues(original.snapshot), snapshotValues(document.snapshot))
         assertFalse(encoded.contains(original.id))
         assertFalse(encoded.contains(ConfigManager.KEY_BG_IMAGE_VERSION))
 
@@ -40,7 +40,7 @@ class AppearanceSchemeFileTest {
         assertNotEquals(original.id, imported.id)
         assertEquals(before, target.all.filterKeys { it != AppearancePresetStore.STORAGE_KEY })
         assertTrue(AppearancePresetStore.applySaved(target, imported.id))
-        assertTrue(original.snapshot.similar(AppearancePresetStore.capture(target)))
+        assertEquals(snapshotValues(original.snapshot), snapshotValues(AppearancePresetStore.capture(target)))
         assertTrue(target.getBoolean(ConfigManager.KEY_AI_SAFETY, false))
         assertEquals(456L, AppearanceProfiles.forProfile(target, true)
             .getLong(ConfigManager.KEY_BG_IMAGE_VERSION, 0))
@@ -60,7 +60,7 @@ class AppearanceSchemeFileTest {
         val saved = AppearancePresetStore.saved(prefs)
         assertEquals(3, saved.map { it.id }.toSet().size)
         assertEquals(original.name, saved.first().name)
-        assertTrue(original.snapshot.similar(saved.first().snapshot))
+        assertEquals(snapshotValues(original.snapshot), snapshotValues(saved.first().snapshot))
     }
 
     @Test fun invalidFilesAndUnsupportedVersionsAreRejected() {
@@ -169,6 +169,12 @@ class AppearanceSchemeFileTest {
         assertEquals("a_b_c_d_e_f_g_h_i_j_k.json", AppearanceSchemeFile.fileName("a\\b/c:d*e?f\"g<h>i|j\nk"))
         assertEquals("外观配置.json", AppearanceSchemeFile.fileName("..."))
     }
+
+    private fun snapshotValues(snapshot: JSONObject): Map<String, Any?> =
+        snapshot.keys().asSequence().associateWith { key ->
+            val value = snapshot.get(key)
+            if (value is JSONObject) snapshotValues(value) else value
+        }
 
     private fun read(text: String) = ByteArrayInputStream(text.toByteArray(Charsets.UTF_8))
         .use { AppearanceSchemeFile.read(it) }

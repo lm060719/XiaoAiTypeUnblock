@@ -26,6 +26,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import android.widget.ImageButton
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.ViewCompat
@@ -55,10 +60,9 @@ class MainActivity : AppCompatActivity() {
     private val indicatorSpring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING) {
         navIndicator.translationX = it
     }
-    private var glassBar: GlassTabBar? = null
     private lateinit var testRow: View
     private lateinit var pageContents: List<LinearLayout>
-    private var currentTab = TAB_HOME
+    private var currentTab by mutableIntStateOf(TAB_HOME)
 
     private lateinit var restartBar: View
     private lateinit var btnRestartBar: Button
@@ -204,8 +208,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildGlassNavigation() {
         val host = findViewById<FrameLayout>(R.id.pageHost)
-        val bar = GlassTabBar(this) { selectTab(it) }
-        glassBar = bar
         pageContents = listOf(R.id.homeContent, R.id.purifyContent, R.id.keyboardContent, R.id.layoutOptions)
             .map { findViewById(it) }
         tabs.forEachIndexed { index, tab ->
@@ -240,13 +242,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }, LinearLayout.LayoutParams(kit.dp(48), kit.dp(48)))
             content.addView(header, 0)
-            bar.addTab(tab.label, tab.icon)
         }
-        val margin = kit.dp(8)
-        host.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = margin
-        })
-        // Inset the scroll view's viewport, keeping clipToPadding off so rows travel behind the dock.
         val scrolls = listOf(R.id.pageHome, R.id.pagePurify, R.id.pageKeyboard, R.id.appearanceScroll)
             .map { findViewById<ViewGroup>(it) }
         val root = findViewById<LinearLayout>(R.id.settingsRoot)
@@ -254,21 +250,26 @@ class MainActivity : AppCompatActivity() {
         root.addView(restartBar, root.indexOfChild(host))
         val panel = findViewById<View>(R.id.overlayPanel)
         val preview = findViewById<FloatingPreviewCard>(R.id.floatingPreview)
-        host.viewTreeObserver.addOnGlobalLayoutListener {
+        val pages = FrameLayout(this)
+        tabs.forEach { tab ->
+            host.removeView(tab.page)
+            pages.addView(tab.page)
+        }
+        val destinations = tabs.map { it.label to it.icon }
+        var showNavigation by mutableStateOf(true)
+        var navigationHeight = 0
+        var bottomMargin by mutableIntStateOf(kit.dp(28))
+        fun updateClearance() {
             val insets = ViewCompat.getRootWindowInsets(host)
             val navigation = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
             val editing = currentTab == TAB_APPEARANCE && panel.visibility == View.VISIBLE
             val typing = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
-            bar.visibility = if (editing || typing) View.INVISIBLE else View.VISIBLE
-            val position = bar.layoutParams as FrameLayout.LayoutParams
-            if (position.bottomMargin != margin + navigation) {
-                position.bottomMargin = margin + navigation
-                bar.layoutParams = position
-            }
+            showNavigation = !editing && !typing
+            bottomMargin = if (navigation > 0) navigation + kit.dp(8) else kit.dp(28)
             val clearance = when {
                 typing -> 0
                 editing -> navigation
-                else -> bar.height + position.bottomMargin
+                else -> navigationHeight + bottomMargin
             }
             preview.bottomClearance = clearance
             scrolls.forEach {
@@ -278,6 +279,18 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        host.addView(ComposeView(this).apply {
+            id = R.id.miuixNavigationHost
+            setContent {
+                MiuixNavigation(pages, destinations, currentTab, showNavigation, bottomMargin,
+                    onHeightChanged = {
+                        navigationHeight = it
+                        updateClearance()
+                    },
+                    onSelect = { selectTab(it) })
+            }
+        }, FrameLayout.LayoutParams(-1, -1))
+        host.viewTreeObserver.addOnGlobalLayoutListener { updateClearance() }
     }
 
     private fun buildNavigation(bar: FrameLayout) {
@@ -333,7 +346,7 @@ class MainActivity : AppCompatActivity() {
     private fun selectTab(index: Int, animate: Boolean = true) {
         val previous = currentTab
         currentTab = index.coerceIn(0, tabs.lastIndex)
-        if (glassBar != null && testRow.parent !== pageContents[currentTab]) {
+        if (kit.miuiX && testRow.parent !== pageContents[currentTab]) {
             (testRow.parent as ViewGroup).removeView(testRow)
             pageContents[currentTab].addView(testRow, 1, LinearLayout.LayoutParams(-1, -2))
         }
@@ -359,9 +372,7 @@ class MainActivity : AppCompatActivity() {
             item.label.typeface = if (selected) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
             item.root.isSelected = selected
         }
-        val glass = glassBar
-        if (glass == null) positionNavIndicator(animate && previous != currentTab)
-        else glass.select(currentTab, tabs[currentTab].page, animate)
+        if (!kit.miuiX) positionNavIndicator(animate && previous != currentTab)
         backToHome.isEnabled = currentTab != TAB_HOME
     }
 

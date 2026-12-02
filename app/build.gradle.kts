@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
@@ -11,7 +11,8 @@ check(!requireReleaseSigning || !releaseKeystorePath.isNullOrBlank()) {
 
 android {
     namespace = "io.mo.xatype"
-    compileSdk = 34
+    buildToolsVersion = "37.0.0"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "io.mo.xatype"
@@ -74,18 +75,20 @@ android {
             matchingFallbacks += "release"
         }
     }
-    buildFeatures { buildConfig = true }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-        encoding = "UTF-8"
+    buildFeatures {
+        buildConfig = true
+        compose = true
     }
-    kotlinOptions {
-        jvmTarget = "17"
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+        encoding = "UTF-8"
     }
 }
 
 dependencies {
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc03")
+    implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")
     compileOnly(files("libs/libxposed-api-102.0.0.jar"))
     implementation("org.luckypray:dexkit:2.3.0")
     implementation("androidx.core:core-ktx:1.12.0")

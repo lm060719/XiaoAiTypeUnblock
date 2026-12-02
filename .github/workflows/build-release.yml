@@ -21,11 +21,11 @@ jobs:
       - name: 检出源码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: 配置 JDK 17
+      - name: 配置 JDK 21
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: 配置 Gradle 缓存
         uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
@@ -50,7 +50,7 @@ jobs:
       - name: 配置 Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
-          packages: "platform-tools platforms;android-34 build-tools;35.0.0"
+          packages: "platform-tools platforms;android-37.2 build-tools;37.0.0"
           log-accepted-android-sdk-licenses: false
 
       - name: 运行单元测试并构建签名 Release APK
@@ -79,7 +79,7 @@ jobs:
           variant=$([[ "$RELEASE_BUILD" == "true" ]] && echo release || echo debug)
           echo "variant=$variant" >> "$GITHUB_OUTPUT"
           apk="app/build/outputs/apk/$variant/app-$variant.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
           python3 scripts/verify-shape-apk.py "$apk"
           export VARIANT="$variant"
           python3 - <<'PY'
