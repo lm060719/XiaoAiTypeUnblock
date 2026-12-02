@@ -7,8 +7,8 @@ import android.view.View
 import android.view.Window
 import android.widget.LinearLayout
 import android.view.WindowManager
+import androidx.core.widget.NestedScrollView
 import androidx.appcompat.widget.Toolbar
-import io.mo.xatype.R
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -24,10 +24,15 @@ internal object SettingsWindow {
         onBack: () -> Unit
     ) {
         if (MiuiXStyle.enabled(root.context)) {
-            root.setBackgroundColor(root.context.getColor(R.color.miui_canvas))
+            root.setBackgroundColor(SettingsTheme(root.context).canvas)
             val index = root.indexOfChild(toolbar)
             root.removeViewAt(index)
-            root.addView(miuixPageHeader(toolbar, onBack), index, LinearLayout.LayoutParams(-1, -2))
+            val scroll = (root.getChildAt(index) as? NestedScrollView)?.takeIf {
+                Build.VERSION.SDK_INT >= 33 && SettingsTheme(root.context)[ThemeOption.BLUR]
+            }
+            val headerParams = scroll?.layoutParams ?: LinearLayout.LayoutParams(-1, -2)
+            if (scroll != null) root.removeView(scroll)
+            root.addView(miuixPageHeader(toolbar, onBack, scroll), index, headerParams)
             apply(window, root, bottomBar = bottomBar)
         } else {
             apply(window, root, topBar = toolbar, bottomBar = bottomBar)

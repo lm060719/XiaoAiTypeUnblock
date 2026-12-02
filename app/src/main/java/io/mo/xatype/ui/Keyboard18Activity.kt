@@ -15,7 +15,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.widget.Toolbar
@@ -38,7 +37,7 @@ import java.util.concurrent.Executors
  * Interactive local preview uses the same dictionary and decoder as the host hook.
  * [EXTRA_LAYOUT] selects the 18-key or 14-key grouping; both share the double-pinyin settings.
  */
-class Keyboard18Activity : AppCompatActivity() {
+class Keyboard18Activity : SettingsActivity() {
     private lateinit var keys: GroupedKeys
     private lateinit var style: ShapeUiStyle
     private lateinit var enabled: SwitchCompat

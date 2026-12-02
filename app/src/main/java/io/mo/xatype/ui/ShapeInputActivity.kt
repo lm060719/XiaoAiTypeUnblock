@@ -8,11 +8,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import io.mo.xatype.shape.ShapeStore
 import java.util.concurrent.Executors
 
-class ShapeInputActivity : AppCompatActivity() {
+class ShapeInputActivity : SettingsActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var page: ShapeSettingsView
     private var busy = false

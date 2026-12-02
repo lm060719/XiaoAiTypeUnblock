@@ -23,17 +23,23 @@ import kotlin.math.roundToInt
 /** Builds the grouped settings rows shared by the main tabs. Every size and color comes from resources. */
 internal class SettingsKit(val context: Context) {
 
+    private val appearance = SettingsTheme(context)
     val miuiX = MiuiXStyle.enabled(context)
 
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
     fun dimen(res: Int): Int = context.resources.getDimensionPixelSize(res)
-    fun color(res: Int): Int = context.getColor(if (miuiX) when (res) {
-        R.color.background_light -> R.color.miui_canvas
-        R.color.surface_light -> R.color.miui_surface
-        R.color.primary -> R.color.miui_accent
-        R.color.on_primary -> R.color.miui_switch_knob
-        else -> res
-    } else res)
+    fun color(res: Int): Int = if (!miuiX) context.getColor(res) else when (res) {
+        R.color.primary -> appearance.accent
+        R.color.background_light -> appearance.canvas
+        R.color.surface_light -> appearance.surface
+        R.color.on_primary -> context.getColor(R.color.miui_switch_knob)
+        else -> context.getColor(res)
+    }
+
+    fun primaryButton(button: android.widget.Button) {
+        button.setBackgroundResource(if (miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
+        if (miuiX) button.backgroundTintList = ColorStateList.valueOf(appearance.accent)
+    }
 
     fun resourceLabel(text: CharSequence, sizeRes: Int, colorRes: Int, bold: Boolean = false) = TextView(context).apply {
         this.text = text
@@ -197,7 +203,7 @@ internal class SettingsKit(val context: Context) {
             if (miuiX) {
                 setTrackResource(R.drawable.miui_switch_track)
                 setThumbResource(R.drawable.miui_switch_thumb)
-                trackTintList = null
+                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(appearance.accent, color(R.color.miui_switch_off)))
                 thumbTintList = null
                 switchMinWidth = dp(48)
                 splitTrack = false

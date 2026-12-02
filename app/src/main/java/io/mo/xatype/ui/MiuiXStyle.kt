@@ -2,7 +2,6 @@ package io.mo.xatype.ui
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
-import io.mo.xatype.R
 
 internal object MiuiXStyle {
     private fun preferences(context: Context) =
@@ -15,7 +14,7 @@ internal object MiuiXStyle {
     }
 
     fun surface(context: Context) = GradientDrawable().apply {
-        setColor(context.getColor(R.color.miui_surface))
+        setColor(SettingsTheme(context).surface)
         cornerRadius = 16f * context.resources.displayMetrics.density
     }
 }

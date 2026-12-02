@@ -8,7 +8,6 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.edit
 import androidx.core.widget.NestedScrollView
@@ -18,7 +17,7 @@ import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.PositionKey
 import java.util.Collections
 
-class KeyboardPositionsActivity : AppCompatActivity() {
+class KeyboardPositionsActivity : SettingsActivity() {
     private val prefs by lazy { ConfigManager.getLocalPrefs(this) }
     private lateinit var kit: SettingsKit
     private lateinit var profileValue: TextView
@@ -98,7 +97,7 @@ class KeyboardPositionsActivity : AppCompatActivity() {
             setText(R.string.key_positions_apply)
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
-            setBackgroundResource(if (kit.miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
+            kit.primaryButton(this)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener { button ->

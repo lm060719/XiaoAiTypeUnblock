@@ -27,6 +27,7 @@
 
     <application
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_launcher"
@@ -62,6 +63,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ui.ManagerThemeActivity" android:exported="false" />
         <activity android:name=".ui.ShapeInputActivity" android:exported="false" />
         <activity android:name=".ui.Keyboard18Activity" android:exported="false" />
         <activity android:name=".ui.OnlineDictActivity" android:exported="false" />

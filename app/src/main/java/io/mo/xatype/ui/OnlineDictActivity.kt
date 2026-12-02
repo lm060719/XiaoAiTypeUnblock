@@ -12,7 +12,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.NestedScrollView
@@ -31,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Online word list: choose one of two Rime projects, check for updates, download and queue the
  * import. The keyboard applies the queued list the next time its engine starts.
  */
-class OnlineDictActivity : AppCompatActivity() {
+class OnlineDictActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private lateinit var body: LinearLayout
     private val worker = Executors.newSingleThreadExecutor()

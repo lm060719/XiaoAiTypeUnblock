@@ -17,7 +17,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import io.mo.xatype.ui.SettingsActivity
 import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.FileProvider
@@ -44,7 +44,7 @@ import io.mo.xatype.ui.ShapeUiStyle.Companion.XL
 import io.mo.xatype.ui.ShapeUiStyle.Companion.XS
 import java.io.File
 
-class DiagnosticsActivity : AppCompatActivity() {
+class DiagnosticsActivity : SettingsActivity() {
     private class Metric(val view: LinearLayout, val value: TextView)
 
     private lateinit var style: ShapeUiStyle

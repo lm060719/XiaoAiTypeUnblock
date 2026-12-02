@@ -114,7 +114,7 @@ internal object InfoSheet {
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setBackgroundResource(if (kit.miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
+            kit.primaryButton(this)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener { onPrimary(this) }

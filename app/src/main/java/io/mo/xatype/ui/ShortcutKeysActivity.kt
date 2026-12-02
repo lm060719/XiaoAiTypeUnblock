@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -44,7 +43,7 @@ internal object ShortcutMappings {
 }
 
 /** Assign any letter key of each keyboard to a downward-swipe action. */
-class ShortcutKeysActivity : AppCompatActivity() {
+class ShortcutKeysActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private lateinit var body: LinearLayout
     private var selected = ShortcutKeyboard.QWERTY
@@ -95,7 +94,7 @@ class ShortcutKeysActivity : AppCompatActivity() {
             textSize = 14f
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
-            setBackgroundResource(if (kit.miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
+            kit.primaryButton(this)
             stateListAnimator = null
             setOnClickListener { button ->
                 button.isEnabled = false

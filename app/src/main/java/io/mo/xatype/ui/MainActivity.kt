@@ -23,7 +23,6 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
 import android.widget.ImageButton
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
@@ -44,7 +43,7 @@ import io.mo.xatype.keyboard.PredictionMode
 import org.json.JSONArray
 import org.json.JSONObject
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : SettingsActivity() {
 
     private class Tab(val label: String, val icon: Int, val page: View)
 
@@ -90,8 +89,8 @@ class MainActivity : AppCompatActivity() {
         val testInput = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
         testRow = testInput.parent as View
         if (kit.miuiX) {
-            root.setBackgroundColor(getColor(R.color.miui_canvas))
-            findViewById<View>(R.id.pageAppearance).setBackgroundColor(getColor(R.color.miui_canvas))
+            root.setBackgroundColor(SettingsTheme(this).canvas)
+            findViewById<View>(R.id.pageAppearance).setBackgroundColor(SettingsTheme(this).canvas)
             toolbar.visibility = View.GONE
             navBar.visibility = View.GONE
             findViewById<View>(R.id.toolbarDivider).visibility = View.GONE
@@ -261,6 +260,7 @@ class MainActivity : AppCompatActivity() {
             tabs[TAB_KEYBOARD].label to R.drawable.ic_nav_keyboard,
             tabs[TAB_APPEARANCE].label to R.drawable.ic_miuix_palette
         )
+        val theme = SettingsTheme(this)
         var showNavigation by mutableStateOf(true)
         var navigationHeight = 0
         var bottomMargin by mutableIntStateOf(kit.dp(28))
@@ -270,7 +270,7 @@ class MainActivity : AppCompatActivity() {
             val editing = currentTab == TAB_APPEARANCE && panel.visibility == View.VISIBLE
             val typing = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
             showNavigation = !editing && !typing
-            bottomMargin = if (navigation > 0) navigation + kit.dp(8) else kit.dp(28)
+            bottomMargin = if (!theme[ThemeOption.FLOAT]) navigation else if (navigation > 0) navigation + kit.dp(8) else kit.dp(28)
             val clearance = when {
                 typing -> 0
                 editing -> navigation
@@ -413,7 +413,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.on_primary))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             if (kit.miuiX) {
-                setTextColor(getColor(R.color.miui_accent))
+                setTextColor(kit.color(R.color.primary))
                 val pill = GradientDrawable().apply {
                     cornerRadius = kit.dp(24).toFloat()
                     setColor(getColor(R.color.primary_container))
@@ -433,13 +433,16 @@ class MainActivity : AppCompatActivity() {
         })
 
         val launcherAlias = ComponentName(this, "$packageName.ui.LauncherAlias")
-        kit.group(root, "模块设置", listOf(
+        kit.group(root, "模块设置", listOfNotNull(
             kit.switchRow("MIUI X 界面风格", kit.miuiX,
                 iconRes = if (kit.miuiX) R.drawable.ic_nav_palette else null,
                 summary = "使用悬浮玻璃导航和分组设置") { enabled ->
                 MiuiXStyle.setEnabled(this, enabled)
                 recreate()
             }.view,
+            if (kit.miuiX) kit.navRow("主题设置", R.drawable.ic_nav_palette, summary = "颜色、导航栏和返回手势") {
+                startActivity(Intent(this, ManagerThemeActivity::class.java))
+            } else null,
             prefSwitch(ConfigManager.KEY_VERBOSE_LOG, "输出详细调试日志", needsRestart = false, icon = R.drawable.ic_bug).view,
             kit.switchRow("启动动画", prefs.getBoolean(ConfigManager.KEY_SPLASH_ANIMATION, true),
                 iconRes = if (kit.miuiX) R.drawable.ic_open_in_full else null, summary = "打开设置时播放启动动画") { checked ->

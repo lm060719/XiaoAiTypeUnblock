@@ -13,7 +13,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.Toolbar
 import androidx.core.widget.doAfterTextChanged
@@ -26,7 +25,7 @@ import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.PersonalDictionary
 
 /** Shortcuts and phrases are the content; instructions stay out of the list. */
-class PersonalDictionaryActivity : AppCompatActivity() {
+class PersonalDictionaryActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private val prefs by lazy { ConfigManager.getLocalPrefs(this) }
     private var dictionary = PersonalDictionary.EMPTY
