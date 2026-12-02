@@ -111,7 +111,7 @@ internal fun MiuixNavigation(
 }
 
 @Composable
-private fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
+internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
     fun read(): Map<Int, Int> {
         val purify = FeatureCatalog.purifyGroups.sumOf { (_, features) -> features.count { prefs.getBoolean(it.key, false) } }
         val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.shortcutLabels,

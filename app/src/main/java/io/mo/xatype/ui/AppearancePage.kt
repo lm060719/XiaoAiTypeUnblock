@@ -996,6 +996,10 @@ class AppearancePage(
         format: (Int) -> String,
         onChange: (Int) -> Unit
     ) {
+        if (kit.miuiX) {
+            panel.addView(settingsSliderView(this, title, min..max, value, format, onChange = onChange))
+            return
+        }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
@@ -1041,8 +1045,7 @@ class AppearancePage(
             private set
         private val swatch = View(this@AppearancePage)
         private val wheel = ColorWheelView(this@AppearancePage)
-        private val brightness = SeekBar(this@AppearancePage)
-        private val brightnessValue = label("", 12f, R.color.primary)
+        private val setBrightnessReadout: (Int) -> Unit
         private var syncingText = false
         private val input = AppCompatEditText(this@AppearancePage).apply {
             textSize = 15f
@@ -1066,26 +1069,13 @@ class AppearancePage(
                 gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = dp(8)
             })
-            root.addView(sliderRow("明度", brightness, brightnessValue))
-            brightness.max = 100
+            setBrightnessReadout = percentSlider("明度", 100) { wheel.setBrightness(it / 100f, fromUser = true) }
             opacity?.let { value ->
-                val bar = SeekBar(this@AppearancePage).apply {
-                    max = 100
-                    progress = value
+                percentSlider("不透明度", value) {
+                    opacity = it
+                    updateSwatch()
+                    onOpacity(it)
                 }
-                val text = label("$value%", 12f, R.color.primary)
-                bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        text.text = "$progress%"
-                        if (!fromUser) return
-                        opacity = progress
-                        updateSwatch()
-                        onOpacity(progress)
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
-                root.addView(sliderRow("不透明度", bar, text))
             }
 
             wheel.onColorChangedListener = { _, _, _, v, fromUser ->
@@ -1097,14 +1087,6 @@ class AppearancePage(
                     onColor(hex)
                 }
             }
-            brightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    brightnessValue.text = "$progress%"
-                    if (fromUser) wheel.setBrightness(progress / 100f, fromUser = true)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            })
             input.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -1139,13 +1121,35 @@ class AppearancePage(
 
         private fun updateBrightness(v: Float) {
             val percent = (v * 100).toInt().coerceIn(0, 100)
-            if (brightness.progress != percent) brightness.progress = percent
-            brightnessValue.text = "$percent%"
+            setBrightnessReadout(percent)
         }
 
         private fun updateSwatch() {
             val color = parseColor(hex) ?: Color.WHITE
             swatch.background = swatchDrawable(BackgroundOpacity.argb(color, opacity ?: 100), dp(10).toFloat())
+        }
+
+        private fun percentSlider(title: String, initial: Int, onChange: (Int) -> Unit): (Int) -> Unit {
+            if (kit.miuiX) {
+                val state = androidx.compose.runtime.mutableIntStateOf(initial)
+                root.addView(settingsSliderView(this@AppearancePage, title, 0..100, state, { "$it%" }, onChange = onChange))
+                return { state.intValue = it }
+            }
+            val value = label("$initial%", 12f, R.color.primary)
+            val bar = SeekBar(this@AppearancePage).apply {
+                max = 100
+                progress = initial
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                        value.text = "$progress%"
+                        if (fromUser) onChange(progress)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar) {}
+                })
+            }
+            root.addView(sliderRow(title, bar, value))
+            return { bar.progress = it }
         }
 
         private fun sliderRow(title: String, bar: SeekBar, value: TextView) = LinearLayout(this@AppearancePage).apply {

@@ -68,6 +68,7 @@ class MainActivity : SettingsActivity() {
     private var restartButtons = mutableListOf<View>()
     private var restartPending = false
 
+    private var overviewStatus by mutableStateOf(OverviewStatus())
     private lateinit var statusCard: LinearLayout
     private lateinit var statusDot: View
     private lateinit var statusTitle: TextView
@@ -218,7 +219,8 @@ class MainActivity : SettingsActivity() {
                 minimumHeight = kit.dp(108)
                 setPadding(kit.dp(16), kit.dp(28), 0, 0)
             }
-            val title = kit.label(tab.label, 32f, R.color.text_primary)
+            val title = kit.label(if (index == TAB_HOME) getString(R.string.app_name) else tab.label,
+                if (index == TAB_HOME) 29f else 32f, R.color.text_primary)
             ViewCompat.setAccessibilityHeading(title, true)
             header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
             header.addView(ImageButton(this).apply {
@@ -384,6 +386,17 @@ class MainActivity : SettingsActivity() {
     // ------------------------------------------------------------- home
 
     private fun buildHome(root: LinearLayout) {
+        if (kit.miuiX) {
+            root.addView(ComposeView(this).apply {
+                setContent { ManagerTheme { OverviewDashboard(overviewStatus, prefs, ::selectOverviewTab) } }
+            })
+        } else buildClassicStatus(root)
+        buildHomeSettings(root)
+    }
+
+    private fun selectOverviewTab(index: Int) = selectTab(index)
+
+    private fun buildClassicStatus(root: LinearLayout) {
         statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = kit.dimen(R.dimen.space_lg)
@@ -412,14 +425,7 @@ class MainActivity : SettingsActivity() {
             isAllCaps = false
             setTextColor(getColor(R.color.on_primary))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            if (kit.miuiX) {
-                setTextColor(kit.color(R.color.primary))
-                val pill = GradientDrawable().apply {
-                    cornerRadius = kit.dp(24).toFloat()
-                    setColor(getColor(R.color.primary_container))
-                }
-                background = RippleDrawable(ColorStateList.valueOf(getColor(R.color.ripple)), pill, null)
-            } else setBackgroundResource(R.drawable.bg_button_primary)
+            setBackgroundResource(R.drawable.bg_button_primary)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener { restartInputMethod() }
@@ -432,8 +438,13 @@ class MainActivity : SettingsActivity() {
             topMargin = kit.dimen(R.dimen.space_sm)
         })
 
+    }
+
+    private fun buildHomeSettings(root: LinearLayout) {
         val launcherAlias = ComponentName(this, "$packageName.ui.LauncherAlias")
         kit.group(root, "模块设置", listOfNotNull(
+            if (kit.miuiX) kit.navRow("重启输入法", R.drawable.ic_restart) { restartInputMethod() }
+                .also { restartButtons += it } else null,
             kit.switchRow("MIUI X 界面风格", kit.miuiX,
                 iconRes = if (kit.miuiX) R.drawable.ic_nav_palette else null,
                 summary = "使用悬浮玻璃导航和分组设置") { enabled ->
@@ -492,7 +503,7 @@ class MainActivity : SettingsActivity() {
 
     private fun refreshStatus() {
         val targetPkg = "com.xiaomi.type"
-        var ready: Boolean
+        val status: OverviewStatus
         try {
             val pkgInfo = packageManager.getPackageInfo(targetPkg, 0)
             val versionName = pkgInfo.versionName ?: "Unknown"
@@ -503,16 +514,29 @@ class MainActivity : SettingsActivity() {
                 pkgInfo.versionCode.toLong()
             }
             val adaptation = adaptationSummary(versionCode)
-            ready = adaptation.second
-            statusTitle.text = if (ready) "模块已生效" else "小爱输入法已安装"
-            statusDesc.text = listOfNotNull("输入法 $versionName ($versionCode)", adaptation.first).joinToString("\n")
+            status = OverviewStatus(adaptation.second, "$versionName ($versionCode)", adaptation.first)
         } catch (_: PackageManager.NameNotFoundException) {
-            ready = false
-            statusTitle.text = "未检测到超级小爱输入法"
-            statusDesc.text = "请安装超级小爱输入法（com.xiaomi.type）"
+            val missing = OverviewStatus(false, null, "请安装超级小爱输入法（com.xiaomi.type）")
+            displayStatus(missing)
+            return
         }
+        displayStatus(status)
+    }
+
+    private fun displayStatus(status: OverviewStatus) {
+        if (kit.miuiX) {
+            overviewStatus = status
+            return
+        }
+        val ready = status.ready
+        statusTitle.text = when {
+            ready -> "模块已生效"
+            status.inputVersion != null -> "小爱输入法已安装"
+            else -> "未检测到超级小爱输入法"
+        }
+        statusDesc.text = listOfNotNull(status.inputVersion?.let { "输入法 $it" }, status.detail).joinToString("\n")
         statusDot.setBackgroundResource(if (ready) R.drawable.dot_active else R.drawable.dot_inactive)
-        statusCard.background = if (kit.miuiX) MiuiXStyle.surface(this) else GradientDrawable().apply {
+        statusCard.background = GradientDrawable().apply {
             cornerRadius = resources.getDimension(R.dimen.radius_card)
             setColor(getColor(if (ready) R.color.status_active_container else R.color.status_inactive_container))
         }
@@ -685,7 +709,16 @@ class MainActivity : SettingsActivity() {
         }
     }
 
-    private fun shortcutLabelRow(): View = featureControls(FeatureCatalog.shortcutLabels,
+    private val editShortcutLabel = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) markRestartNeeded()
+    }
+
+    private fun shortcutLabelRow(): View = if (kit.miuiX) {
+        featureControls(FeatureCatalog.shortcutLabels, kit.navRow("按键文字", R.drawable.ic_text_fields,
+            summary = "预览文字大小和位置") {
+            editShortcutLabel.launch(Intent(this, ShortcutLabelActivity::class.java))
+        })
+    } else featureControls(FeatureCatalog.shortcutLabels,
         settingSlider("文字大小", 8..20,
             prefs.getInt(ConfigManager.KEY_SHORTCUT_LABEL_SIZE, 11),
             "快捷操作文字大小（sp）", { "$it sp" }) { size ->
@@ -731,6 +764,18 @@ class MainActivity : SettingsActivity() {
         tickStep: Int = 8,
         save: (Int) -> Unit
     ): View {
+        if (kit.miuiX) {
+            var lastTick = (initial.coerceIn(range) - range.first) / tickStep
+            return settingsSliderView(this, title, range, initial, format, description, ::markRestartNeeded) { value ->
+                save(value)
+                val tick = (value - range.first) / tickStep
+                if (tick != lastTick) SettingsKit.tickHaptic(window.decorView)
+                lastTick = tick
+            }.apply {
+                val side = kit.dimen(R.dimen.settings_row_padding)
+                setPadding(side, 0, side, 0)
+            }
+        }
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

@@ -63,6 +63,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ui.ShortcutLabelActivity" android:exported="false" />
         <activity android:name=".ui.ManagerThemeActivity" android:exported="false" />
         <activity android:name=".ui.ShapeInputActivity" android:exported="false" />
         <activity android:name=".ui.Keyboard18Activity" android:exported="false" />
