@@ -151,7 +151,7 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
         root.addView(footer)
         setContentView(root)
-        SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = footer)
+        SettingsWindow.applyPage(window, root, toolbar, footer, onBack = ::finish)
         render()
     }
 

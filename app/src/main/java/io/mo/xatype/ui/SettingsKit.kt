@@ -27,7 +27,13 @@ internal class SettingsKit(val context: Context) {
 
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
     fun dimen(res: Int): Int = context.resources.getDimensionPixelSize(res)
-    fun color(res: Int): Int = context.getColor(res)
+    fun color(res: Int): Int = context.getColor(if (miuiX) when (res) {
+        R.color.background_light -> R.color.miui_canvas
+        R.color.surface_light -> R.color.miui_surface
+        R.color.primary -> R.color.miui_accent
+        R.color.on_primary -> R.color.miui_switch_knob
+        else -> res
+    } else res)
 
     fun resourceLabel(text: CharSequence, sizeRes: Int, colorRes: Int, bold: Boolean = false) = TextView(context).apply {
         this.text = text

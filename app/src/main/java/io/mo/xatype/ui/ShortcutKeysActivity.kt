@@ -95,7 +95,7 @@ class ShortcutKeysActivity : AppCompatActivity() {
             textSize = 14f
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
-            setBackgroundResource(R.drawable.bg_button_primary)
+            setBackgroundResource(if (kit.miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
             stateListAnimator = null
             setOnClickListener { button ->
                 button.isEnabled = false
@@ -107,7 +107,7 @@ class ShortcutKeysActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, -2))
         root.addView(footer)
         setContentView(root)
-        SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = footer)
+        SettingsWindow.applyPage(window, root, toolbar, footer, onBack = ::finish)
         render()
     }
 

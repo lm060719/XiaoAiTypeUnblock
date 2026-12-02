@@ -103,7 +103,7 @@ class PersonalDictionaryActivity : AppCompatActivity() {
         content.addView(addFirstEntry, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        SettingsWindow.apply(window, root, topBar = toolbar)
+        SettingsWindow.applyPage(window, root, toolbar, onBack = ::finish)
         refresh()
         if (savedInstanceState?.getBoolean("editing") == true) {
             val originalCode = savedInstanceState.getString("original_code")
@@ -205,7 +205,10 @@ class PersonalDictionaryActivity : AppCompatActivity() {
         override fun areContentsTheSame(oldItem: PersonalDictionary.Entry, newItem: PersonalDictionary.Entry) = oldItem == newItem
     }) {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val row = kit.row().apply { setBackgroundResource(R.drawable.bg_card) }
+            val row = kit.row().apply {
+                if (kit.miuiX) background = MiuiXStyle.surface(context)
+                else setBackgroundResource(R.drawable.bg_card)
+            }
             val code = kit.label("", 15f, R.color.primary, bold = true).apply {
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             }

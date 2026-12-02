@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Build
 import android.view.View
 import android.view.Window
+import android.widget.LinearLayout
 import android.view.WindowManager
 import androidx.appcompat.widget.Toolbar
 import io.mo.xatype.R
@@ -15,6 +16,24 @@ import androidx.core.view.doOnAttach
 
 /** Draw settings surfaces behind system bars while keeping controls in the safe area. */
 internal object SettingsWindow {
+    fun applyPage(
+        window: Window,
+        root: LinearLayout,
+        toolbar: Toolbar,
+        bottomBar: View? = null,
+        onBack: () -> Unit
+    ) {
+        if (MiuiXStyle.enabled(root.context)) {
+            root.setBackgroundColor(root.context.getColor(R.color.miui_canvas))
+            val index = root.indexOfChild(toolbar)
+            root.removeViewAt(index)
+            root.addView(miuixPageHeader(toolbar, onBack), index, LinearLayout.LayoutParams(-1, -2))
+            apply(window, root, bottomBar = bottomBar)
+        } else {
+            apply(window, root, topBar = toolbar, bottomBar = bottomBar)
+        }
+    }
+
     @Suppress("DEPRECATION") // Compatibility with the supported Android 8+ system bar APIs.
     fun apply(
         window: Window,
@@ -45,10 +64,6 @@ internal object SettingsWindow {
             isAppearanceLightNavigationBars = !dark
         }
 
-        if (topBar is Toolbar && MiuiXStyle.enabled(root.context)) {
-            root.setBackgroundColor(root.context.getColor(R.color.miui_canvas))
-            MiuiXStyle.styleToolbar(topBar)
-        }
         val initialRoot = InitialBounds(root)
         val initialTop = topBar?.let(::InitialBounds)
         val initialBottom = bottomBar?.let(::InitialBounds)

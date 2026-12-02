@@ -162,7 +162,7 @@ class Keyboard18Activity : AppCompatActivity() {
         footer.addView(restartButton, LinearLayout.LayoutParams(-1, -2))
         root.addView(footer)
         setContentView(root)
-        SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = footer)
+        SettingsWindow.applyPage(window, root, toolbar, footer, onBack = ::finish)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         labels(); updateStatus(); prepareDictionary()
     }

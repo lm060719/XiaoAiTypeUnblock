@@ -29,23 +29,23 @@ internal class ShapeUiStyle(val context: Context) {
     private fun color(id: Int) = ContextCompat.getColor(context, id)
     private val miuiX = MiuiXStyle.enabled(context)
     val background = color(if (miuiX) R.color.miui_canvas else R.color.shape_background)
-    val surface = color(if (miuiX) R.color.surface_light else R.color.shape_surface)
-    val primary = color(R.color.shape_primary)
-    val secondary = color(R.color.shape_secondary)
+    val surface = color(if (miuiX) R.color.miui_surface else R.color.shape_surface)
+    val primary = color(if (miuiX) R.color.text_primary else R.color.shape_primary)
+    val secondary = color(if (miuiX) R.color.text_secondary else R.color.shape_secondary)
     val outline = color(R.color.shape_outline)
     val errorSurface = color(R.color.shape_error_surface)
     val errorText = color(R.color.shape_error_text)
-    val accent = if (Build.VERSION.SDK_INT >= 31) color(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+    val accent = if (miuiX) color(R.color.miui_accent) else if (Build.VERSION.SDK_INT >= 31) color(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
         else color(R.color.shape_accent)
-    val accentText = if (Build.VERSION.SDK_INT >= 31) accent else color(R.color.shape_accent_text)
-    val accentSurface = if (Build.VERSION.SDK_INT >= 31) color(if (dark) android.R.color.system_accent1_900 else android.R.color.system_accent1_50)
+    val accentText = if (miuiX || Build.VERSION.SDK_INT >= 31) accent else color(R.color.shape_accent_text)
+    val accentSurface = if (miuiX) color(R.color.primary_container) else if (Build.VERSION.SDK_INT >= 31) color(if (dark) android.R.color.system_accent1_900 else android.R.color.system_accent1_50)
         else color(R.color.shape_accent_surface)
-    val onAccent = if (Build.VERSION.SDK_INT >= 31) color(if (dark) android.R.color.system_accent1_900 else android.R.color.white)
+    val onAccent = if (miuiX) color(R.color.miui_switch_knob) else if (Build.VERSION.SDK_INT >= 31) color(if (dark) android.R.color.system_accent1_900 else android.R.color.white)
         else color(R.color.shape_on_accent)
 
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-    fun surface(color: Int = surface, radius: Int = CARD_RADIUS): Drawable = SmoothSurface(color, dp(radius).toFloat())
-    fun ripple(color: Int = surface, radius: Int = CARD_RADIUS): Drawable = RippleDrawable(
+    fun surface(color: Int = surface, radius: Int = if (miuiX) 16 else CARD_RADIUS): Drawable = SmoothSurface(color, dp(radius).toFloat())
+    fun ripple(color: Int = surface, radius: Int = if (miuiX) 16 else CARD_RADIUS): Drawable = RippleDrawable(
         ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, RIPPLE_ALPHA)),
         surface(color, radius), surface(android.graphics.Color.WHITE, radius))
 

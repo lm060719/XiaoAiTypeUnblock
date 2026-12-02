@@ -85,7 +85,7 @@ class OnlineDictActivity : AppCompatActivity() {
         }
         root.addView(NestedScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        SettingsWindow.apply(window, root, topBar = toolbar)
+        SettingsWindow.applyPage(window, root, toolbar, onBack = ::finish)
         render()
     }
 

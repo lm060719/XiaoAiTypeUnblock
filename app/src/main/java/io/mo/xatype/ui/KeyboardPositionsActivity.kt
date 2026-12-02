@@ -98,7 +98,7 @@ class KeyboardPositionsActivity : AppCompatActivity() {
             setText(R.string.key_positions_apply)
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
-            setBackgroundResource(R.drawable.bg_button_primary)
+            setBackgroundResource(if (kit.miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener { button ->
@@ -110,7 +110,7 @@ class KeyboardPositionsActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, -2))
         root.addView(footer)
         setContentView(root)
-        SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = footer)
+        SettingsWindow.applyPage(window, root, toolbar, footer, onBack = ::finish)
         showLayout()
     }
 

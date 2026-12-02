@@ -85,7 +85,7 @@ internal object InfoSheet {
         val kit = SettingsKit(context)
         val sheet = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_sheet)
+            if (kit.miuiX) background = MiuiXStyle.surface(context) else setBackgroundResource(R.drawable.bg_sheet)
             val pad = kit.dimen(R.dimen.space_xl)
             setPadding(pad, kit.dimen(R.dimen.space_md), pad, kit.dimen(R.dimen.space_lg))
             // Taps on the sheet must not reach the outside-touch dismissal.
@@ -114,7 +114,7 @@ internal object InfoSheet {
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setBackgroundResource(R.drawable.bg_button_primary)
+            setBackgroundResource(if (kit.miuiX) R.drawable.bg_miuix_action else R.drawable.bg_button_primary)
             stateListAnimator = null
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener { onPrimary(this) }

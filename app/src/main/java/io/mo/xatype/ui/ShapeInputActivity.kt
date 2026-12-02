@@ -30,7 +30,7 @@ class ShapeInputActivity : AppCompatActivity() {
             retry = { prepareTable() }, toggle = ::saveToggle
         ))
         setContentView(page)
-        SettingsWindow.apply(window, page, topBar = page.toolbar, bottomBar = page.footer)
+        SettingsWindow.applyPage(window, page, page.toolbar, page.footer, onBack = ::finish)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         prepareTable()
     }
