@@ -78,7 +78,7 @@ internal class SettingsKit(val context: Context) {
     fun row() = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(if (miuiX) 64 else 60)
+        minimumHeight = dp(if (miuiX) 72 else 60)
         val padding = dimen(R.dimen.settings_row_padding)
         setPadding(padding, dimen(R.dimen.space_xs), padding, dimen(R.dimen.space_xs))
         isClickable = true
@@ -125,13 +125,13 @@ internal class SettingsKit(val context: Context) {
 
     private fun rowText(title: CharSequence, summary: CharSequence?): View {
         if (!miuiX) return rowTitle(title)
-        val heading = label(title, 16f, R.color.text_primary)
+        val heading = label(title, 17f, R.color.text_primary)
         if (summary.isNullOrBlank()) return heading
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(10), 0, dp(10))
             addView(heading)
-            addView(label(summary, 13f, R.color.text_secondary).apply {
+            addView(label(summary, 14f, R.color.text_secondary).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })

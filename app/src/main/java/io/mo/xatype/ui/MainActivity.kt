@@ -216,10 +216,10 @@ class MainActivity : AppCompatActivity() {
             content.setPadding(side, kit.dp(8), side, content.paddingBottom)
             val header = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = kit.dp(84)
-                setPadding(side, kit.dp(16), 0, 0)
+                minimumHeight = kit.dp(108)
+                setPadding(kit.dp(16), kit.dp(28), 0, 0)
             }
-            val title = kit.label(tab.label, 30f, R.color.text_primary)
+            val title = kit.label(tab.label, 32f, R.color.text_primary)
             ViewCompat.setAccessibilityHeading(title, true)
             header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
             header.addView(ImageButton(this).apply {
@@ -255,7 +255,12 @@ class MainActivity : AppCompatActivity() {
             host.removeView(tab.page)
             pages.addView(tab.page)
         }
-        val destinations = tabs.map { it.label to it.icon }
+        val destinations = listOf(
+            tabs[TAB_HOME].label to R.drawable.ic_miuix_home,
+            tabs[TAB_PURIFY].label to R.drawable.ic_miuix_shield,
+            tabs[TAB_KEYBOARD].label to R.drawable.ic_nav_keyboard,
+            tabs[TAB_APPEARANCE].label to R.drawable.ic_miuix_palette
+        )
         var showNavigation by mutableStateOf(true)
         var navigationHeight = 0
         var bottomMargin by mutableIntStateOf(kit.dp(28))

@@ -86,6 +86,12 @@ android {
     }
 }
 
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+    }
+}
+
 dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc03")
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")

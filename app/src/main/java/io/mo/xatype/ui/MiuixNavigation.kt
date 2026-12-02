@@ -23,6 +23,9 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.material.GlassColorBlendMode
+import top.yukonga.miuix.kmp.material.GlassColorLayer
+import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -57,11 +60,20 @@ internal fun MiuixNavigation(
                     selectedIndex = selectedIndex,
                     onSelect = onSelect,
                     backdrop = backdrop,
+                    height = 64.dp,
+                    material = GlassMaterial(
+                        blurRadius = 4.dp,
+                        first = GlassColorLayer(
+                            colorResource(R.color.miui_surface).copy(alpha = 0.4f),
+                            GlassColorBlendMode.SrcOver
+                        )
+                    ),
+                    selectedColor = colorResource(R.color.miui_accent),
                     defaultWindowInsetsPadding = false,
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .padding(horizontal = 28.dp)
                         .padding(bottom = with(LocalDensity.current) { bottomMargin.toDp() })
-                        .widthIn(max = 440.dp)
+                        .widthIn(max = 312.dp)
                         .fillMaxWidth()
                         .onSizeChanged { onHeightChanged(it.height) }
                 )
