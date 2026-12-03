@@ -1,11 +1,15 @@
 // Navigation optics adapted from xiaoai-plug's GlassNavBar, based on Apache-2.0 Miuix examples.
 package io.mo.xatype.ui
 
+import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -19,10 +23,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -39,12 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -56,11 +64,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -86,18 +96,26 @@ private val TabLabelSize = 11.sp
 private val TabLabelGap = 1.dp
 private val BarBlur = 4.dp
 private val BarRefraction = 24.dp
+private val BarShadowRadius = 10.dp
 private val IndicatorRefractionHeight = 10.dp
 private val IndicatorRefractionAmount = 14.dp
 private val IndicatorShadowRadius = 8.dp
 private val BarPressExpansion = 16.dp
+private val BarEdgeTravel = 4.dp
 private val DetachDistance = 32.dp
 private const val IndicatorPressExpansion = 78f / 56f - 1f
+private const val PressedTabScale = 1.2f
 private const val DropStretch = 0.55f
 private const val DropPinch = 0.22f
-private val SlideSpring = spring<Float>(dampingRatio = 1f, stiffness = 380f)
-private val PressSpring = spring<Float>(dampingRatio = 0.7f, stiffness = 380f)
+private const val SlideThreshold = 0.001f
+private const val TapReleaseFraction = 0.025f
+private val SlideSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = SlideThreshold)
+private val PressSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
+private val WidthPressSpring = spring(dampingRatio = 0.6f, stiffness = 250f, visibilityThreshold = 0.001f)
+private val HeightPressSpring = spring(dampingRatio = 0.7f, stiffness = 250f, visibilityThreshold = 0.001f)
+private val EdgeReturnSpring = spring(dampingRatio = 1f, stiffness = 300f, visibilityThreshold = 0.5f)
 private val DropRecoil = spring<Float>(dampingRatio = 0.3f, stiffness = 340f)
-private val DropReturn = spring<Offset>(dampingRatio = 0.55f, stiffness = 260f)
+private val DropReturn = spring(dampingRatio = 0.65f, stiffness = 600f, visibilityThreshold = Offset(0.5f, 0.5f))
 private val GlassRim = EdgeStroke(
     width = 1.dp,
     bevel = 2.dp,
@@ -107,6 +125,7 @@ private val GlassRim = EdgeStroke(
     peak = EdgePeak.Dual,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun GlassNavigation(
     items: List<GlassNavigationItem>,
@@ -122,6 +141,7 @@ internal fun GlassNavigation(
     val container = colors.surfaceContainer
     val tint = container.copy(alpha = 0.4f)
     val restingIndicator = if (dark) Color.White else Color.Black
+    val animationsEnabled = ValueAnimator.areAnimatorsEnabled()
     val view = LocalView.current
     val activate by rememberUpdatedState { index: Int ->
         if (index != selectedIndex) {
@@ -131,45 +151,90 @@ internal fun GlassNavigation(
     }
 
     BoxWithConstraints(modifier) {
-        val slotWidth = (maxWidth - TabInset * 2).coerceAtLeast(0.dp) / items.size
+        val barWidth = maxWidth
+        val slotWidth = (barWidth - TabInset * 2).coerceAtLeast(0.dp) / items.size
         val density = LocalDensity.current
         val slotPx = with(density) { slotWidth.toPx() }
+        val barWidthPx = with(density) { barWidth.toPx() }
+        val edgeTravelPx = with(density) { BarEdgeTravel.toPx() }
+        val insetPx = with(density) { TabInset.toPx() }
         val detachPx = with(density) { DetachDistance.toPx() }
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+        val lastIndex = items.lastIndex.toFloat()
         val motionScope = rememberCoroutineScope()
-        val indicator = remember { Animatable(selectedIndex.toFloat()) }
+        val indicator = remember { Animatable(selectedIndex.toFloat(), SlideThreshold) }
         val dropStretch = remember { Animatable(1f) }
         var dragPosition by remember { mutableFloatStateOf(Float.NaN) }
+        var dragVelocity by remember { mutableFloatStateOf(0f) }
         var releasePosition by remember { mutableFloatStateOf(Float.NaN) }
         var releaseVelocity by remember { mutableFloatStateOf(0f) }
+        var edgePull by remember { mutableFloatStateOf(0f) }
         var pullOffset by remember { mutableStateOf(Offset.Zero) }
         var detached by remember { mutableStateOf(false) }
-        var returnDrop by remember { mutableStateOf<Job?>(null) }
+        var returnPull by remember { mutableStateOf<Job?>(null) }
         var recoilDrop by remember { mutableStateOf<Job?>(null) }
         var fingerDown by remember { mutableStateOf(false) }
+        var tapPulse by remember { mutableStateOf(false) }
         val dragging by remember { derivedStateOf { dragPosition.isFinite() } }
+        val tapInMotion by remember(selectedIndex, lastIndex) {
+            derivedStateOf {
+                tapPulse && abs(indicator.value - selectedIndex) > lastIndex * TapReleaseFraction
+            }
+        }
+        val pressed = fingerDown || dragging || tapInMotion
         val press = animateFloatAsState(
-            targetValue = if (fingerDown || dragging || indicator.isRunning || detached) 1f else 0f,
-            animationSpec = PressSpring,
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = if (animationsEnabled) PressSpring else snap(),
             label = "glass press",
+        )
+        val indicatorScaleX = animateFloatAsState(
+            targetValue = if (pressed) 1f + IndicatorPressExpansion else 1f,
+            animationSpec = when {
+                !animationsEnabled -> snap()
+                pressed -> WidthPressSpring
+                else -> PressSpring
+            },
+            label = "glass width",
+        )
+        val indicatorScaleY = animateFloatAsState(
+            targetValue = if (pressed) 1f + IndicatorPressExpansion else 1f,
+            animationSpec = when {
+                !animationsEnabled -> snap()
+                pressed -> HeightPressSpring
+                else -> PressSpring
+            },
+            label = "glass height",
         )
         val indicatorPosition = {
             when {
                 dragPosition.isFinite() -> dragPosition
                 releasePosition.isFinite() -> releasePosition
                 else -> indicator.value
-            }.coerceIn(0f, items.lastIndex.toFloat())
+            }.coerceIn(0f, lastIndex)
+        }
+        val panelOffset = {
+            val fraction = (edgePull / barWidthPx.coerceAtLeast(1f)).coerceIn(-1f, 1f)
+            edgeTravelPx * fraction.sign * EaseOut.transform(abs(fraction))
         }
 
-        LaunchedEffect(selectedIndex, dragging) {
-            if (!dragging) {
-                if (releasePosition.isFinite()) {
-                    indicator.snapTo(releasePosition)
-                    releasePosition = Float.NaN
-                }
-                val velocity = releaseVelocity
-                releaseVelocity = 0f
-                indicator.animateTo(selectedIndex.toFloat(), SlideSpring, initialVelocity = velocity)
+        LaunchedEffect(selectedIndex, fingerDown, dragging, animationsEnabled) {
+            if (fingerDown || dragging) {
+                tapPulse = false
+                return@LaunchedEffect
+            }
+            val fromDrag = releasePosition.isFinite()
+            if (fromDrag) {
+                indicator.snapTo(releasePosition)
+                releasePosition = Float.NaN
+            }
+            val velocity = releaseVelocity
+            releaseVelocity = 0f
+            val target = selectedIndex.toFloat()
+            tapPulse = !fromDrag && indicator.targetValue != target
+            try {
+                indicator.animateTo(target, if (animationsEnabled) SlideSpring else snap(), velocity)
+            } finally {
+                tapPulse = false
             }
         }
 
@@ -188,35 +253,61 @@ internal fun GlassNavigation(
                     }
                 }
             }
-            .pointerInput(slotPx, items.size, direction, detachPx) {
+            .pointerInput(slotPx, lastIndex, direction, detachPx, animationsEnabled) {
                 if (slotPx <= 0f) return@pointerInput
                 val tracker = VelocityTracker()
+                var rawPosition = 0f
+                val maxOvershoot = barWidthPx / slotPx
+                fun dragSpeed(): Float = if (edgePull == 0f) {
+                    (tracker.calculateVelocity().x * direction / slotPx).coerceIn(-12f, 12f)
+                } else 0f
+
                 fun finishDrag(commit: Boolean) {
                     releasePosition = dragPosition
-                    if (commit && !detached && -pullOffset.y < detachPx / 2f) {
-                        releaseVelocity = (tracker.calculateVelocity().x * direction / slotPx).coerceIn(-12f, 12f)
-                        activate(dragPosition.roundToInt())
-                    }
+                    val selectTab = commit && !detached
+                    releaseVelocity = if (selectTab) dragSpeed() else 0f
+                    if (selectTab) activate(dragPosition.roundToInt())
                     dragPosition = Float.NaN
-                    if (pullOffset != Offset.Zero || detached) {
-                        returnDrop = motionScope.launch {
-                            Animatable(pullOffset, Offset.VectorConverter).animateTo(Offset.Zero, DropReturn) {
-                                pullOffset = value
+                    dragVelocity = 0f
+                    if (!animationsEnabled) {
+                        edgePull = 0f
+                        pullOffset = Offset.Zero
+                        detached = false
+                    } else if (edgePull != 0f || pullOffset != Offset.Zero || detached) {
+                        recoilDrop?.cancel()
+                        returnPull = motionScope.launch {
+                            if (detached) launch { dropStretch.animateTo(1f, PressSpring) }
+                            if (edgePull != 0f) launch {
+                                Animatable(edgePull).animateTo(0f, EdgeReturnSpring) { edgePull = value }
                             }
-                            detached = false
+                            if (pullOffset != Offset.Zero || detached) launch {
+                                Animatable(pullOffset, Offset.VectorConverter).animateTo(Offset.Zero, DropReturn) {
+                                    pullOffset = value
+                                }
+                                detached = false
+                            }
                         }
                     }
                 }
+                // The pointer input restarts when the bar's geometry changes.
+                if (dragging) finishDrag(commit = false)
                 detectDragGestures(
-                    onDragStart = { point ->
-                        returnDrop?.cancel()
+                    orientationLock = null,
+                    onDragStart = { down, _, _ ->
+                        returnPull?.cancel()
                         recoilDrop?.cancel()
+                        edgePull = 0f
                         pullOffset = Offset.Zero
                         detached = false
                         tracker.resetTracking()
-                        val x = if (direction > 0f) point.x else size.width - point.x
-                        dragPosition = ((x - TabInset.toPx()) / slotPx - 0.5f)
-                            .coerceIn(0f, items.lastIndex.toFloat())
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        val x = if (direction > 0f) down.position.x else size.width - down.position.x
+                        val touchedPosition = ((x - insetPx) / slotPx - 0.5f).coerceIn(0f, lastIndex)
+                        val currentPosition = indicatorPosition()
+                        rawPosition = if (abs(touchedPosition - currentPosition) <= 0.5f) {
+                            currentPosition
+                        } else touchedPosition
+                        dragPosition = rawPosition
                     },
                     onDrag = { change, delta ->
                         tracker.addPosition(change.uptimeMillis, change.position)
@@ -224,49 +315,72 @@ internal fun GlassNavigation(
                             pullOffset += delta
                         } else {
                             pullOffset = Offset(0f, (pullOffset.y + delta.y).coerceAtMost(0f))
-                            dragPosition = (dragPosition + delta.x * direction / slotPx)
-                                .coerceIn(0f, items.lastIndex.toFloat())
                             if (-pullOffset.y >= detachPx) {
                                 detached = true
+                                dragVelocity = 0f
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                recoilDrop = motionScope.launch {
-                                    dropStretch.snapTo(1f + DropStretch)
-                                    dropStretch.animateTo(1f, DropRecoil)
+                                if (animationsEnabled) {
+                                    recoilDrop = motionScope.launch {
+                                        dropStretch.snapTo(1f + DropStretch)
+                                        dropStretch.animateTo(1f, DropRecoil)
+                                    }
                                 }
+                            } else {
+                                rawPosition = (rawPosition + delta.x * direction / slotPx)
+                                    .coerceIn(-maxOvershoot, lastIndex + maxOvershoot)
+                                dragPosition = rawPosition.coerceIn(0f, lastIndex)
+                                edgePull = (rawPosition - dragPosition) * slotPx * direction
+                                dragVelocity = dragSpeed()
                             }
                         }
                     },
-                    onDragEnd = { finishDrag(commit = true) },
+                    onDragEnd = { up ->
+                        // A finger held still before lifting should not inherit its earlier flick.
+                        tracker.addPosition(up.uptimeMillis, up.position)
+                        finishDrag(commit = true)
+                    },
                     onDragCancel = { finishDrag(commit = false) },
                 )
             }
 
         val rimLight = if (backdrop != null) rememberTiltLightState(GlassRim.primary, sensitivity = 0.4f) else null
-        val shell = if (backdrop == null) {
-            Modifier.background(container, CircleShape)
-        } else {
-            Modifier.graphicsLayer {
+        val spotlight = Modifier.clip(CircleShape).drawWithContent {
+            val progress = press.value
+            if (progress > 0f) {
+                val position = insetPx + (indicatorPosition() + 0.5f) * slotPx
+                val center = Offset(if (direction > 0f) position else size.width - position, size.height / 2f)
+                val light = Color.White.copy(alpha = 0.12f * progress)
+                drawRect(Color.White.copy(alpha = 0.06f * progress), blendMode = BlendMode.Plus)
+                drawRect(
+                    Brush.radialGradient(
+                        0f to light,
+                        0.5f to light,
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = (size.minDimension * 1.2f).coerceAtLeast(1f),
+                    ),
+                    blendMode = BlendMode.Plus,
+                )
+            }
+            drawContent()
+        }
+        val shell = Modifier.graphicsLayer {
+            translationX = panelOffset()
+            if (backdrop != null) {
                 val scale = 1f + BarPressExpansion.toPx() / size.width.coerceAtLeast(1f) * press.value
                 scaleX = scale
                 scaleY = scale
-            }.navigationGlass(backdrop, blurred, tint)
+            }
+        }.dropShadow(
+            CircleShape,
+            Shadow(radius = BarShadowRadius, color = Color.Black, alpha = if (dark) 0.2f else 0.1f),
+        ).then(if (backdrop == null) {
+            Modifier.background(container, CircleShape)
+        } else {
+            Modifier.navigationGlass(backdrop, blurred, tint)
                 .edgeStroke(CircleShape, stroke = { GlassRim.copy(primary = requireNotNull(rimLight).value) })
-                .drawWithContent {
-                    val progress = press.value
-                    if (progress > 0f) {
-                        val position = TabInset.toPx() + (indicatorPosition() + 0.5f) * slotPx
-                        val center = Offset(if (direction > 0f) position else size.width - position, size.height / 2f)
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf(Color.White.copy(alpha = 0.15f * progress), Color.Transparent),
-                                center = center,
-                                radius = (size.height * 1.2f).coerceAtLeast(1f),
-                            ),
-                        )
-                    }
-                    drawContent()
-                }
-        }
+                .then(spotlight)
+        })
         val recordedTabs = if (backdrop != null) rememberLayerBackdrop() else null
 
         // Only these foreground tabs participate in hit testing and accessibility.
@@ -275,10 +389,8 @@ internal fun GlassNavigation(
             selectedIndex = selectedIndex,
             onSelect = activate,
             foreground = colors.onSurface,
-            selectedColor = if (backdrop == null) colors.primary else colors.onSurface,
             modifier = Modifier.fillMaxWidth()
                 .then(gestures)
-                .dropShadow(CircleShape, Shadow(radius = 10.dp, color = Color.Black, alpha = if (dark) 0.2f else 0.1f))
                 .then(shell),
         )
 
@@ -289,12 +401,14 @@ internal fun GlassNavigation(
                 selectedIndex = selectedIndex,
                 onSelect = null,
                 foreground = colors.primary,
-                selectedColor = colors.primary,
                 modifier = Modifier.matchParentSize()
                     .clearAndSetSemantics {}
                     .alpha(0f)
                     .layerBackdrop(recordedTabs)
-                    .navigationGlass(backdrop, blurred, tint),
+                    .graphicsLayer { translationX = panelOffset() }
+                    .navigationGlass(backdrop, blurred, tint)
+                    .then(spotlight),
+                contentScale = { 1f + (PressedTabScale - 1f) * press.value },
             )
         }
         val indicatorBackdrop = if (backdrop != null && recordedTabs != null) {
@@ -302,32 +416,47 @@ internal fun GlassNavigation(
         } else null
 
         if (slotPx > 0f) {
-            Box(Modifier.matchParentSize().padding(TabInset)) {
-                val position = Modifier.offset {
-                    IntOffset((indicatorPosition() * slotPx).roundToInt(), 0)
-                }.width(slotWidth).fillMaxHeight().graphicsLayer {
+            Box(Modifier.matchParentSize().padding(TabInset), contentAlignment = Alignment.CenterStart) {
+                val position = Modifier.width(slotWidth).fillMaxHeight().graphicsLayer {
                     val up = -pullOffset.y
                     val tension = (up / detachPx).coerceIn(0f, 1f)
-                    translationX = pullOffset.x
+                    translationX = indicatorPosition() * slotPx * direction + panelOffset() + pullOffset.x
                     translationY = if (detached) pullOffset.y else -up * (0.35f + 0.45f * tension)
-                    if (detached) {
-                        scaleY = dropStretch.value
-                        scaleX = 1f / scaleY
-                    } else {
-                        scaleY = 1f + DropStretch * tension
-                        scaleX = 1f - DropPinch * tension
+                    if (indicatorBackdrop != null) {
+                        if (detached) {
+                            scaleY = if (animationsEnabled) dropStretch.value else 1f
+                            scaleX = 1f / scaleY.coerceAtLeast(0.2f)
+                            transformOrigin = TransformOrigin.Center
+                        } else {
+                            scaleY = 1f + DropStretch * tension
+                            scaleX = 1f - DropPinch * tension
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                        }
                     }
                 }
                 if (indicatorBackdrop == null) {
-                    Box(position.background(colors.primary.copy(alpha = 0.12f), CircleShape))
+                    Box(position.clip(CircleShape).background(colors.primary.copy(alpha = 0.15f))) {
+                        GlassTabRow(
+                            items = items,
+                            selectedIndex = selectedIndex,
+                            onSelect = null,
+                            foreground = colors.primary,
+                            modifier = Modifier.align(Alignment.CenterStart)
+                                .clearAndSetSemantics {}
+                                .wrapContentWidth(Alignment.Start, unbounded = true)
+                                .requiredWidth(slotWidth * items.size)
+                                .graphicsLayer { translationX = -indicatorPosition() * slotPx * direction },
+                            horizontalInset = 0.dp,
+                        )
+                    }
                 } else {
                     Box(
                         position
                             .graphicsLayer {
-                                val expansion = IndicatorPressExpansion * press.value
-                                val stretch = (indicator.velocity / 10f).coerceIn(-0.15f, 0.15f)
-                                scaleX = (1f + expansion) / (1f - stretch)
-                                scaleY = (1f + expansion) * (1f - stretch)
+                                val velocity = if (dragging) dragVelocity else indicator.velocity
+                                val stretch = velocity * press.value / (10f * lastIndex.coerceAtLeast(1f))
+                                scaleX = indicatorScaleX.value / (1f - (stretch * 0.75f).coerceIn(-0.2f, 0.2f))
+                                scaleY = indicatorScaleY.value * (1f - (stretch * 0.25f).coerceIn(-0.2f, 0.2f))
                             }
                             .drawBackdrop(
                                 backdrop = indicatorBackdrop,
@@ -376,7 +505,7 @@ private fun Modifier.navigationGlass(
     shape = { CircleShape },
     effects = {
         val refraction = BarRefraction.toPx()
-        padding = maxOf(padding, refraction)
+        padding = maxOf(padding, refraction + BarPressExpansion.toPx())
         colorControls(saturation = 1.5f)
         if (blurred) blur(BarBlur.toPx())
         lens(refractionHeight = refraction, refractionAmount = refraction)
@@ -390,18 +519,18 @@ private fun GlassTabRow(
     selectedIndex: Int,
     onSelect: ((Int) -> Unit)?,
     foreground: Color,
-    selectedColor: Color,
     modifier: Modifier,
+    horizontalInset: Dp = TabInset,
+    contentScale: () -> Float = { 1f },
 ) {
     Row(
-        modifier.padding(horizontal = TabInset).then(
+        modifier.padding(horizontal = horizontalInset).then(
             if (onSelect != null) Modifier.selectableGroup() else Modifier,
         ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEachIndexed { index, item ->
             val selected = index == selectedIndex
-            val color = if (selected) selectedColor else foreground
             Column(
                 Modifier.weight(1f).heightIn(min = BarHeight).then(
                     if (onSelect != null) {
@@ -413,13 +542,17 @@ private fun GlassTabRow(
                             onClick = { onSelect(index) },
                         )
                     } else Modifier,
-                ),
+                ).graphicsLayer {
+                    val scale = contentScale()
+                    scaleX = scale
+                    scaleY = scale
+                },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(TabLabelGap, Alignment.CenterVertically),
             ) {
                 Icon(item.icon, contentDescription = if (item.label == null) item.contentDescription else null,
-                    modifier = Modifier.size(TabIconSize), tint = color)
-                item.label?.let { Text(it, color = color, fontSize = TabLabelSize, textAlign = TextAlign.Center) }
+                    modifier = Modifier.size(TabIconSize), tint = foreground)
+                item.label?.let { Text(it, color = foreground, fontSize = TabLabelSize, textAlign = TextAlign.Center) }
             }
         }
     }
