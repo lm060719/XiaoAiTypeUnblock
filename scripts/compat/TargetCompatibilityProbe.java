@@ -160,13 +160,33 @@ public final class TargetCompatibilityProbe {
         method(load(target, voice), voiceMethod, void.class, Context.class, String.class, String.class);
         String asr = (String) compat.getMethod("asrManagerClassName", ClassLoader.class)
                 .invoke(singleton, target);
-        load(target, asr).getDeclaredMethod(generation.toString().equals("V21448") ? "n" : "m",
-                int.class, String.class);
-        checks++;
+        boolean current = generation.toString().equals("V21571");
+        boolean v21448 = generation.toString().equals("V21448");
         String callback = (String) compat.getMethod("asrCallbackClassName", ClassLoader.class)
                 .invoke(singleton, target);
-        method(load(target, callback), "e", void.class, Bundle.class);
-        method(load(target, generation.toString().equals("V21448")
+        if (current) {
+            method(load(target, asr), "k", load(target, "p8.e"), int.class);
+            Class<?> error = load(target, "oc.c");
+            method(load(target, callback), "c", void.class, error);
+            check(error.getDeclaredField("a").getType() == int.class, "typed ASR error code");
+            Class<?> service = load(target, "com.mi.ime.MiInputMethodService");
+            Class<?> engine = load(target, "x8.b3");
+            Class<?> config = load(target, "x8.w0");
+            Class<?> mode = load(target, "x8.n2");
+            Class<?> request = load(target, "x8.o1");
+            Class<?> factory = load(target, "x5.b");
+            method(engine, "f", void.class, Context.class, config);
+            method(factory, "a", Object.class);
+            check(factory.getDeclaredField("b").getType() == Object.class, "factory capture");
+            check(request.getDeclaredField("a").getType() == Context.class, "request context");
+            check(request.getDeclaredField("b").getType() == mode, "request mode");
+            check(load(target, "hb.l1").getDeclaredField("a").getType() == service, "manager service");
+        } else {
+            load(target, asr).getDeclaredMethod(v21448 ? "n" : "m", int.class, String.class);
+            checks++;
+            method(load(target, callback), "e", void.class, Bundle.class);
+        }
+        method(load(target, current || v21448
                 ? "com.iflytek.inputmethod.smartengine.d1" : "com.iflytek.inputmethod.smartengine.c1"),
                 "onPyCloudAttachUpdate",
                 void.class, int.class, String.class, String.class, String.class, String.class);

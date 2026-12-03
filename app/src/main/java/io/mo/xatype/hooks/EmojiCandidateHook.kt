@@ -1,6 +1,5 @@
 package io.mo.xatype.hooks
 
-import android.inputmethodservice.InputMethodService
 import android.text.InputType
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.BuildConfig
@@ -22,9 +21,6 @@ object EmojiCandidateHook {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE)
         val bridge = EmojiHostBridge(loader, abi)
         val engines = HostEngineFactory(abi, HostEngine(abi))
-        val serviceField = engines.manager.declaredFields.single {
-            it.type == abi.type("com.mi.ime.MiInputMethodService")
-        }.apply { isAccessible = true }
         val factory = engines.method
         // These existing fingerprints resolve the same preferences used by both native layouts.
         val nativeBoolean = HostSymbols.method(HostSymbols.T9_SHUANGPIN_BOOLEAN)
@@ -39,13 +35,14 @@ object EmojiCandidateHook {
             }
         }
         module.hook(factory).intercept { chain ->
+            val invocation = engines.invocation(chain) ?: return@intercept chain.proceed()
             val original = chain.proceed() ?: return@intercept null
-            val kind = (engines.engineType(chain) as? Enum<*>)?.name
+            val kind = (invocation.type as? Enum<*>)?.name
             if (BuildConfig.DEBUG) XposedUtils.log(module,
                 "[Emoji] factory mode=$kind engine=${original.javaClass.name} supported=${bridge.supports(original)}")
             if (kind !in setOf("PINYIN", "T9", "SHUANGPIN") || !bridge.supports(original)) return@intercept original
             runCatching {
-                val service = serviceField.get(engines.manager(chain)) as InputMethodService
+                val service = invocation.service
                 // Disabled users keep the unwrapped native engine; enabling takes effect after an IME restart.
                 ConfigManager.syncFromProvider(service)
                 if (!ConfigManager.isEmojiCandidatesEnabled() && !ConfigManager.isPersonalDictionaryEnabled() &&

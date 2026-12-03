@@ -1,5 +1,6 @@
 package io.mo.xatype.shape
 
+import android.content.Context
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiMethod
@@ -35,7 +36,10 @@ class ShapeHostBridge(private val loader: ClassLoader, private val abi: Keyboard
             "f" to (stateType to emptyArray()), "g" to (resultType to arrayOf(listType)),
             "i" to (resultType to arrayOf(intType)), "j" to (stringType to emptyArray()),
             "k" to (resultType to emptyArray()), "o" to (resultType to arrayOf(stringType)),
-            "q" to (voidType to arrayOf(abi.type("com.mi.ime.MiInputMethodService"), abi.type("z8.e"))),
+            "q" to (voidType to arrayOf(
+                if (abi.hasType("engine.OpenRequest")) Context::class.java else abi.type("com.mi.ime.MiInputMethodService"),
+                abi.type("z8.e")
+            )),
             "s" to (listType to emptyArray()), "t" to (voidType to emptyArray()),
             "u" to (voidType to arrayOf(abi.type("y8.b"))), "c" to (resultType to emptyArray()),
             "h" to (resultType to arrayOf(Char::class.javaPrimitiveType!!)),

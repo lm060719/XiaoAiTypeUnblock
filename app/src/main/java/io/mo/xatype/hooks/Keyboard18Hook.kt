@@ -96,7 +96,6 @@ object Keyboard18Hook {
         val layouts = Keyboard18HostLayout(loader, abi)
         val engines = HostEngineFactory(abi, bridge.host)
         val hostService = abi.type("com.mi.ime.MiInputMethodService")
-        val contextField = engines.manager.declaredFields.single { it.type == hostService }.apply { isAccessible = true }
         val factory = engines.method
         val keys = HostKeyPath(loader, abi, bridge.host)
         val keyClass = keys.keyClass
@@ -191,11 +190,12 @@ object Keyboard18Hook {
         installMacroGuard(module, abi, bridge.host) { bridge.session(it) != null }
 
         module.hook(factory).intercept { chain ->
-            val context = contextField.get(engines.manager(chain)) as InputMethodService
+            val invocation = engines.invocation(chain) ?: return@intercept chain.proceed()
+            val context = invocation.service
             service = context
             chineseReady = false
             val grouped = groupedKeys(context)
-            if (engines.engineType(chain) !== bridge.pinyin || grouped == null)
+            if (invocation.type !== bridge.pinyin || grouped == null)
                 chain.proceed() else {
                 val config = runCatching { load(context, grouped) }.onFailure {
                     XposedUtils.logError(module, "Grouped-key dictionary unavailable; retaining native input", it)

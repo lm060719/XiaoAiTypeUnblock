@@ -100,8 +100,10 @@ private class Variant(private val bridge: DexKitBridge, private val reference: J
 
 internal object KeyboardAbiReference {
     /** Witnesses from verified host builds, newest first; all share the same ID labels. */
-    private val resources = listOf("/xatype/keyboard-abi-21448.json", "/xatype/keyboard-abi-21358.json", "/xatype/keyboard-abi-21246.json",
-        "/xatype/keyboard-abi.json")
+    private val resources = listOf(
+        "/xatype/keyboard-abi-21571.json", "/xatype/keyboard-abi-21448.json",
+        "/xatype/keyboard-abi-21358.json", "/xatype/keyboard-abi-21246.json", "/xatype/keyboard-abi.json"
+    )
 
     val variants: List<JSONObject> by lazy {
         resources.map { name ->
@@ -120,8 +122,8 @@ internal object KeyboardAbiReference {
             List(array.length()) { array.getString(it) }
         } ?: throw FingerprintMiss("$group: not in this reference")
 
-    /** The variant whose IDs for [group] are exactly [ids]; a profile records no variant name. */
-    fun variant(group: String, ids: Set<String>): JSONObject? = variants.firstOrNull { reference ->
+    /** A cached group records its IDs but may match more than one reference. */
+    fun matchingVariants(group: String, ids: Set<String>): List<JSONObject> = variants.filter { reference ->
         runCatching { keys(group, reference).toSet() == ids }.getOrDefault(false)
     }
 }

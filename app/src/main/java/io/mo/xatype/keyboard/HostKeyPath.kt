@@ -1,5 +1,6 @@
 package io.mo.xatype.keyboard
 
+import android.inputmethodservice.InputMethodService
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostCoroutines
 import io.mo.xatype.compat.KeyboardAbi
@@ -146,18 +147,38 @@ class HostKeyPath(loader: ClassLoader, val abi: KeyboardAbi, val engine: HostEng
     }
 }
 
-/** The engine factory: an instance method through 0.2.1246, static (manager, type, purpose) after. */
+/** Resolves the engine factory and the service/type supplied by its caller. */
 class HostEngineFactory(abi: KeyboardAbi, host: HostEngine) {
-    val manager: Class<*> = abi.type("ab.x0")
-    val method: Method = abi.namedMethods(manager, "b").single { host.engineType in it.parameterTypes }
+    private val requestType = if (abi.hasType("engine.OpenRequest")) abi.type("engine.OpenRequest") else null
+    private val owner = abi.type(if (requestType != null) "engine.OpenFactory" else "ab.x0")
+    val method: Method = if (requestType != null) owner.abiMethod(abi, "open")
+        else abi.namedMethods(owner, "b").single { host.engineType in it.parameterTypes }
     private val static = java.lang.reflect.Modifier.isStatic(method.modifiers)
+    private val serviceType = abi.type("com.mi.ime.MiInputMethodService")
+    private val requestField = requestType?.let { owner.abiField(abi, "request").apply { isAccessible = true } }
+    private val contextField = if (requestType != null)
+        requestType.abiField(abi, "context").apply { isAccessible = true }
+    else owner.declaredFields.single { it.type == serviceType }.apply { isAccessible = true }
+    private val typeField = requestType?.abiField(abi, "mode")?.apply { isAccessible = true }
 
     init {
-        require(method.returnType == host.baseInterface)
+        if (requestType == null) require(method.returnType == host.baseInterface)
+        else require(!static && method.returnType == Any::class.java && method.parameterCount == 0)
     }
 
-    fun manager(chain: XposedInterface.Chain): Any = if (static) chain.args[0]!! else chain.thisObject!!
-    fun engineType(chain: XposedInterface.Chain): Any? = chain.args[if (static) 1 else 0]
+    data class Invocation(val service: InputMethodService, val type: Any)
+
+    fun invocation(chain: XposedInterface.Chain): Invocation? {
+        val source = if (requestType != null) {
+            // This R8 lambda also dispatches unrelated calls with other captured objects.
+            val request = requestField!!.get(chain.thisObject)
+            if (!requestType.isInstance(request)) return null
+            request
+        } else if (static) chain.args[0] else chain.thisObject
+        val service = contextField.get(source) as? InputMethodService ?: return null
+        val type = if (typeField != null) typeField.get(source) else chain.args[if (static) 1 else 0]
+        return type?.let { Invocation(service, it) }
+    }
 }
 
 /**

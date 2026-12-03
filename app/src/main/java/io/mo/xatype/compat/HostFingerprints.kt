@@ -183,6 +183,24 @@ internal object HostFingerprints {
 
     /** T9 already passes digit groups to the native decoder's ShuangPin implementation. */
     private fun t9Shuangpin(bridge: DexKitBridge, loader: ClassLoader): List<List<String>> {
+        if (TargetCompatibility.detect(loader) == TargetGeneration.V21571) {
+            // The engine receives its preferences in a config snapshot built by the open coroutine.
+            val config = single(bridge.findMethod {
+                matcher {
+                    modifiers(Modifier.STATIC)
+                    paramCount(0)
+                    usingEqStrings("shuangpin_enabled", "shuangpin_scheme", "fuzzy_pinyin_master_enabled")
+                }
+            }, "engine configuration snapshot")
+            val open = single(config.callers.filter {
+                it.paramTypeNames == listOf("java.lang.Object") && it.returnTypeName == "java.lang.Object" &&
+                    "composingText" in it.usingStrings &&
+                    it.invokes.any { call -> call.isConstructor && call.paramTypeNames.take(3)
+                        .let { params -> params.size == 3 && params[0] == Context::class.java.name &&
+                            params[2] == config.returnTypeName } }
+            }.distinctBy { it.descriptor }, "engine open coroutine")
+            return t9ShuangpinPreferences(open, config, loader)
+        }
         val initialize = single(bridge.findMethod {
             matcher {
                 paramCount(2)
@@ -195,12 +213,16 @@ internal object HostFingerprints {
                 method.invokes.any { it.name == "updateShuangPinType" &&
                     it.className == "com.iflytek.depend.common.pinyin.IPinYinEngine" }
         }, "T9 ShuangPin initialization")
+        return t9ShuangpinPreferences(initialize, initialize, loader)
+    }
+
+    private fun t9ShuangpinPreferences(entry: MethodData, config: MethodData, loader: ClassLoader): List<List<String>> {
         fun preference(returnType: String, parameters: List<String>): String = single(
-            initialize.invokes.filter { it.returnTypeName == returnType && it.paramTypeNames == parameters &&
+            config.invokes.filter { it.returnTypeName == returnType && it.paramTypeNames == parameters &&
                 Modifier.isStatic(it.getMethodInstance(loader).modifiers) }.distinctBy { it.descriptor },
             "T9 ShuangPin $returnType preference"
         ).descriptor
-        return listOf(listOf(initialize.descriptor),
+        return listOf(listOf(entry.descriptor),
             listOf(preference("boolean", listOf("java.lang.String", "boolean"))),
             listOf(preference("java.lang.String", listOf("java.lang.String", "java.lang.String"))))
     }
@@ -333,20 +355,25 @@ internal object HostFingerprints {
     /** Maps a speech-service error code to its enum; 30002 is content moderation. */
     private fun asrErrorMapper(bridge: DexKitBridge, loader: ClassLoader): String = single(
         bridge.findMethod {
-            matcher {
-                modifiers(Modifier.STATIC)
-                paramTypes(Int::class.javaPrimitiveType, String::class.java)
-                usingEqStrings("ERR_", "CONTENT_MODERATION")
-            }
-        }.filter { it.getMethodInstance(loader).returnType != Void.TYPE }, "ASR error mapper"
+            matcher { usingEqStrings("ERR_", "CONTENT_MODERATION") }
+        }.filter {
+            val old = it.paramTypeNames == listOf("int", "java.lang.String") && Modifier.isStatic(it.modifiers)
+            val current = it.paramTypeNames == listOf("int") && "recording error: rawCode=" in it.usingStrings
+            (old || current) && it.getMethodInstance(loader).returnType != Void.TYPE
+        }, "ASR error mapper"
     ).descriptor
 
     private fun asrErrorCallback(bridge: DexKitBridge): String = single(
         bridge.findMethod {
             matcher {
-                paramTypes(Bundle::class.java)
+                paramCount(1)
                 returnType("void")
                 usingStrings("[Callback] onError")
+            }
+        }.filter {
+            val parameter = it.paramTypeNames.single()
+            parameter == Bundle::class.java.name || bridge.getClassData(parameter)?.methods.orEmpty().any { method ->
+                method.name == "toString" && "AsrError(code=" in method.usingStrings
             }
         }, "ASR onError callback"
     ).descriptor

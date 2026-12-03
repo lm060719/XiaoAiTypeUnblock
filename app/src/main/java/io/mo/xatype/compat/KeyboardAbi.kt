@@ -1,5 +1,6 @@
 package io.mo.xatype.compat
 
+import org.json.JSONObject
 import org.luckypray.dexkit.wrap.DexClass
 import org.luckypray.dexkit.wrap.DexField
 import org.luckypray.dexkit.wrap.DexMethod
@@ -140,11 +141,14 @@ class KeyboardAbi private constructor(private val loader: ClassLoader, private v
             return result
         }
 
-        internal fun validate(group: String, values: List<String>, loader: ClassLoader): Boolean = runCatching {
-            val profile = parse(values)
-            val variant = requireNotNull(KeyboardAbiReference.variant(group, profile.keys)) {
-                "Incomplete keyboard ABI profile"
+        internal fun validate(group: String, values: List<String>, loader: ClassLoader): Boolean {
+            val profile = runCatching { parse(values) }.getOrElse { return false }
+            return KeyboardAbiReference.matchingVariants(group, profile.keys).any { variant ->
+                runCatching { validateProfile(profile, variant, loader) }.isSuccess
             }
+        }
+
+        private fun validateProfile(profile: Map<String, String>, variant: JSONObject, loader: ClassLoader) {
             val reference = variant.getJSONObject("reference")
             fun compatible(expected: String, actual: Class<*>): Boolean {
                 val mapped = profile["c:$expected"]
@@ -184,7 +188,7 @@ class KeyboardAbi private constructor(private val loader: ClassLoader, private v
                     else -> error("Unknown keyboard ABI ID: $id")
                 }
             }
-        }.isSuccess
+        }
     }
 }
 

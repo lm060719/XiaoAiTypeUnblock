@@ -10,6 +10,7 @@ enum class TargetGeneration {
     V209,
     V21053,
     V21448,
+    V21571,
     UNKNOWN
 }
 
@@ -198,12 +199,12 @@ object TargetCompatibility {
         HostSymbols.modernKeyboard() ?: when (detect(classLoader)) {
             TargetGeneration.V209 -> v209Keyboard
             TargetGeneration.V21053 -> v21053Keyboard
-            TargetGeneration.V21448 -> null
             else -> null
         }
 
     fun voiceModerationClassName(classLoader: ClassLoader): String =
         when (detect(classLoader)) {
+            TargetGeneration.V21571 -> "v7.h"
             TargetGeneration.V21448 -> "u7.i"
             TargetGeneration.V21053 -> "z7.h"
             else -> "a8.n"
@@ -211,6 +212,7 @@ object TargetCompatibility {
 
     fun asrManagerClassName(classLoader: ClassLoader): String =
         when (detect(classLoader)) {
+            TargetGeneration.V21571 -> "o8.h"
             TargetGeneration.V21448 -> "m8.g"
             TargetGeneration.V21053 -> "r8.f"
             else -> "s8.f"
@@ -218,6 +220,7 @@ object TargetCompatibility {
 
     fun asrCallbackClassName(classLoader: ClassLoader): String =
         when (detect(classLoader)) {
+            TargetGeneration.V21571 -> "o8.g"
             TargetGeneration.V21448 -> "m8.e"
             TargetGeneration.V21053 -> "r8.d"
             else -> "s8.d"
@@ -228,7 +231,8 @@ object TargetCompatibility {
         detectedGenerations[classLoader]?.let { return it }
 
         val generation = when {
-            matchesV21448Structure(classLoader) -> TargetGeneration.V21448
+            matchesModernStructure(classLoader, "hb.n0", "ta.j") -> TargetGeneration.V21571
+            matchesModernStructure(classLoader, "fb.h0", "ra.j") -> TargetGeneration.V21448
             matchesV21053Structure(classLoader) -> TargetGeneration.V21053
             matchesV209Structure(classLoader) -> TargetGeneration.V209
             matchesLegacyStructure(classLoader) -> TargetGeneration.LEGACY
@@ -240,6 +244,7 @@ object TargetCompatibility {
 
     fun aiSafetyParserClassName(classLoader: ClassLoader): String {
         return when (detect(classLoader)) {
+            TargetGeneration.V21571 -> "lb.s"
             TargetGeneration.V21448 -> "jb.s"
             TargetGeneration.V21053 -> "eb.s"
             TargetGeneration.V209 -> "fb.t"
@@ -252,7 +257,7 @@ object TargetCompatibility {
 
     fun voiceModerationMethodName(classLoader: ClassLoader): String {
         return when (detect(classLoader)) {
-            TargetGeneration.V21448 -> "e"
+            TargetGeneration.V21448, TargetGeneration.V21571 -> "e"
             TargetGeneration.V21053 -> "g"
             TargetGeneration.V209 -> "g"
             TargetGeneration.LEGACY -> "f"
@@ -274,10 +279,10 @@ object TargetCompatibility {
         }
     }
 
-    private fun matchesV21448Structure(classLoader: ClassLoader): Boolean {
+    private fun matchesModernStructure(classLoader: ClassLoader, helperName: String, paletteName: String): Boolean {
         val service = findClass("com.mi.ime.MiInputMethodService", classLoader) ?: return false
-        val helper = findClass("fb.h0", classLoader) ?: return false
-        val palette = findClass("ra.j", classLoader) ?: return false
+        val helper = findClass(helperName, classLoader) ?: return false
+        val palette = findClass(paletteName, classLoader) ?: return false
         if (runCatching { service.getDeclaredField("hyperMaterialHelper").type }.getOrNull() != helper) return false
         return hasMethod(helper, "a", java.lang.Boolean.TYPE, View::class.java) &&
             hasMethod(helper, "f", java.lang.Boolean.TYPE,

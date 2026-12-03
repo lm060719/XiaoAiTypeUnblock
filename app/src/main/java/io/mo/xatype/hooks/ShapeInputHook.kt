@@ -30,8 +30,6 @@ object ShapeInputHook {
         // A missing/mismatched class leaves the original factory untouched.
         val bridge = ShapeHostBridge(loader, abi)
         val engines = HostEngineFactory(abi, bridge.host)
-        val service = abi.type("com.mi.ime.MiInputMethodService")
-        val contextField = engines.manager.declaredFields.single { it.type == service }.apply { isAccessible = true }
         val factory = engines.method
         val keys = ShapeHostKeyAdapter(loader, bridge, abi)
 
@@ -44,8 +42,9 @@ object ShapeInputHook {
         installMacroGuard(module, abi, bridge.host) { bridge.session(it) != null }
 
         module.hook(factory).intercept { chain ->
-            if (engines.engineType(chain) !== bridge.pinyin) chain.proceed() else {
-                val context = contextField.get(engines.manager(chain)) as Context
+            val invocation = engines.invocation(chain)
+            if (invocation?.type !== bridge.pinyin) chain.proceed() else {
+                val context = invocation.service
                 if (KeyboardSelectionHook.selected(context) != KeyboardChoice.SHAPE) return@intercept chain.proceed()
                 val config = runCatching { load(context) }.onFailure {
                     XposedUtils.logError(module, "Shape dictionary unavailable; keeping original engine", it)

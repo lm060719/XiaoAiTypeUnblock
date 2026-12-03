@@ -5,6 +5,7 @@ import android.os.Bundle
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.TargetCompatibility
+import io.mo.xatype.compat.TargetGeneration
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
 import java.lang.reflect.Method
@@ -83,7 +84,11 @@ object VoiceModerationHook {
                 TargetCompatibility.asrManagerClassName(classLoader),
                 classLoader
             )?.let {
-                XposedUtils.findMethodExact(it, "m", Integer.TYPE, String::class.java)
+                when (TargetCompatibility.detect(classLoader)) {
+                    TargetGeneration.V21571 -> XposedUtils.findMethodExact(it, "k", Integer.TYPE)
+                    TargetGeneration.V21448 -> XposedUtils.findMethodExact(it, "n", Integer.TYPE, String::class.java)
+                    else -> XposedUtils.findMethodExact(it, "m", Integer.TYPE, String::class.java)
+                }
             }
             ?: return
         val label = "${methodM.declaringClass.name}.${methodM.name}"
@@ -102,12 +107,7 @@ object VoiceModerationHook {
                         "[Voice Moderation] Intercepted error 30002 " +
                             "in $label()"
                     }
-                    chain.proceed(
-                        arrayOf(
-                            -1,
-                            chain.getArg(1)
-                        )
-                    )
+                    chain.proceed(chain.args.toTypedArray().apply { this[0] = -1 })
                 } else {
                     chain.proceed()
                 }
@@ -115,7 +115,7 @@ object VoiceModerationHook {
 
             XposedUtils.log(
                 module,
-                "[Voice Moderation] Hooked $label(int, String)"
+                "[Voice Moderation] Hooked $label"
             )
         } catch (t: Throwable) {
             XposedUtils.logError(
@@ -134,18 +134,28 @@ object VoiceModerationHook {
             ?: XposedUtils.findClass(
                 TargetCompatibility.asrCallbackClassName(classLoader),
                 classLoader
-            )?.let { XposedUtils.findMethodExact(it, "e", Bundle::class.java) }
+            )?.let {
+                if (TargetCompatibility.detect(classLoader) == TargetGeneration.V21571) {
+                    val error = XposedUtils.findClass("oc.c", classLoader) ?: return@let null
+                    XposedUtils.findMethodExact(it, "c", error)
+                } else XposedUtils.findMethodExact(it, "e", Bundle::class.java)
+            }
             ?: return
         val label = "${methodE.declaringClass.name}.${methodE.name}"
 
         try {
+            val argumentType = methodE.parameterTypes.single()
+            val codeField = if (argumentType == Bundle::class.java) null else
+                argumentType.declaredFields.single { it.type == Integer.TYPE }.apply { isAccessible = true }
             module.hook(methodE).intercept { chain ->
                 if (!ConfigManager.isVoiceModerationEnabled()) {
                     return@intercept chain.proceed()
                 }
 
-                val bundle = chain.getArg(0) as? Bundle
-                if (bundle?.getInt("code", -1) == 30002) {
+                val argument = chain.getArg(0)
+                val code = if (argument is Bundle) argument.getInt("code", -1)
+                    else argument?.let { codeField?.getInt(it) }
+                if (code == 30002) {
                     XposedUtils.logDebug(module) {
                         "[Voice Moderation] Suppressed ASR error " +
                             "30002 callback in $label()"
@@ -158,7 +168,7 @@ object VoiceModerationHook {
 
             XposedUtils.log(
                 module,
-                "[Voice Moderation] Hooked $label(Bundle)"
+                "[Voice Moderation] Hooked $label"
             )
         } catch (t: Throwable) {
             XposedUtils.logError(
