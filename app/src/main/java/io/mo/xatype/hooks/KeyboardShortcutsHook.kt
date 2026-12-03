@@ -33,9 +33,6 @@ object KeyboardShortcutsHook {
     @Volatile private var supported: Boolean? = null
     @Volatile private var layoutMode = "PINYIN"
     @Volatile private var nativeLayoutId = ""
-    /** Chinese letter layouts that accept handwriting: 26-key (also 虎码/五笔), 18-key and 14-key. */
-    private val handwritingLayouts = setOf(KeyboardShortcutLayout.QWERTY, KeyboardShortcutLayout.KEYBOARD18,
-        KeyboardShortcutLayout.KEYBOARD14)
 
     fun install(module: XposedInterface, loader: ClassLoader) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_LAYOUT, HostSymbols.KEYBOARD_ACTIONS, HostSymbols.KEYBOARD_SWIPE)
@@ -192,7 +189,7 @@ object KeyboardShortcutsHook {
             if (coroutines == null || scope == null) null else runCatching { coroutines.scopeContext(scope.invoke(ime)!!) }.getOrNull()
         val writer = KeyboardHandwriting(module, object : KeyboardHandwriting.Host {
             override fun active(): Boolean = supported == true && ConfigManager.isKeyboardHandwritingEnabled() &&
-                layoutMode == "PINYIN" && layout() in handwritingLayouts
+                (layoutMode == "PINYIN" || layoutMode == "T9") && layout() != null
 
             override fun blocksHandwriting(): Boolean {
                 val ime = service ?: return true

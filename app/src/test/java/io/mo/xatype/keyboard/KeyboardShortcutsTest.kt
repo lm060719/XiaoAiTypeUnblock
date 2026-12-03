@@ -198,6 +198,8 @@ class KeyboardShortcutsTest {
                 if (split) ka.e(1f, row.take(1), row.drop(1)) else ka.e(1f, row, null)
             } + ka.e(1f, ('0'..'9').map { key(it.code, it.toString()) }, null)
             val keyboard = ka.g("t9", "九键", rows, listOf("T9"), 8f, 4f, true, 12f, true)
+            // Handwriting tracks every letter group, including the keys without swipe shortcuts.
+            assertEquals(letters, keys(keyboard).filter(adapter::letter))
             val shortcuts = keys(keyboard).mapNotNull { source ->
                 adapter.action(source, T9)?.let { source.a.toChar() to it }
             }
