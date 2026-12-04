@@ -11,6 +11,7 @@ import io.mo.xatype.hooks.AiAbilityUnlockHook
 import io.mo.xatype.hooks.AiSafetyHook
 import io.mo.xatype.hooks.CandidateTextSizeHook
 import io.mo.xatype.hooks.ClipboardPermanentHook
+import io.mo.xatype.hooks.ClipboardProviderWarmup
 import io.mo.xatype.hooks.ClipboardSensitiveHook
 import io.mo.xatype.hooks.ClipboardSplitHook
 import io.mo.xatype.hooks.CloudBlacklistHook
@@ -162,6 +163,12 @@ class XiaoAiTypeModule : XposedModule() {
         // com.miui.phrase owns persistence. The remaining hooks target only the
         // Xiaomi input method process.
         if (loaded.name == PHRASE_PACKAGE) return
+
+        try {
+            ClipboardProviderWarmup.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "Error installing ClipboardProviderWarmup", t)
+        }
 
         try {
             ClipboardSplitHook.install(this)
