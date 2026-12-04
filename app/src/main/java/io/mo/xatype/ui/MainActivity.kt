@@ -99,7 +99,7 @@ class MainActivity : SettingsActivity() {
             findViewById<View>(R.id.navigationDivider).visibility = View.GONE
             testRow.background = MiuiXStyle.surface(this)
             testRow.visibility = if (savedInstanceState?.getBoolean(STATE_TEST_OPEN) == true) View.VISIBLE else View.GONE
-            SettingsWindow.apply(window, root, insetNavigation = false)
+            SettingsWindow.apply(window, root, insetIme = false, insetNavigation = false)
         } else {
             SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = navBar, insetIme = false)
         }
@@ -265,15 +265,22 @@ class MainActivity : SettingsActivity() {
         var showNavigation by mutableStateOf(true)
         var navigationHeight = 0
         var bottomMargin by mutableIntStateOf(kit.dp(28))
-        fun updateClearance() {
-            val insets = ViewCompat.getRootWindowInsets(host)
-            val navigation = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        fun updateClearance(insets: WindowInsetsCompat?) {
+            val navigation = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            val systemBottom = insets?.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )?.bottom ?: 0
+            val imeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            val pageBottom = if (imeBottom > systemBottom) imeBottom else 0
+            // Keep the navigation anchored to the full window while the IME overlaps it.
+            if (pages.paddingBottom != pageBottom) {
+                pages.setPadding(0, 0, 0, pageBottom)
+            }
             val editing = currentTab == TAB_APPEARANCE && panel.visibility == View.VISIBLE
-            val typing = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
-            showNavigation = !editing && !typing
+            showNavigation = !editing
             bottomMargin = if (!theme[ThemeOption.FLOAT]) navigation else if (navigation > 0) navigation + kit.dp(8) else kit.dp(28)
             val clearance = when {
-                typing -> 0
+                pageBottom > 0 -> 0
                 editing -> navigation
                 else -> navigationHeight + bottomMargin
             }
@@ -291,12 +298,16 @@ class MainActivity : SettingsActivity() {
                 MiuixNavigation(pages, destinations, currentTab, showNavigation, bottomMargin,
                     onHeightChanged = {
                         navigationHeight = it
-                        updateClearance()
+                        updateClearance(ViewCompat.getRootWindowInsets(host))
                     },
                     onSelect = { selectTab(it) })
             }
         }, FrameLayout.LayoutParams(-1, -1))
-        host.viewTreeObserver.addOnGlobalLayoutListener { updateClearance() }
+        ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
+            updateClearance(insets)
+            insets
+        }
+        host.viewTreeObserver.addOnGlobalLayoutListener { updateClearance(ViewCompat.getRootWindowInsets(host)) }
     }
 
     private fun toggleKeyboardTest() {
