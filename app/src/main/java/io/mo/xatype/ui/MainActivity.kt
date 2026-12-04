@@ -537,7 +537,6 @@ class MainActivity : SettingsActivity() {
             if (kit.miuiX) kit.navRow("主题设置", R.drawable.ic_nav_palette, summary = "颜色、导航栏和返回手势") {
                 startActivity(Intent(this, ManagerThemeActivity::class.java))
             } else null,
-            prefSwitch(ConfigManager.KEY_VERBOSE_LOG, "输出详细调试日志", needsRestart = false, icon = R.drawable.ic_bug).view,
             kit.switchRow("启动动画", prefs.getBoolean(ConfigManager.KEY_SPLASH_ANIMATION, true),
                 iconRes = if (kit.miuiX) R.drawable.ic_open_in_full else null, summary = "打开设置时播放启动动画") { checked ->
                 prefs.edit().putBoolean(ConfigManager.KEY_SPLASH_ANIMATION, checked).apply()
@@ -695,7 +694,6 @@ class MainActivity : SettingsActivity() {
             predictionModeRow()
         ), first = true)
 
-        kit.group(root, "按键反馈", listOf(featureSwitch(FeatureCatalog.keyboardHaptics).view))
 
         kit.group(root, "尺寸与布局", listOf(
             kit.navRow(getString(R.string.key_positions_title), R.drawable.ic_nav_keyboard) {

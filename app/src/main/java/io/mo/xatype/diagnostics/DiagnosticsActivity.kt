@@ -20,10 +20,13 @@ import android.widget.Toast
 import io.mo.xatype.ui.SettingsActivity
 import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.edit
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.widget.NestedScrollView
 import io.mo.xatype.R
+import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.ui.SettingsKit
 import io.mo.xatype.ui.SettingsWindow
 import io.mo.xatype.ui.ShapeUiStyle
 import io.mo.xatype.ui.ShapeUiStyle.Companion.BODY
@@ -107,6 +110,19 @@ class DiagnosticsActivity : SettingsActivity() {
             addView(remaining.view, LinearLayout.LayoutParams(0, -2, 1f))
         }
         hero.addView(metrics, spaced(top = LG))
+
+        val kit = SettingsKit(this)
+        val prefs = ConfigManager.getLocalPrefs(this)
+        val verboseLog = kit.switchRow(
+            "输出详细调试日志",
+            prefs.getBoolean(ConfigManager.KEY_VERBOSE_LOG, false),
+            iconRes = if (kit.miuiX) R.drawable.ic_bug else null
+        ) { checked -> prefs.edit { putBoolean(ConfigManager.KEY_VERBOSE_LOG, checked) } }
+        body.addView(column().apply {
+            background = style.surface()
+            clipToOutline = true
+            addView(verboseLog.view)
+        }, spaced(top = LG))
 
         body.addView(row().apply {
             background = style.surface(style.accentSurface)

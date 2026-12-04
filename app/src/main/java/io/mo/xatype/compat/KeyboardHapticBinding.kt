@@ -1,7 +1,5 @@
 package io.mo.xatype.compat
 
-import android.content.Context
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -20,18 +18,12 @@ internal class KeyboardHapticBinding(service: Class<*>) {
             }
     }.apply { isAccessible = true }
 
-    private val context: Field = manager.declaredFields.single {
-        !Modifier.isStatic(it.modifiers) && Context::class.java.isAssignableFrom(it.type)
-    }.apply { isAccessible = true }
-
     private val scopeGetter by lazy {
         service.declaredMethods.single {
             it.name.startsWith("getServiceScope\$") && it.parameterCount == 0 &&
                 it.returnType == dispatch.parameterTypes[1] && !Modifier.isStatic(it.modifiers)
         }.apply { isAccessible = true }
     }
-
-    fun context(instance: Any): Context = context.get(instance) as Context
 
     fun keyPressFeedback(service: Any): () -> Unit {
         val manager = checkNotNull(managerGetter.invoke(service))

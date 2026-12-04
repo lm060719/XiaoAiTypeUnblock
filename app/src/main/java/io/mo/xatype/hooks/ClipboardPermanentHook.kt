@@ -6,13 +6,16 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.SystemClock
 import android.util.Base64
 import android.widget.TextView
+import androidx.core.net.toUri
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.AdaptationReporter
 import io.mo.xatype.compat.LoadedApkSource
 import io.mo.xatype.compat.PhraseSymbols
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
 import java.io.File
 import java.lang.reflect.Method
@@ -58,6 +61,16 @@ object ClipboardPermanentHook {
     private val popupInitHookHitLogged = AtomicBoolean(false)
     private val frameworkBridgeInstalled = AtomicBoolean(false)
     @Volatile private var popupInitTaskName = POPUP_INIT_TASK_CLASS
+    private val popupHistory = ThreadLocal<PopupHistory>()
+
+    private class PopupHistory(
+        val managerClass: Class<*>,
+        val context: Context,
+        val models: List<Any>
+    ) {
+        var servedList: ArrayList<Any>? = null
+        var displayWritten = false
+    }
 
     /**
      * @param phraseApk the com.miui.phrase APK behind [classLoader], when known;
@@ -137,19 +150,12 @@ object ClipboardPermanentHook {
                 method.isAccessible = true
                 module.hook(method).intercept { chain ->
                     val task = chain.getArg(0) as? Runnable ?: return@intercept chain.proceed()
-                    if (
-                        ConfigManager.isClipboardPermanentEnabled() &&
-                        task.javaClass.name == popupInitTaskName
+                    if (task.javaClass.name == popupInitTaskName &&
+                        (ConfigManager.isClipboardPermanentEnabled() || ConfigManager.isVerboseLogEnabled())
                     ) {
-                        task.javaClass.classLoader?.let { attachPluginLoader(module, it, null) }
+                        val queuedAt = SystemClock.uptimeMillis()
                         val args = chain.args.toTypedArray()
-                        args[0] = Runnable {
-                            // Taken before the host drops expired entries, so the
-                            // restore below never depends on winning that write.
-                            val snapshot = snapshotHistory(module, task)
-                            task.run()
-                            restorePopupHistory(module, task, snapshot)
-                        }
+                        args[0] = Runnable { runPopupInitTask(module, task, queuedAt) }
                         return@intercept chain.proceed(args)
                     }
                     chain.proceed()
@@ -203,29 +209,69 @@ object ClipboardPermanentHook {
         app?.applicationInfo?.deviceProtectedDataDir?.let { File(it, "cache") }
     }.getOrNull()?.also { ownCacheDir = it }
 
-    private fun snapshotHistory(module: XposedInterface, task: Runnable): List<Any>? = try {
+    private fun runPopupInitTask(module: XposedInterface, task: Runnable, queuedAt: Long) {
+        if (HookLifetime.retired) return task.run()
+        val startedAt = SystemClock.uptimeMillis()
+        val permanent = ConfigManager.isClipboardPermanentEnabled()
+        // The framework normally attaches at plugin load. Keep the fallback on
+        // the popup's history worker, where fingerprinting can't delay the click.
+        if (permanent) task.javaClass.classLoader?.let { loader ->
+            if (installedManagerClasses.none { it.classLoader === loader }) {
+                attachPluginLoader(module, loader, null)
+            }
+        }
+        val attachedAt = SystemClock.uptimeMillis()
+        val snapshot = if (permanent) snapshotHistory(module, task) else null
+        val loadedAt = SystemClock.uptimeMillis()
+        val previous = popupHistory.get()
+        popupHistory.set(snapshot)
+        try {
+            task.run()
+        } finally {
+            if (previous == null) popupHistory.remove() else popupHistory.set(previous)
+        }
+        val finishedAt = SystemClock.uptimeMillis()
+        if (permanent) restorePopupHistory(module, task, snapshot)
+        XposedUtils.logDebug(module) {
+            "[Clipboard timing] worker=${Thread.currentThread().name} queueMs=${startedAt - queuedAt} " +
+                "pluginMs=${attachedAt - startedAt} snapshotMs=${loadedAt - attachedAt} " +
+                "hostMs=${finishedAt - loadedAt} " +
+                "restoreMs=${SystemClock.uptimeMillis() - finishedAt} reusedHistory=${snapshot?.servedList != null}"
+        }
+    }
+
+    private fun snapshotHistory(module: XposedInterface, task: Runnable): PopupHistory? = try {
         val popup = XposedUtils.getObjectField(task, "this\$0")
-        val context = popup?.let { XposedUtils.getObjectField(it, "mContext") as? Context }
+        val context = popup?.let {
+            XposedUtils.getObjectField(it, "mInputMethodService") as? Context
+                ?: XposedUtils.getObjectField(it, "mContext") as? Context
+        }
         val loader = task.javaClass.classLoader
         if (context == null || loader == null) null
-        else queryModels(context, Class.forName(MANAGER_CLASS, false, loader))
+        else {
+            val managerClass = Class.forName(MANAGER_CLASS, false, loader)
+            PopupHistory(managerClass, context, queryModels(context, managerClass))
+        }
     } catch (t: Throwable) {
         XposedUtils.logError(module, "[Permanent Clipboard] Failed to snapshot history before popup load", t)
         null
     }
 
-    private fun restorePopupHistory(module: XposedInterface, task: Runnable, snapshot: List<Any>?) {
+    private fun restorePopupHistory(module: XposedInterface, task: Runnable, snapshot: PopupHistory?) {
         try {
             val popup = XposedUtils.getObjectField(task, "this\$0") ?: return
+            val loadedList = XposedUtils.getObjectField(popup, "mAllClipboardList")
+            // The host already built and persisted the full display list when it
+            // used our snapshot. Retain recovery for callers that missed the read hook.
+            if (snapshot?.displayWritten == true && loadedList === snapshot.servedList) return
             val context = XposedUtils.getObjectField(popup, "mContext") as? Context ?: return
             val loader = task.javaClass.classLoader ?: return
             val managerClass = Class.forName(MANAGER_CLASS, false, loader)
-            val loaded = (XposedUtils.getObjectField(popup, "mAllClipboardList") as? Collection<*>)
-                ?.filterNotNull().orEmpty()
+            val loaded = (loadedList as? Collection<*>)?.filterNotNull().orEmpty()
             val complete = if (snapshot == null) queryModels(context, managerClass) else {
                 ArrayList(LinkedHashSet<Any>().apply {
                     addAll(loaded)
-                    addAll(snapshot)
+                    addAll(snapshot.models)
                 }.sortedByDescending(::modelTime))
             }
             val display = managerClass.getDeclaredMethod(
@@ -456,7 +502,13 @@ object ClipboardPermanentHook {
             }
 
             try {
-                val completeHistory = queryModels(context, managerClass)
+                val snapshot = popupHistory.get()
+                val completeHistory = if (snapshot != null && snapshot.managerClass === managerClass &&
+                    snapshot.context === context && snapshot.servedList == null
+                ) {
+                    ArrayList(LinkedHashSet(snapshot.models).sortedByDescending(::modelTime))
+                        .also { snapshot.servedList = it }
+                } else queryModels(context, managerClass)
                 if (readHookHitLogged.compareAndSet(false, true)) {
                     XposedUtils.log(
                         module,
@@ -504,7 +556,13 @@ object ClipboardPermanentHook {
                 }.sortedByDescending(::modelTime)
                 val args = chain.args.toTypedArray()
                 args[1] = merged
-                chain.proceed(args)
+                chain.proceed(args).also {
+                    popupHistory.get()?.let { snapshot ->
+                        if (snapshot.managerClass === managerClass && snapshot.servedList != null) {
+                            snapshot.displayWritten = true
+                        }
+                    }
+                }
             } catch (t: Throwable) {
                 XposedUtils.logError(
                     module,
@@ -595,6 +653,23 @@ object ClipboardPermanentHook {
 
     private fun installPopupHooks(module: XposedInterface, classLoader: ClassLoader) {
         val popupClass = XposedUtils.findClass(POPUP_CLASS, classLoader) ?: return XposedUtils.logWarn(module, "[Permanent Clipboard] $POPUP_CLASS not found; popup hooks skipped")
+        // Shorter overloads delegate to the final implementation that builds and shows the view.
+        popupClass.declaredMethods.filter { it.name == "initPopupWindow" }
+            .maxByOrNull { it.parameterCount }?.let { method ->
+                method.isAccessible = true
+                module.hook(method).intercept { chain ->
+                    if (!ConfigManager.isVerboseLogEnabled()) return@intercept chain.proceed()
+                    val startedAt = SystemClock.uptimeMillis()
+                    try {
+                        chain.proceed()
+                    } finally {
+                        XposedUtils.logDebug(module) {
+                            "[Clipboard timing] popupInitMs=${SystemClock.uptimeMillis() - startedAt} " +
+                                "thread=${Thread.currentThread().name}"
+                        }
+                    }
+                }
+            }
         fun legacy(name: String, paramCount: Int) = popupClass.declaredMethods.firstOrNull {
             it.name == name && it.parameterTypes.size == paramCount
         }
@@ -814,18 +889,17 @@ object ClipboardPermanentHook {
 
     private fun queryModels(context: Context, managerClass: Class<*>): ArrayList<Any> {
         val json = JSONArray()
-        context.contentResolver.query(
-            Uri.parse(CLIPBOARD_URI),
+        val cursor = context.contentResolver.query(
+            CLIPBOARD_URI.toUri(),
             null,
             null,
             null,
             null
-        )?.use { cursor ->
-            val contentColumn = cursor.getColumnIndex("phrase_content")
-            if (contentColumn >= 0 && cursor.moveToFirst()) {
-                do {
-                    json.put(JSONObject(cursor.getString(contentColumn)))
-                } while (cursor.moveToNext())
+        ) ?: error("Clipboard provider returned no cursor")
+        cursor.use {
+            val contentColumn = it.getColumnIndexOrThrow("phrase_content")
+            while (it.moveToNext()) {
+                json.put(JSONObject(it.getString(contentColumn)))
             }
         }
         return parseModels(managerClass, json.toString())

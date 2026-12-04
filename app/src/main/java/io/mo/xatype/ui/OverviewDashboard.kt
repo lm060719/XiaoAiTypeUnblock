@@ -102,7 +102,7 @@ internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
     fun read(): Map<Int, Int> {
         val purify = FeatureCatalog.purifyGroups.sumOf { (_, features) -> features.count { prefs.getBoolean(it.key, false) } }
         val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.shortcutLabels,
-            FeatureCatalog.keyboardHandwriting, FeatureCatalog.emojiCandidates, FeatureCatalog.keyboardHaptics,
+            FeatureCatalog.keyboardHandwriting, FeatureCatalog.emojiCandidates,
             FeatureCatalog.keyboardHeight, FeatureCatalog.matchExpandedCandidateTextSize, FeatureCatalog.toolbarHeight,
             FeatureCatalog.bottomSpacing, FeatureCatalog.t9Shuangpin).count { prefs.getBoolean(it.key, false) }
         return mapOf(1 to purify, 2 to keyboard)

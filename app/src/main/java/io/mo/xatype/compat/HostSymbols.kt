@@ -37,11 +37,8 @@ object HostSymbols : SymbolTable(17, HostFingerprints::resolve) {
     const val KEYBOARD_PERSONAL_DICTIONARY = "keyboard.personal_dictionary"
     /** Status only: post-commit prediction uses the same native engine ABI. */
     const val KEYBOARD_PREDICTION = "keyboard.prediction"
-    /** Status only: bound through the service's named haptic manager getter. */
-    const val KEYBOARD_HAPTICS = "keyboard.haptics"
     const val ANTI_MISTOUCH_GATE = "keyboard.antiMistouchGate"
     const val ANTI_MISTOUCH_CALLERS = "keyboard.antiMistouchCallers"
-    const val KEYBOARD_HAPTIC_INTENSITY = "keyboard.hapticIntensity"
     const val KEYBOARD_LAYOUT = "keyboard.layout"
     const val KEYBOARD_ACTIONS = "keyboard.actions"
     const val KEYBOARD_PICKER = "keyboard.picker"
@@ -72,7 +69,7 @@ object HostSymbols : SymbolTable(17, HostFingerprints::resolve) {
 
     override val keys = listOf(
         ONE_HAND_DIMENSIONS, ONE_HAND_MENU_GRID, ONE_HAND_MENU_CARD,
-        ONE_HAND_MENU_PANEL, ONE_HAND_MENU_CHUNK, KEYBOARD_HAPTIC_INTENSITY,
+        ONE_HAND_MENU_PANEL, ONE_HAND_MENU_CHUNK,
         ANTI_MISTOUCH_GATE, ANTI_MISTOUCH_CALLERS,
         KEYBOARD_KEY_PREVIEW, KEYBOARD_KEY_PREVIEW_FILL, KOTLIN_COROUTINES,
         AI_SAFETY_PARSERS, VOICE_MODERATION, ASR_ERROR_MAPPER, ASR_ERROR_CALLBACK,

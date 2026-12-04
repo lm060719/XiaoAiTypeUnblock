@@ -24,7 +24,6 @@ import io.mo.xatype.hooks.KeyboardToolbarHeightHook
 import io.mo.xatype.hooks.KeyboardToolbarMenuHook
 import io.mo.xatype.hooks.OneHandHook
 import io.mo.xatype.hooks.KeyboardHeightUnblockHook
-import io.mo.xatype.hooks.KeyboardHapticsHook
 import io.mo.xatype.hooks.KeyboardSelectionHook
 import io.mo.xatype.hooks.KeyboardPositionsHook
 import io.mo.xatype.hooks.KeyboardShortcutsHook
@@ -223,12 +222,6 @@ class XiaoAiTypeModule : XposedModule() {
             XposedUtils.logError(this, "Anti-mistouch gate unavailable for this host", t)
         }
 
-        try {
-            KeyboardHapticsHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_HAPTICS, t)
-            XposedUtils.logError(this, "Custom keyboard haptics unavailable for this host", t)
-        }
 
         try {
             T9ShuangpinHook.install(this, classLoader)

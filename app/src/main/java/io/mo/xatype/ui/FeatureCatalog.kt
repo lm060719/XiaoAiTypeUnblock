@@ -54,7 +54,6 @@ internal object FeatureCatalog {
 
     val keyboardHeight = Feature(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, "解除键盘高度上限")
 
-    val keyboardHaptics = Feature(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, "增强按键振动")
 
     val t9Shuangpin = Feature(ConfigManager.KEY_T9_SHUANGPIN, "九键双拼")
 
