@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.ViewCompat
@@ -291,12 +292,17 @@ class MainActivity : SettingsActivity() {
         var showNavigation by mutableStateOf(true)
         var navigationHeight = 0
         var bottomMargin by mutableIntStateOf(kit.dp(28))
-        fun updateClearance(insets: WindowInsetsCompat?) {
+        val imeType = WindowInsetsCompat.Type.ime()
+        val imeAnimations = mutableSetOf<WindowInsetsAnimationCompat>()
+        var appliedInsets: WindowInsetsCompat? = null
+        var animatedImeBottom: Int? = null
+        fun updateClearance() {
+            val insets = appliedInsets ?: ViewCompat.getRootWindowInsets(host)
             val navigation = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
             val systemBottom = insets?.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )?.bottom ?: 0
-            val imeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            val imeBottom = animatedImeBottom ?: insets?.getInsets(imeType)?.bottom ?: 0
             val pageBottom = if (imeBottom > systemBottom) imeBottom else 0
             // Keep the navigation anchored to the full window while the IME overlaps it.
             if (pages.paddingBottom != pageBottom) {
@@ -324,16 +330,44 @@ class MainActivity : SettingsActivity() {
                 MiuixNavigation(pages, destinations, currentTab, showNavigation, bottomMargin, tabSwipePosition,
                     onHeightChanged = {
                         navigationHeight = it
-                        updateClearance(ViewCompat.getRootWindowInsets(host))
+                        updateClearance()
                     },
                     onSelect = { selectTab(it) })
             }
         }, FrameLayout.LayoutParams(-1, -1))
+        ViewCompat.setWindowInsetsAnimationCallback(host, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+                if (animation.typeMask and imeType != 0) {
+                    imeAnimations.add(animation)
+                    // The regular insets listener receives the end state before the IME moves.
+                    animatedImeBottom = animatedImeBottom ?: pages.paddingBottom
+                }
+            }
+
+            override fun onProgress(
+                insets: WindowInsetsCompat,
+                runningAnimations: MutableList<WindowInsetsAnimationCompat>,
+            ): WindowInsetsCompat {
+                if (imeAnimations.isNotEmpty()) {
+                    animatedImeBottom = insets.getInsets(imeType).bottom
+                    updateClearance()
+                }
+                return insets
+            }
+
+            override fun onEnd(animation: WindowInsetsAnimationCompat) {
+                if (imeAnimations.remove(animation) && imeAnimations.isEmpty()) {
+                    animatedImeBottom = null
+                    updateClearance()
+                }
+            }
+        })
         ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
-            updateClearance(insets)
+            appliedInsets = insets
+            updateClearance()
             insets
         }
-        host.viewTreeObserver.addOnGlobalLayoutListener { updateClearance(ViewCompat.getRootWindowInsets(host)) }
+        host.viewTreeObserver.addOnGlobalLayoutListener { updateClearance() }
     }
 
     private fun toggleKeyboardTest() {

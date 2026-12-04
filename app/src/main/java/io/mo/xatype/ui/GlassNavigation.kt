@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -81,7 +82,6 @@ import top.yukonga.miuix.kmp.blur.colorControls
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.material.EdgeLightSource
 import top.yukonga.miuix.kmp.material.EdgePeak
 import top.yukonga.miuix.kmp.material.EdgeStroke
@@ -123,6 +123,12 @@ private val GlassRim = EdgeStroke(
     primary = EdgeLightSource(0.12f, -0.3f, -0.05f, intensity = 0.75f),
     secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.3f),
     peak = EdgePeak.Dual,
+)
+
+internal data class GlassNavigationItem(
+    val icon: ImageVector,
+    val label: String?,
+    val contentDescription: String?,
 )
 
 @OptIn(ExperimentalFoundationApi::class)

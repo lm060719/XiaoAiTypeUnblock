@@ -49,8 +49,6 @@ android {
             if (!releaseKeystorePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
         debug {
             isMinifyEnabled = false
@@ -74,6 +72,12 @@ android {
             buildConfigField("boolean", "INPUT_DIAGNOSTICS", "true")
             matchingFallbacks += "release"
         }
+        // Enable shrinking after the prototype and diagnostic variants copy the release defaults.
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
     buildFeatures {
         buildConfig = true
@@ -93,7 +97,9 @@ androidComponents {
 }
 
 dependencies {
-    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc03")
+    implementation("top.yukonga.miuix.kmp:miuix-material-android:0.9.5-rc03")
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")
     compileOnly(files("libs/libxposed-api-102.0.0.jar"))
     implementation("org.luckypray:dexkit:2.3.0")
