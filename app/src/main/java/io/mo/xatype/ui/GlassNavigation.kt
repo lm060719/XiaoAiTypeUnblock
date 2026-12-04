@@ -130,6 +130,7 @@ private val GlassRim = EdgeStroke(
 internal fun GlassNavigation(
     items: List<GlassNavigationItem>,
     selectedIndex: Int,
+    swipePosition: Float?,
     onSelect: (Int) -> Unit,
     backdrop: Backdrop?,
     blurred: Boolean,
@@ -207,6 +208,7 @@ internal fun GlassNavigation(
         )
         val indicatorPosition = {
             when {
+                swipePosition != null -> swipePosition
                 dragPosition.isFinite() -> dragPosition
                 releasePosition.isFinite() -> releasePosition
                 else -> indicator.value
@@ -217,7 +219,12 @@ internal fun GlassNavigation(
             edgeTravelPx * fraction.sign * EaseOut.transform(abs(fraction))
         }
 
-        LaunchedEffect(selectedIndex, fingerDown, dragging, animationsEnabled) {
+        LaunchedEffect(selectedIndex, fingerDown, dragging, animationsEnabled, swipePosition) {
+            if (swipePosition != null) {
+                indicator.snapTo(swipePosition)
+                tapPulse = false
+                return@LaunchedEffect
+            }
             if (fingerDown || dragging) {
                 tapPulse = false
                 return@LaunchedEffect

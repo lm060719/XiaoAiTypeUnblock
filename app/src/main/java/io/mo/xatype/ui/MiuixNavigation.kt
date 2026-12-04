@@ -39,6 +39,7 @@ internal fun MiuixNavigation(
     selectedIndex: Int,
     showNavigation: Boolean,
     bottomMargin: Int,
+    swipePosition: Float?,
     onHeightChanged: (Int) -> Unit,
     onSelect: (Int) -> Unit
 ) {
@@ -70,6 +71,7 @@ internal fun MiuixNavigation(
                     GlassNavigation(
                         items = items,
                         selectedIndex = selectedIndex,
+                        swipePosition = swipePosition,
                         onSelect = onSelect,
                         backdrop = backdrop,
                         blurred = blurred,

@@ -28,10 +28,8 @@ internal object FeatureCatalog {
             Feature(ConfigManager.KEY_DISABLE_ANTI_MISTOUCH, "关闭防误触")
         ),
         "剪贴板" to listOf(
-            Feature(ConfigManager.KEY_CLIPBOARD_SENSITIVE, "保存剪贴板敏感内容",
-                Detail("允许被系统标记为敏感的剪贴板内容进入输入法历史及联想。")),
-            Feature(ConfigManager.KEY_CLIPBOARD_PERMANENT, "剪贴板永久保存",
-                Detail("解除剪贴板记录的条数、时长和文字长度限制。")),
+            Feature(ConfigManager.KEY_CLIPBOARD_SENSITIVE, "保存剪贴板敏感内容"),
+            Feature(ConfigManager.KEY_CLIPBOARD_PERMANENT, "剪贴板永久保存"),
             Feature(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, "自动复制截图")
         ),
         "隐私" to listOf(
@@ -56,11 +54,7 @@ internal object FeatureCatalog {
 
     val keyboardHeight = Feature(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, "解除键盘高度上限")
 
-    val keyboardHaptics = Feature(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, "原生振动上限提高至 200",
-        Detail("开启后，将输入法原有的振动强度滑块从 0～100 扩展到 0～200。0～100 的含义保持不变，继续使用原生振动算法和试振功能。",
-            notes = listOf("重启输入法后，在输入法的按键反馈设置中选择「自定义」振动模式，再调整原有滑块。",
-                "关闭后，实际使用值限制在原生上限 100；已保存的更高数值会保留，重新开启后可继续使用。",
-                "超过 100 的效果由系统和马达决定，部分设备可能限制最大强度。")))
+    val keyboardHaptics = Feature(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, "增强按键振动")
 
     val t9Shuangpin = Feature(ConfigManager.KEY_T9_SHUANGPIN, "九键双拼")
 
@@ -71,7 +65,7 @@ internal object FeatureCatalog {
     val toolbarHeight = Feature(ConfigManager.KEY_TOOLBAR_HEIGHT_ENABLED, "自定义顶部功能栏高度")
 
     val matchExpandedCandidateTextSize = Feature(ConfigManager.KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE,
-        "统一候选词字号", Detail("让展开列表中的候选词沿用收起时的字号。"))
+        "统一候选词字号")
 
     private fun shortcutTable(kit: SettingsKit): View {
         val context = kit.context

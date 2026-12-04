@@ -60,8 +60,17 @@ class MainActivity : SettingsActivity() {
         navIndicator.translationX = it
     }
     private lateinit var testRow: View
+    private var testOpen = false
+    private var testProgress = 0f
+    private var testFullHeight = 0
+    private val testSpring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING, precision = 0.001f) { progress ->
+        testProgress = progress.coerceIn(0f, 1f)
+        testRow.alpha = testProgress
+        testRow.layoutParams = testRow.layoutParams.apply { height = (testFullHeight * testProgress).toInt() }
+    }
     private lateinit var pageContents: List<LinearLayout>
     private var currentTab by mutableIntStateOf(TAB_HOME)
+    private var tabSwipePosition by mutableStateOf<Float?>(null)
 
     private lateinit var restartBar: View
     private lateinit var btnRestartBar: Button
@@ -98,7 +107,9 @@ class MainActivity : SettingsActivity() {
             findViewById<View>(R.id.toolbarDivider).visibility = View.GONE
             findViewById<View>(R.id.navigationDivider).visibility = View.GONE
             testRow.background = MiuiXStyle.surface(this)
-            testRow.visibility = if (savedInstanceState?.getBoolean(STATE_TEST_OPEN) == true) View.VISIBLE else View.GONE
+            testOpen = savedInstanceState?.getBoolean(STATE_TEST_OPEN) == true
+            testRow.visibility = if (testOpen) View.VISIBLE else View.GONE
+            testProgress = if (testOpen) 1f else 0f
             SettingsWindow.apply(window, root, insetIme = false, insetNavigation = false)
         } else {
             SettingsWindow.apply(window, root, topBar = toolbar, bottomBar = navBar, insetIme = false)
@@ -125,7 +136,15 @@ class MainActivity : SettingsActivity() {
             Tab("键盘", R.drawable.ic_nav_keyboard_outline, findViewById(R.id.pageKeyboard)),
             Tab("外观", R.drawable.ic_nav_palette, findViewById(R.id.pageAppearance))
         )
-        if (kit.miuiX) buildGlassNavigation() else buildNavigation(navBar)
+        if (kit.miuiX) buildGlassNavigation() else {
+            findViewById<TabSwipeLayout>(R.id.pageHost).apply {
+                pages = { tabs.map { it.page } }
+                selectedIndex = { currentTab }
+                onSelect = { selectTab(it, animate = false) }
+                canSwipe = { findViewById<View>(R.id.overlayPanel).visibility != View.VISIBLE }
+            }
+            buildNavigation(navBar)
+        }
 
         if (savedInstanceState?.getBoolean(STATE_RESTART_PENDING) == true) markRestartNeeded()
         selectTab(savedInstanceState?.getInt(STATE_TAB, TAB_HOME) ?: TAB_HOME, animate = false)
@@ -151,7 +170,7 @@ class MainActivity : SettingsActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean(STATE_TEST_OPEN, testRow.visibility == View.VISIBLE && kit.miuiX)
+        outState.putBoolean(STATE_TEST_OPEN, testOpen && kit.miuiX)
         outState.putInt(STATE_TAB, currentTab)
         outState.putBoolean(STATE_RESTART_PENDING, restartPending)
         appearancePage.saveState(outState)
@@ -160,6 +179,7 @@ class MainActivity : SettingsActivity() {
 
     override fun onDestroy() {
         indicatorSpring.stop()
+        testSpring.stop()
         appearancePage.destroy()
         updater.destroy()
         super.onDestroy()
@@ -250,7 +270,13 @@ class MainActivity : SettingsActivity() {
         root.addView(restartBar, root.indexOfChild(host))
         val panel = findViewById<View>(R.id.overlayPanel)
         val preview = findViewById<FloatingPreviewCard>(R.id.floatingPreview)
-        val pages = FrameLayout(this)
+        val pages = TabSwipeLayout(this).apply {
+            pages = { tabs.map { it.page } }
+            selectedIndex = { currentTab }
+            onSelect = { selectTab(it, animate = false) }
+            onProgress = { tabSwipePosition = it }
+            canSwipe = { panel.visibility != View.VISIBLE }
+        }
         tabs.forEach { tab ->
             host.removeView(tab.page)
             pages.addView(tab.page)
@@ -295,7 +321,7 @@ class MainActivity : SettingsActivity() {
         host.addView(ComposeView(this).apply {
             id = R.id.miuixNavigationHost
             setContent {
-                MiuixNavigation(pages, destinations, currentTab, showNavigation, bottomMargin,
+                MiuixNavigation(pages, destinations, currentTab, showNavigation, bottomMargin, tabSwipePosition,
                     onHeightChanged = {
                         navigationHeight = it
                         updateClearance(ViewCompat.getRootWindowInsets(host))
@@ -314,19 +340,44 @@ class MainActivity : SettingsActivity() {
         // Resolve from the activity, not the ImageButton's apply receiver.
         val input = findViewById<AppCompatEditText>(R.id.keyboardTestInput)
         val ime = getSystemService(InputMethodManager::class.java)
-        if (testRow.visibility != View.VISIBLE) {
-            testRow.visibility = View.VISIBLE
+        if (!testSpring.isRunning && testRow.visibility == View.VISIBLE) testFullHeight = testRow.height
+        testSpring.stop()
+        testOpen = !testOpen
+        if (testOpen) {
+            if (testRow.visibility != View.VISIBLE) {
+                testRow.layoutParams = testRow.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                val width = (testRow.parent as View).width - (testRow.layoutParams as ViewGroup.MarginLayoutParams).let { it.leftMargin + it.rightMargin }
+                testRow.measure(
+                    View.MeasureSpec.makeMeasureSpec(width.coerceAtLeast(0), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                testFullHeight = testRow.measuredHeight
+                testRow.layoutParams = testRow.layoutParams.apply { height = 0 }
+                testRow.alpha = 0f
+                testRow.visibility = View.VISIBLE
+            } else if (testFullHeight == 0) {
+                testFullHeight = testRow.height
+            }
             input.requestFocus()
             input.post {
-                if (input.isShown && input.hasFocus()) {
+                if (testOpen && input.isShown && input.hasFocus()) {
                     ime?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
         } else {
+            if (testFullHeight == 0) testFullHeight = testRow.height
             ime?.hideSoftInputFromWindow(input.windowToken, 0)
             input.clearFocus()
-            testRow.visibility = View.GONE
         }
+        testSpring.onEnd = {
+            if (testOpen) {
+                testRow.layoutParams = testRow.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+            } else {
+                testRow.visibility = View.GONE
+                testRow.layoutParams = testRow.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+            }
+        }
+        testSpring.start(testProgress, if (testOpen) 1f else 0f)
     }
 
     private fun buildNavigation(bar: FrameLayout) {

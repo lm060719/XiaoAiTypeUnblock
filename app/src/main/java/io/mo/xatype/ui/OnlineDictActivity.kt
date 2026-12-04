@@ -167,10 +167,7 @@ class OnlineDictActivity : SettingsActivity() {
         val cap = state.getInt(OnlineDictStore.MAX_WORDS)
         val caps = OnlineDictStore.CAPS
         rows += kit.choiceRow("词条数量上限", R.drawable.ic_text_fields, "重新导入后生效",
-            caps.map { "$it 条" }, { caps.indexOf(cap) }, enabled = !busy,
-            detail = SettingsKit.Detail("小爱输入法的用户词库总共只能存约 1.6 万个词，与你自己输入、学习的词和联系人共用，存满后会挤掉旧词。",
-                notes = listOf("导入后用户词库总数不超过 1.2 万，给你自己的新词留出空间；不够时会少导入，不会挤掉原有的词。",
-                    "修改后需重新导入才会生效。", "仅保留 2–7 个汉字的词条，单字与带字母数字的词不导入。"))) { index ->
+            caps.map { "$it 条" }, { caps.indexOf(cap) }, enabled = !busy) { index ->
             if (caps[index] != cap) changeCap(caps[index], current)
         }
         rows += kit.switchRow("打开页面时自动更新",

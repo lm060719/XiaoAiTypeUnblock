@@ -64,7 +64,7 @@
     </LinearLayout>
 
     <!-- Tab pages share this area; the navigation bar below switches between them. -->
-    <FrameLayout
+    <io.mo.xatype.ui.TabSwipeLayout
         android:id="@+id/pageHost"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -127,7 +127,7 @@
             layout="@layout/page_appearance"
             android:visibility="gone" />
 
-    </FrameLayout>
+    </io.mo.xatype.ui.TabSwipeLayout>
 
     <!-- Shown after a change that only applies once the input method restarts. -->
     <LinearLayout

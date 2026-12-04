@@ -72,8 +72,7 @@ class PersonalDictionaryActivity : SettingsActivity() {
             setPadding(kit.dp(16), kit.dp(8), kit.dp(16), kit.dp(8))
         }
         kit.group(controls, null, listOf(kit.switchRow("启用 26 键全拼个人字典",
-            prefs.getBoolean(ConfigManager.KEY_PERSONAL_DICTIONARY, false),
-            detail = SettingsKit.Detail("更改个人字典后，重启输入法生效。")) { enabled ->
+            prefs.getBoolean(ConfigManager.KEY_PERSONAL_DICTIONARY, false)) { enabled ->
             prefs.edit().putBoolean(ConfigManager.KEY_PERSONAL_DICTIONARY, enabled).apply()
         }.view))
         controls.addView(field("搜索词条", 0).apply {
