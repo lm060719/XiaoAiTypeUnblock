@@ -227,10 +227,20 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         return fits(0, raw.length, boundaries, abbreviated = false)
     }
 
-    /** Learned phrases store display pinyin; re-encode it for the active double-pinyin scheme. */
-    private fun learnedCode(spelling: String): String = scheme?.let { scheme ->
-        spelling.split(' ').filter { it.isNotEmpty() }.joinToString(" ") { scheme.encodeSyllable(it) ?: it }
-    } ?: spelling
+    /** Learned phrases store display pinyin. Recover the spelling that matches the current taps. */
+    private fun learnedCode(spelling: String): String {
+        val taps = raw.filter { it != '\'' }
+        var offset = 0
+        return spelling.split(' ').filter { it.isNotEmpty() }.joinToString(" ") { syllable ->
+            val canonical = scheme?.encodeSyllable(syllable) ?: syllable
+            val start = offset
+            offset += canonical.length
+            val alternate = Keyboard18Dictionary.alternateInputCode(syllable, scheme)
+            if (alternate != null && offset <= taps.length &&
+                canonical.indices.any { !keys.matches(taps[start + it], canonical[it]) } &&
+                alternate.indices.all { keys.matches(taps[start + it], alternate[it]) }) alternate else canonical
+        }
+    }
 
     private fun refresh() {
         if (raw.isEmpty()) { candidates = emptyList(); return }

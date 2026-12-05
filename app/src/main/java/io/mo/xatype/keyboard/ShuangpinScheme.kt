@@ -43,6 +43,28 @@ enum class ShuangpinScheme(val title: String) {
         return finals[pinyin.drop(initial.length)]?.let { "$first$it" }
     }
 
+    /** Alternate complete codes from the same scheme, without single-key prefixes. */
+    internal fun alternateSyllableCode(pinyin: String): String? = when (pinyin) {
+        "ju", "qu", "xu", "yu" -> "${pinyin.first()}${finals.getValue("v")}"
+        "jue", "que", "xue", "yue", "lue", "nue" ->
+            if (this == WEIRUAN) "${pinyin.first()}v" else null
+        "ou" -> when (this) {
+            XIAOHE, ZIRANMA -> "o${finals.getValue(pinyin)}"
+            WEIRUAN, SOUGOU, PINYIN_JIAJIA -> pinyin
+            else -> null
+        }
+        "ai", "an", "ao", "ei", "en" -> when (this) {
+            XIAOHE, ZIRANMA, WEIRUAN, SOUGOU, PINYIN_JIAJIA ->
+                "${pinyin.first()}${finals.getValue(pinyin)}".takeUnless { it == encodeSyllable(pinyin) }
+            else -> null
+        }
+        "a", "e", "ang", "eng", "er" -> when (this) {
+            WEIRUAN, SOUGOU, PINYIN_JIAJIA -> "${pinyin.first()}${finals.getValue(pinyin)}"
+            else -> null
+        }
+        else -> null
+    }
+
     companion object {
         fun resolve(value: String?): ShuangpinScheme = entries.firstOrNull { it.name == value } ?: XIAOHE
         private fun assignments(value: String): Map<String, Char> = value.split(' ').filter { it.isNotEmpty() }

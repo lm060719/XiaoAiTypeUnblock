@@ -5,7 +5,8 @@ import java.util.zip.GZIPInputStream
 import io.mo.xatype.keyboard.ShuangpinScheme
 import kotlin.math.ln
 
-data class Pinyin18Entry(val text: String, val spelling: String, val weight: Int, val inputSpelling: String = spelling, val literal: Boolean = false) {
+data class Pinyin18Entry(val text: String, val spelling: String, val weight: Int,
+    val inputSpelling: String = spelling, val literal: Boolean = false, val inputAliases: List<String> = emptyList()) {
     val code = inputSpelling.replace(" ", "")
     val initials = inputSpelling.split(' ').joinToString("") { it.first().toString() }
     val syllableCount = initials.length
@@ -25,6 +26,11 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
         var children: HashMap<Char, Node>? = null
         var words: MutableList<Pinyin18Entry>? = null
         var completions: MutableList<Pinyin18Entry>? = null
+
+        fun child(letter: Char): Node {
+            val branches = children ?: HashMap<Char, Node>(2).also { children = it }
+            return branches.getOrPut(letter) { Node() }
+        }
     }
     private val root = Node()
     private val initialRoot = Node()
@@ -45,25 +51,35 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
     init {
         // Input rows are ordered by descending corpus frequency.
         entries.forEach { entry ->
-            var node = root
-            entry.code.forEach { letter ->
-                val children = node.children ?: HashMap<Char, Node>().also { node.children = it }
-                node = children.getOrPut(keys.representative(letter)) { Node() }
-                val completions = node.completions ?: ArrayList<Pinyin18Entry>().also { node.completions = it }
-                if (completions.size < COMPLETIONS) completions.add(entry)
+            indexSpelling(entry)
+            entry.inputAliases.forEach { spelling ->
+                val alias = entry.copy(inputSpelling = spelling, inputAliases = emptyList())
+                val lastChange = alias.code.indices.last { alias.code[it] != entry.code[it] }
+                indexSpelling(alias, lastChange)
             }
-            (node.words ?: ArrayList<Pinyin18Entry>().also { node.words = it }).add(entry)
             // Index each syllable's first letter separately from the literal full spelling.
             // A grouped tap still has to contain that initial: WE is never an alias for S.
             if (scheme == null && entry.initials != entry.code && !entry.literal) {
                 var initialNode = initialRoot
                 entry.initials.forEach { letter ->
-                    val children = initialNode.children ?: HashMap<Char, Node>().also { initialNode.children = it }
-                    initialNode = children.getOrPut(keys.representative(letter)) { Node() }
+                    initialNode = initialNode.child(keys.representative(letter))
                 }
-                (initialNode.words ?: ArrayList<Pinyin18Entry>().also { initialNode.words = it }).add(entry)
+                (initialNode.words ?: ArrayList<Pinyin18Entry>(1).also { initialNode.words = it }).add(entry)
             }
         }
+    }
+
+    private fun indexSpelling(entry: Pinyin18Entry, completionStart: Int = 0) {
+        var node = root
+        entry.code.forEachIndexed { index, letter ->
+            node = node.child(keys.representative(letter))
+            // An alias with fewer substitutions already supplies completions on the shared prefix.
+            if (index >= completionStart) {
+                val completions = node.completions ?: ArrayList<Pinyin18Entry>(1).also { node.completions = it }
+                if (completions.size < COMPLETIONS) completions.add(entry)
+            }
+        }
+        (node.words ?: ArrayList<Pinyin18Entry>(1).also { node.words = it }).add(entry)
     }
 
     private fun compatible(entry: Pinyin18Entry, raw: String, start: Int, end: Int, abbreviated: Boolean = false): Boolean {
@@ -157,10 +173,43 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
         fun build(entries: List<Pinyin18Entry>, scheme: ShuangpinScheme?, keys: GroupedKeys): Keyboard18Dictionary =
             Keyboard18Dictionary(entries, scheme, keys)
 
+        internal fun alternateInputCode(syllable: String, scheme: ShuangpinScheme?): String? {
+            if (scheme != null) return scheme.alternateSyllableCode(syllable)
+            return when {
+                syllable in setOf("lue", "nue") -> "${syllable.first()}ve"
+                syllable in setOf("lve", "nve") -> "${syllable.first()}ue"
+                syllable.length >= 2 && syllable.first() in "jqxy" -> when (syllable.drop(1)) {
+                    "u", "ue", "uan", "un" -> syllable.replaceRange(1, 2, "v")
+                    "v", "ve", "van", "vn" -> syllable.replaceRange(1, 2, "u")
+                    else -> null
+                }
+                else -> null
+            }
+        }
+
+        private fun alternateSpellings(syllables: List<String>, codes: List<String>, spelling: String,
+            alternateCode: (String) -> String): List<String> {
+            var aliases: MutableList<String>? = null
+            var offset = 0
+            syllables.forEachIndexed { index, syllable ->
+                val end = offset + codes[index].length
+                val alternate = alternateCode(syllable)
+                if (alternate.isNotEmpty()) {
+                    // Each alternate keeps the syllable width, so later offsets are shared.
+                    val variants = aliases ?: ArrayList<String>().also { aliases = it }
+                    for (variant in variants.indices) variants.add(variants[variant].replaceRange(offset, end, alternate))
+                    variants.add(spelling.replaceRange(offset, end, alternate))
+                }
+                offset = end + 1
+            }
+            return aliases ?: emptyList()
+        }
+
         /** Parses the corpus once; the slow part of loading, independent of the key grouping. */
         fun entries(input: InputStream, scheme: ShuangpinScheme? = null): List<Pinyin18Entry> {
             val rows = ArrayList<Pinyin18Entry>()
             val encoded = HashMap<String, String?>()
+            val alternateCodes = HashMap<String, String>()
             GZIPInputStream(input).bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.forEach { line ->
                     // A malformed or supplementary row must not take the whole keyboard down;
@@ -171,20 +220,19 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
                     val literal = parts[0].any { it in 'a'..'z' || it in 'A'..'Z' }
                     val code = parts[1].replace(" ", "")
                     if (code.isEmpty() || code.length > 48 || !code.all { it in 'a'..'z' }) return@forEach
-                    val inputSpelling = when {
-                        scheme == null -> parts[1]
-                        // Pure English rows are typed letter by letter in every scheme.
-                        literal && parts[0].all { it in 'a'..'z' || it in 'A'..'Z' } -> parts[1]
-                        // Mixed rows (qq飞车, B站): encode the pinyin syllables, keep Latin pieces.
-                        literal -> parts[1].split(' ').joinToString(" ") { syllable ->
-                            encoded.getOrPut(syllable) { scheme.encodeSyllable(syllable) } ?: syllable
-                        }
-                        else -> parts[1].split(' ').map { syllable ->
-                            encoded.getOrPut(syllable) { scheme.encodeSyllable(syllable) }
-                                ?: return@forEach
-                        }.joinToString(" ")
+                    val syllables = parts[1].split(' ')
+                    if (syllables.any { it.isEmpty() }) return@forEach
+                    val english = literal && parts[0].all { it in 'a'..'z' || it in 'A'..'Z' }
+                    val codes = if (scheme == null || english) syllables else syllables.map { syllable ->
+                        // For mixed rows such as qq飞车, keep pieces that have no double-pinyin code.
+                        encoded.getOrPut(syllable) { scheme.encodeSyllable(syllable) }
+                            ?: if (literal) syllable else return@forEach
                     }
-                    rows.add(Pinyin18Entry(parts[0], parts[1], weight.coerceAtLeast(0), inputSpelling, literal))
+                    val inputSpelling = codes.joinToString(" ")
+                    val aliases = if (english) emptyList() else alternateSpellings(syllables, codes, inputSpelling) {
+                        alternateCodes.getOrPut(it) { alternateInputCode(it, scheme).orEmpty() }
+                    }
+                    rows.add(Pinyin18Entry(parts[0], parts[1], weight.coerceAtLeast(0), inputSpelling, literal, aliases))
                 }
             }
             require(rows.isNotEmpty() && rows.size <= 300_000) { "拼音词库为空或过大" }

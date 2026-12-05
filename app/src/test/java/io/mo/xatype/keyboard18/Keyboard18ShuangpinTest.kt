@@ -8,13 +8,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Keyboard18ShuangpinTest {
-    private fun dictionary(scheme: ShuangpinScheme?) = ByteArrayOutputStream().apply {
+    private fun dictionary(scheme: ShuangpinScheme?, keys: GroupedKeys = Keyboard18Keys) = ByteArrayOutputStream().apply {
         GZIPOutputStream(this).bufferedWriter().use { it.write(
             "你好\tni hao\t100000\n为什么\twei shen me\t200000\n中国\tzhong guo\t100000\n" +
-                "中\tzhong\t10000\n国\tguo\t10000\n应\tying\t10000\n爱\tai\t10000\n嗯\ten\t10000\n") }
-    }.toByteArray().inputStream().use { Keyboard18Dictionary.read(it, scheme) }
-    private fun grouped(code: String) = code.map { letter ->
-        Keyboard18Keys.code(if (letter == ';') "l" else Keyboard18Keys.groups.first { letter in it }).toChar()
+                "中\tzhong\t10000\n国\tguo\t10000\n应\tying\t10000\n爱\tai\t10000\n嗯\ten\t10000\n" +
+                "去\tqu\t10000\n却\tque\t10000\n") }
+    }.toByteArray().inputStream().use { Keyboard18Dictionary.read(it, scheme, keys) }
+    private fun grouped(code: String, keys: GroupedKeys = Keyboard18Keys) = code.map { letter ->
+        keys.code(if (letter == ';') keys.semicolonGroup else keys.groups.first { letter in it }).toChar()
     }.joinToString("")
 
     @Test fun `encoder matches independently generated upstream vectors for every corpus syllable`() {
@@ -22,9 +23,13 @@ class Keyboard18ShuangpinTest {
         val differences = mutableListOf<String>()
         source.bufferedReader().useLines { lines -> lines.forEach { line ->
             val (id, syllable, expected) = line.split('\t')
-            val actual = ShuangpinScheme.valueOf(id).encodeSyllable(syllable)
-            if ((expected == "-" && actual != null) || (expected != "-" && actual !in expected.split(',')))
-                differences.add("$id / $syllable -> $actual, expected $expected")
+            val scheme = ShuangpinScheme.valueOf(id)
+            val canonical = scheme.encodeSyllable(syllable)
+            val codes = expected.split(',').filter { it != "-" }
+            val actual = listOfNotNull(canonical, scheme.alternateSyllableCode(syllable)).toSet()
+            val complete = codes.filter { it.length == 2 || it == canonical }.toSet()
+            if ((codes.isNotEmpty() && canonical !in codes) || actual != complete)
+                differences.add("$id / $syllable -> $actual, expected $complete")
         } }
         assertTrue(differences.joinToString("\n"), differences.isEmpty())
     }
@@ -120,6 +125,51 @@ class Keyboard18ShuangpinTest {
                 assertTrue("$scheme / $text", engine.candidates.any { it.text == text })
                 assertEquals(text, engine.select(engine.candidates.indexOfFirst { it.text == text }))
                 assertTrue(engine.raw.isEmpty())
+            }
+        }
+    }
+
+    @Test fun `both layouts decode complete pinyin aliases and retain the original reading`() {
+        val asset = listOf(File("src/main/assets/keyboard18/pinyin.table"),
+            File("app/src/main/assets/keyboard18/pinyin.table")).first { it.isFile }
+        val rows = asset.inputStream().use { Keyboard18Dictionary.entries(it) }
+        val examples = listOf(Triple("去", "qu", "qv"), Triple("据", "ju", "jv"),
+            Triple("许", "xu", "xv"), Triple("雨", "yu", "yv"), Triple("卷", "juan", "jvan"),
+            Triple("群", "qun", "qvn"), Triple("却", "que", "qve"), Triple("略", "lue", "lve"),
+            Triple("虐", "nue", "nve"), Triple("区域", "qu yu", "qvyv"))
+        for (keys in GroupedKeys.all) {
+            val engine = Keyboard18Engine(Keyboard18Dictionary.build(rows, null, keys))
+            for ((word, reading, alias) in examples) {
+                for (code in listOf(reading.replace(" ", ""), alias)) for (input in listOf(code, grouped(code, keys))) {
+                    engine.restore(input)
+                    val candidate = engine.candidates.singleOrNull { it.text == word && it.consumed == input.length && !it.suggestion }
+                    assertEquals("${keys.title} / $code / $word", reading, candidate?.spelling)
+                }
+            }
+            engine.restore(grouped("qv", keys))
+            assertEquals("去", engine.candidates.first().text)
+            val original = engine.raw
+            engine.choosePinyin(engine.pinyinVariants().indexOf("qu"))
+            assertEquals("qv", engine.raw)
+            assertEquals(original, engine.backspace().raw)
+            assertEquals("去", engine.commitAll())
+        }
+    }
+
+    @Test fun `both layouts decode double pinyin aliases according to each scheme`() {
+        for (scheme in ShuangpinScheme.entries) {
+            val alternate = if (scheme in listOf(ShuangpinScheme.WEIRUAN, ShuangpinScheme.SOUGOU)) "qy" else "qv"
+            for (keys in GroupedKeys.all) {
+                val engine = Keyboard18Engine(dictionary(scheme, keys))
+                for (code in listOf("qu", alternate)) for (input in listOf(code, grouped(code, keys))) {
+                    engine.restore(input)
+                    assertTrue("${keys.title} / $scheme / $code", engine.candidates.any {
+                        it.text == "去" && it.consumed == input.length && !it.suggestion
+                    })
+                }
+                engine.restore("qv")
+                if (scheme == ShuangpinScheme.WEIRUAN) assertEquals("却", engine.candidates.first().text)
+                if (alternate == "qy") assertFalse(engine.candidates.any { it.text == "去" && !it.suggestion })
             }
         }
     }
