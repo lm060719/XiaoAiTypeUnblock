@@ -2,6 +2,7 @@ package io.mo.xatype.hooks
 
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.inputmethodservice.InputMethodService
 import android.util.TypedValue
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostCoroutines
@@ -28,6 +29,8 @@ object KeyboardSelectionHook {
     @Volatile private var visibility: Visibility? = null
     @Volatile private var context: Context? = null
     @Volatile private var ready = false
+    private var selectionRequest: Any? = null
+    private var engineSwitcher: EngineSwitcher? = null
 
     @Synchronized
     private fun visibility(ctx: Context): Visibility {
@@ -97,7 +100,7 @@ object KeyboardSelectionHook {
                 val choice = selected(ctx)
                 val visible = visibility
                 if (visible == null) chain.proceed() else {
-                    val handler = previous ?: SelectionCallback(ctx, original) { target, id -> invoke.invoke(target, id) }
+                    val handler = previous ?: SelectionCallback(module, ctx, original) { target, id -> invoke.invoke(target, id) }
                     val wrapped = if (previous != null) original else Proxy.newProxyInstance(loader, arrayOf(callback), handler)
                     val args = chain.args.toTypedArray()
                     if (args[0] == KeyboardChoice.PINYIN.id) args[0] = choice.id
@@ -121,6 +124,7 @@ object KeyboardSelectionHook {
     /** The native Settings > Keyboard type page uses preferences rather than Compose. */
     private fun installSettings(module: XposedInterface, loader: ClassLoader, callback: Class<*>) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_SETTINGS)
+        engineSwitcher = EngineSwitcher(loader, abi)
         val fragment = abi.type("db.l")
         val base = abi.type("dg.u")
         val preference = abi.type("androidx.preference.Preference")
@@ -141,14 +145,6 @@ object KeyboardSelectionHook {
         val bind = abi.method("qh.y", "y", base, String::class.java,
             Map::class.java, String::class.java, callback)
         val invoke = callback.abiMethod(abi, "g", Any::class.java)
-        val service = abi.type("com.mi.ime.MiInputMethodService")
-        val instance = service.abiField(abi, "instance").apply { isAccessible = true }
-        val engineReady = service.abiMethod(abi, "isEngineManagerReady\$app_iflytekFullRelease")
-        val engineType = abi.type("z8.g")
-        // 0.2.1358 made switchEngine a suspend function; it then runs in the service scope.
-        val switch = abi.namedMethods(service, "switchEngine\$app_iflytekFullRelease").single()
-        val coroutines = if (switch.parameterCount == 2) HostCoroutines(loader) else null
-        val scope = if (coroutines != null) service.getMethod("getServiceScope\$app_iflytekFullRelease") else null
         module.hook(bind).intercept { chain ->
             val page = chain.getArg(0)!!
             if (!fragment.isInstance(page) || chain.getArg(1) != "keyboard_type_group") chain.proceed() else {
@@ -181,23 +177,11 @@ object KeyboardSelectionHook {
                     if (visible.keyboard18) entry(KeyboardChoice.KEYBOARD18, "18键")
                     if (visible.keyboard14) entry(KeyboardChoice.KEYBOARD14, "14键")
                     val original = chain.getArg(4)!!
-                    val handler = SelectionCallback(ctx, original, "PINYIN") { target, id ->
+                    val handler = SelectionCallback(module, ctx, original, "PINYIN") { target, id ->
                         val result = invoke.invoke(target, id)
                         // Native preference sync compares engine enums, so PINYIN -> PINYIN
                         // would otherwise leave a previous custom proxy alive.
-                        runCatching {
-                            val running = instance.get(null)
-                            if (running != null && engineReady.invoke(running) == true) {
-                                val type = engineType.enumConstants.single { (it as Enum<*>).name == id }
-                                if (coroutines == null) switch.invoke(running, type)
-                                else coroutines.start(coroutines.scopeContext(scope!!.invoke(running)!!),
-                                    { switch.invoke(running, type, it) }) { result ->
-                                    result.exceptionOrNull()?.let {
-                                        XposedUtils.logError(module, "Unable to refresh keyboard from native settings", it)
-                                    }
-                                }
-                            }
-                        }.onFailure { XposedUtils.logError(module, "Unable to refresh keyboard from native settings", it) }
+                        refreshEngine(module, null, id)
                         result
                     }
                     val args = chain.args.toTypedArray()
@@ -212,6 +196,31 @@ object KeyboardSelectionHook {
         module.deoptimize(fragment.abiMethod(abi, "h", String::class.java))
     }
 
+    internal fun refreshEngine(module: XposedInterface, expectedService: InputMethodService?, id: String) {
+        fun failed(failure: Throwable) = XposedUtils.logError(module, "Unable to refresh keyboard engine", failure)
+        runCatching { engineSwitcher?.switch(expectedService, id, ::failed) }.onFailure(::failed)
+    }
+
+    private class EngineSwitcher(loader: ClassLoader, abi: KeyboardAbi) {
+        private val service = abi.type("com.mi.ime.MiInputMethodService")
+        private val instance = service.abiField(abi, "instance").apply { isAccessible = true }
+        private val engineReady = service.abiMethod(abi, "isEngineManagerReady\$app_iflytekFullRelease")
+        private val engineType = abi.type("z8.g")
+        // 0.2.1358 made switchEngine a suspend function; it then runs in the service scope.
+        private val switch = abi.namedMethods(service, "switchEngine\$app_iflytekFullRelease").single()
+        private val coroutines = if (switch.parameterCount == 2) HostCoroutines(loader) else null
+        private val scope = if (coroutines != null) service.getMethod("getServiceScope\$app_iflytekFullRelease") else null
+
+        fun switch(expectedService: InputMethodService?, id: String, failed: (Throwable) -> Unit) {
+            val running = instance.get(null) ?: return
+            if ((expectedService != null && running !== expectedService) || engineReady.invoke(running) != true) return
+            val type = engineType.enumConstants.single { (it as Enum<*>).name == id }
+            if (coroutines == null) switch.invoke(running, type)
+            else coroutines.start(coroutines.scopeContext(scope!!.invoke(running)!!),
+                { switch.invoke(running, type, it) }) { result -> result.exceptionOrNull()?.let(failed) }
+        }
+    }
+
     /** As the host's keyboard type page does: the icon tinted with the theme's primary text color. */
     private fun tintedIcon(context: Context, resource: Int): Drawable? {
         val value = TypedValue()
@@ -220,10 +229,12 @@ object KeyboardSelectionHook {
         return context.getDrawable(resource)?.mutate()?.apply { setTint(color) }
     }
 
-    private class SelectionCallback(val context: Context, val original: Any,
+    private class SelectionCallback(private val module: XposedInterface, val context: Context, val original: Any,
                                     val pinyinId: String = KeyboardChoice.PINYIN.id,
                                     val abi: KeyboardAbi = KeyboardAbi.require(context.classLoader, HostSymbols.KEYBOARD_PICKER),
                                     val invoke: (Any, String) -> Any?) : InvocationHandler {
+        private val hostUnit by lazy { runCatching { HostCoroutines(context.classLoader).unit }.getOrNull() }
+
         override fun invoke(proxy: Any, method: java.lang.reflect.Method, args: Array<out Any?>?): Any? = when (abi.canonical(method)) {
             "equals" -> proxy === args?.get(0)
             "hashCode" -> System.identityHashCode(proxy)
@@ -232,21 +243,37 @@ object KeyboardSelectionHook {
                 val id = args!![0] as String
                 val visible = visibility(context)
                 val choice = KeyboardChoice.resolve(id, visible.shape, visible.keyboard18, show14 = visible.keyboard14)
-                val sp = context.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val before = sp.getString(SELECTED, null)
-                check(sp.edit().putString(SELECTED, choice.id).commit())
-                // Start loading the grouped dictionary before the host recreates the engine.
-                if (choice == KeyboardChoice.KEYBOARD18 || choice == KeyboardChoice.KEYBOARD14) Keyboard18Hook.preload(context)
-                try {
-                    // Even PINYIN -> PINYIN recreates the engine through the normal host lifecycle.
-                    invoke(original, if (id == KeyboardChoice.SHAPE.id || id == KeyboardChoice.KEYBOARD18.id ||
-                        id == KeyboardChoice.KEYBOARD14.id) pinyinId else id)
-                } catch (failure: Throwable) {
-                    sp.edit().putString(SELECTED, before).commit()
-                    throw failure
-                }
+                val request = Any()
+                selectionRequest = request
+                if (choice.grouped && !Keyboard18Hook.isPrepared(choice)) {
+                    val service = context as? InputMethodService
+                    val editor = service?.currentInputEditorInfo
+                    Keyboard18Hook.prepare(context, choice) {
+                        if (selectionRequest === request && (service == null ||
+                                (service.isInputViewShown && service.currentInputEditorInfo === editor))) {
+                            runCatching { select(choice, id) }.onFailure {
+                                XposedUtils.logError(module, "Unable to select ${choice.id}", it)
+                            }
+                        }
+                    }
+                    hostUnit
+                } else select(choice, id)
             }
             else -> method.invoke(original, *(args ?: emptyArray()))
+        }
+
+        private fun select(choice: KeyboardChoice, id: String): Any? {
+            val sp = context.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val before = sp.getString(SELECTED, null)
+            check(sp.edit().putString(SELECTED, choice.id).commit())
+            return try {
+                // Even PINYIN -> PINYIN recreates the engine through the normal host lifecycle.
+                invoke(original, if (id == KeyboardChoice.SHAPE.id || id == KeyboardChoice.KEYBOARD18.id ||
+                    id == KeyboardChoice.KEYBOARD14.id) pinyinId else id)
+            } catch (failure: Throwable) {
+                sp.edit().putString(SELECTED, before).commit()
+                throw failure
+            }
         }
     }
 }

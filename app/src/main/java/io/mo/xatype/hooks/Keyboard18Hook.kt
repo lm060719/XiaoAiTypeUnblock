@@ -6,6 +6,8 @@ import android.content.Context
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
@@ -41,17 +43,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Opt-in 18/14-key keyboards and independent offline decoder, validated against the resolved host ABI. */
 object Keyboard18Hook {
     private val reports = HookLifetime.worker("xatype-keyboard18-report")
-    /** Off the main thread: a full load parses ~100k rows and builds two tries. */
+    /** Only this worker reads the provider and builds dictionary indexes. */
     private val preloader = HookLifetime.worker("xatype-keyboard18-preload")
-    private data class Loaded(val settings: Bundle, val keys: GroupedKeys, val dictionary: Keyboard18Dictionary?)
-    /** Parsed rows depend only on the scheme, so switching 18 <-> 14 keys rebuilds just the tries. */
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private data class Loaded(val settings: Bundle, val dictionary: Keyboard18Dictionary)
+    /** The two groupings share the parsed rows when they use the same spelling scheme. */
     private class Corpus(val scheme: ShuangpinScheme?, val entries: List<Pinyin18Entry>)
-    @Volatile private var loaded: Loaded? = null
+    @Volatile private var loaded = emptyMap<GroupedKeys, Loaded>()
     private var corpus: Corpus? = null
     @Volatile private var module: XposedInterface? = null
     @Volatile private var service: InputMethodService? = null
     @Volatile private var layoutMode = "PINYIN"
-    @Volatile private var chineseReady = false
+    @Volatile private var active: Loaded? = null
+    @Volatile private var engineRequest: Any? = null
     @Volatile private var installFailure: Throwable? = null
     @Volatile private var reportedLayout: GroupedKeys? = null
     @Volatile private var applicationContext: Context? = null
@@ -144,7 +148,7 @@ object Keyboard18Hook {
             fun perform(ops: List<KeyOp>, thenNative: Boolean = false) = keys.perform(module, chain, ops, thenNative) {
                 XposedUtils.logError(module, "18-key input delivery failed", it)
             }
-            val enabled = loaded?.dictionary != null && service?.let { groupedKeys(it) } != null
+            val enabled = active != null && service?.let { groupedKeys(it) } != null
             if (enabled && session != null && kind == "CHAR" && KeyboardShortcuts.isAction(label) &&
                 (popupField.get(key) as? List<*>)?.contains(label) == true) {
                 val editor = session.service.currentInputEditorInfo
@@ -193,21 +197,28 @@ object Keyboard18Hook {
             val invocation = engines.invocation(chain) ?: return@intercept chain.proceed()
             val context = invocation.service
             service = context
-            chineseReady = false
+            active = null
+            val request = Any()
+            engineRequest = request
             val grouped = groupedKeys(context)
-            if (invocation.type !== bridge.pinyin || grouped == null)
-                chain.proceed() else {
-                val config = runCatching { load(context, grouped) }.onFailure {
-                    XposedUtils.logError(module, "Grouped-key dictionary unavailable; retaining native input", it)
-                    reportFailure(context, module, "设置或词库读取失败", it)
-                }.getOrNull()
-                val dictionary = config?.dictionary
-                if (dictionary == null) chain.proceed() else runCatching {
+            if (invocation.type !== bridge.pinyin || grouped == null) return@intercept chain.proceed()
+            val config = loaded[grouped]
+            if (config == null) {
+                // A saved choice can reach the factory before startup preload finishes.
+                // Use the native engine for this request and restore the choice when ready.
+                prepare(context, grouped) {
+                    if (engineRequest === request && groupedKeys(context) === grouped) {
+                        KeyboardSelectionHook.refreshEngine(module, context, "PINYIN")
+                    }
+                }
+                chain.proceed()
+            } else {
+                runCatching {
                     val device = context.createDeviceProtectedStorageContext()
                     val sp = device.getSharedPreferences("keyboard18_frequency", Context.MODE_PRIVATE)
                     val compositions = Keyboard18CompositionStore(
                         device.getSharedPreferences("keyboard18_compositions", Context.MODE_PRIVATE))
-                    val engine = Keyboard18Engine(dictionary,
+                    val engine = Keyboard18Engine(config.dictionary,
                         frequency = { text -> sp.getInt(text, 0) },
                         learn = { text ->
                             if (sp.contains(text) || sp.all.size < 2048) sp.edit()
@@ -220,9 +231,8 @@ object Keyboard18Hook {
                     bridge.create(engine, context) {
                         if (first.compareAndSet(false, true)) report(context, config.settings, "已收到${grouped.title}输入（未做运行验收）")
                     }
-                }.onSuccess { chineseReady = true }
+                }.onSuccess { if (engineRequest === request) active = config }
                     .onFailure {
-                        chineseReady = false
                         XposedUtils.logError(module, "Grouped-key engine creation failed", it)
                         reportFailure(context, module, "引擎创建失败", it)
                     }
@@ -234,13 +244,10 @@ object Keyboard18Hook {
             val original = chain.proceed()!!
             val context = layoutContext.get(chain.thisObject) as Context
             val grouped = groupedKeys(context) ?: return@intercept original
-            val config = runCatching { load(context, grouped) }.onFailure {
-                XposedUtils.logError(module, "18-key layout settings unavailable", it)
-                reportFailure(context, module, "布局设置读取失败", it)
-            }.getOrNull()
+            val config = active?.takeIf { it.dictionary.keys === grouped } ?: return@intercept original
             val english = chain.getArg(3) == true
             // English keeps the host's native 26-key QWERTY; only Chinese uses the grouped grid.
-            if (english || config?.dictionary == null || !chineseReady || layoutMode != "PINYIN") original else runCatching {
+            if (english || layoutMode != "PINYIN") original else runCatching {
                 layouts.rebuild(original, english = false,
                     semicolon = Keyboard18Store.scheme(config.settings)?.usesSemicolon == true, keys = grouped).also { rebuilt ->
                     if (reportedLayout !== grouped) {
@@ -264,50 +271,62 @@ object Keyboard18Hook {
         XposedUtils.log(module, "18-key keyboard hooks installed (opt-in, resolved ABI)")
     }
 
-    private fun groupedKeys(context: Context): GroupedKeys? = when (KeyboardSelectionHook.selected(context)) {
+    private fun groupedKeys(context: Context): GroupedKeys? = keysFor(KeyboardSelectionHook.selected(context))
+
+    private fun preload(context: Context) {
+        val app = context.applicationContext ?: context
+        preloader { groupedKeys(app)?.let { loadInBackground(app, it) } }
+    }
+
+    fun isPrepared(choice: KeyboardChoice): Boolean = keysFor(choice)?.let { loaded.containsKey(it) } == true
+
+    fun prepare(context: Context, choice: KeyboardChoice, onReady: () -> Unit) =
+        prepare(context, checkNotNull(keysFor(choice)), onReady)
+
+    private fun prepare(context: Context, keys: GroupedKeys, onReady: () -> Unit) {
+        val app = context.applicationContext ?: context
+        preloader {
+            if (loadInBackground(app, keys) != null) main.post {
+                if (!HookLifetime.retired && loaded.containsKey(keys)) onReady()
+            }
+        }
+    }
+
+    private fun keysFor(choice: KeyboardChoice): GroupedKeys? = when (choice) {
         KeyboardChoice.KEYBOARD18 -> Keyboard18Keys
         KeyboardChoice.KEYBOARD14 -> Keyboard14Keys
         else -> null
     }
 
-    /**
-     * Loads the selected grouped keyboard's dictionary in the background. Engine creation still calls
-     * [load] on the main thread; it then finds the cache, or waits only for the load already under way.
-     */
-    fun preload(context: Context) {
-        val app = context.applicationContext ?: context
-        preloader {
-            runCatching {
-                val keys = groupedKeys(app) ?: return@runCatching
-                if (load(app, keys).dictionary == null) return@runCatching
-                // Warm the preferences engine creation opens, so their first read does not block either.
-                val device = app.createDeviceProtectedStorageContext()
-                device.getSharedPreferences("keyboard18_frequency", Context.MODE_PRIVATE).all
-                device.getSharedPreferences("keyboard18_compositions", Context.MODE_PRIVATE).all
-            }.onFailure { failure ->
-                // Engine creation retries on the main thread and reports a failure there.
-                module?.let { XposedUtils.logWarn(it, "18-key preload failed: ${failure.javaClass.simpleName}: ${failure.message}") }
-            }
+    private fun loadInBackground(context: Context, keys: GroupedKeys): Loaded? = runCatching {
+        load(context, keys)
+    }.onFailure { failure ->
+        module?.let {
+            XposedUtils.logError(it, "Grouped-key dictionary unavailable: ${keys.title}", failure)
+            reportFailure(context, it, "设置或词库读取失败", failure, keys)
         }
-    }
+    }.getOrNull()
 
-    /** One dictionary stays resident: switching between 18 and 14 keys rebuilds its tries for the new grouping. */
-    @Synchronized
-    private fun load(context: Context, keys: GroupedKeys): Loaded {
-        loaded?.takeIf { it.keys === keys }?.let { return it }
-        loaded = null
+    private fun load(context: Context, keys: GroupedKeys): Loaded? {
+        loaded[keys]?.let { return it }
         val settings = context.contentResolver.call(Keyboard18ContentProvider.CONTENT_URI, "snapshot", null, null)
             ?: error("无法读取${keys.title}设置")
-        if (!Keyboard18Store.visible(settings, keys)) return Loaded(settings, keys, null).also { loaded = it }
+        if (!Keyboard18Store.visible(settings, keys)) return null
         val scheme = Keyboard18Store.scheme(settings)
         val entries = corpus?.takeIf { it.scheme == scheme }?.entries
             ?: checkNotNull(context.contentResolver.openInputStream(Keyboard18ContentProvider.DICTIONARY_URI))
                 .use { Keyboard18Dictionary.entries(it, scheme) }
                 .also { corpus = Corpus(scheme, it) }
         val dictionary = Keyboard18Dictionary.build(entries, scheme, keys)
+        val device = context.createDeviceProtectedStorageContext()
+        device.getSharedPreferences("keyboard18_frequency", Context.MODE_PRIVATE).all
+        device.getSharedPreferences("keyboard18_compositions", Context.MODE_PRIVATE).all
         val latest = context.contentResolver.call(Keyboard18ContentProvider.CONTENT_URI, "snapshot", null, null)
-        check(latest?.getLong(Keyboard18Store.REVISION) == settings.getLong(Keyboard18Store.REVISION)) { "设置已更新，请重启输入法" }
-        return Loaded(settings, keys, dictionary).also { loaded = it }
+        val revision = settings.getLong(Keyboard18Store.REVISION)
+        check(latest?.getLong(Keyboard18Store.REVISION) == revision) { "设置已更新，请重启输入法" }
+        return Loaded(settings, dictionary).also { ready ->
+            loaded = loaded.filterValues { it.settings.getLong(Keyboard18Store.REVISION) == revision } + (keys to ready)
+        }
     }
     private fun report(context: Context, settings: Bundle, message: String) {
         val app = context.applicationContext ?: context
@@ -315,13 +334,14 @@ object Keyboard18Hook {
             Bundle().apply { putLong(Keyboard18Store.REVISION, settings.getLong(Keyboard18Store.REVISION))
                 putString(Keyboard18Store.STATUS, message) }) } }
     }
-    private fun reportFailure(context: Context, module: XposedInterface, stage: String, failure: Throwable) {
+    private fun reportFailure(context: Context, module: XposedInterface, stage: String, failure: Throwable,
+                              requestedKeys: GroupedKeys? = null) {
         val app = context.applicationContext ?: context
         reports {
             runCatching {
                 val settings = app.contentResolver.call(Keyboard18ContentProvider.CONTENT_URI, "snapshot", null, null)
                     ?: return@runCatching
-                val keys = applicationContext?.let(::groupedKeys) ?: Keyboard18Keys
+                val keys = requestedKeys ?: applicationContext?.let(::groupedKeys) ?: Keyboard18Keys
                 if (!Keyboard18Store.visible(settings, keys)) return@runCatching
                 val cause = generateSequence(failure) { it.cause }.last()
                 val message = "${keys.title}未接入：$stage；${cause.javaClass.simpleName}: ${cause.message.orEmpty()}".take(400)
