@@ -126,8 +126,8 @@ class DictionaryMigrationTest {
     }
 
     @Test fun deduplicatesAndFiltersCommonAndUnsupportedWords() {
-        fun word(text: String) = WeTypeDictionary.Word(text, "mock", 3, 10)
-        val preview = WeTypeMigrationSource.filter(
+        fun word(text: String) = MigrationSourceWord(text, "mock", 3)
+        val preview = MigrationSourcePreview.filter(
             listOf("的", "的吗", "普通", "词库样本", "词库样本", "超出允许的长度限制").map(::word), setOf("普通"),
         )
         assertEquals(3, preview.commonCount)

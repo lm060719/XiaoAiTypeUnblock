@@ -30,18 +30,23 @@ import io.mo.xatype.R
 import io.mo.xatype.dict.DictionaryMigration
 import io.mo.xatype.dict.DictionaryMigration.Action
 import io.mo.xatype.dict.MigrationMailbox
-import io.mo.xatype.dict.WeTypeDictionary
+import io.mo.xatype.dict.MigrationSourcePreview
+import io.mo.xatype.dict.MigrationSourceWord
+import io.mo.xatype.dict.SogouMigrationSource
 import io.mo.xatype.dict.WeTypeMigrationSource
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 class DictionaryMigrationActivity : SettingsActivity() {
-    private enum class Page { WECHAT, XIAO_AI }
+    private enum class Page(val tabLabel: String, val sourceName: String? = null) {
+        WECHAT("微信候选", "微信输入法"),
+        SOGOU("搜狗候选", "搜狗输入法小米版"),
+        XIAO_AI("小爱词库"),
+    }
     private data class Row(val word: String, val detail: String = "", val editable: Boolean = false)
     private lateinit var kit: SettingsKit
-    private lateinit var sourceTab: Button
-    private lateinit var targetTab: Button
+    private lateinit var tabs: Map<Page, Button>
     private lateinit var refreshButton: Button
     private lateinit var importButton: Button
     private lateinit var addButton: Button
@@ -58,12 +63,16 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private val listGeneration = AtomicInteger()
     private var page = Page.WECHAT
     private var renderedPage: Page? = null
-    private var preview: WeTypeMigrationSource.Preview? = null
+    private val previews = mutableMapOf<Page, MigrationSourcePreview>()
+    private val sourceNotices = mutableMapOf<Page, String>()
+    private val preview get() = previews[page]
     private var target: Set<String>? = null
     private var hostRequest: String? = null
     private var hostProgress: DictionaryMigration.Progress? = null
-    private var sourceBusy = false
+    private var scanning: Page? = null
+    private val sourceBusy get() = scanning != null
     private var notice = ""
+    private var noticePage: Page? = null
     private var shownKeyboard = false
     private var shownKeyboardForRequest = false
     private var lastVerification = ""
@@ -91,13 +100,12 @@ class DictionaryMigrationActivity : SettingsActivity() {
             val side = kit.dimen(R.dimen.space_lg)
             setPadding(side, kit.dimen(R.dimen.space_xs), side, kit.dimen(R.dimen.space_sm))
         }
-        sourceTab = button("微信候选") { show(Page.WECHAT) }
-        targetTab = button("小爱词库") { show(Page.XIAO_AI) }
-        controls.addView(buttonBar(sourceTab, targetTab))
+        tabs = Page.entries.associateWith { tab -> button(tab.tabLabel) { show(tab) } }
+        controls.addView(buttonBar(*tabs.values.toTypedArray()))
         summary = kit.label("", 14f, R.color.text_secondary)
         controls.addView(summary, withTopMargin())
-        refreshButton = button("读取微信词库") {
-            if (page == Page.WECHAT) scanWeType() else requestHost()
+        refreshButton = button("") {
+            if (page == Page.XIAO_AI) requestHost() else scan(page)
         }
         importButton = button("导入候选") { confirmImport() }
         addButton = button("新增词条") { promptNewWord() }
@@ -180,7 +188,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         this.text = text
         isAllCaps = false
         minHeight = kit.dimen(R.dimen.settings_touch_height)
-        setOnClickListener { action() }
+            setOnClickListener { action() }
     }
 
     private fun styleButton(button: Button, highlighted: Boolean) {
@@ -211,31 +219,38 @@ class DictionaryMigrationActivity : SettingsActivity() {
 
     private fun show(next: Page) {
         if (page == next) return
-        SettingsKit.tickHaptic(if (next == Page.WECHAT) sourceTab else targetTab)
+        SettingsKit.tickHaptic(tabs.getValue(next))
         page = next
         render()
     }
 
-    private fun scanWeType() {
-        sourceBusy = true
-        preview = null
-        notice = "正在读取微信输入法的本地词库…"
+    private fun scan(source: Page) {
+        if (sourceBusy || hostRequest != null) return
+        val name = checkNotNull(source.sourceName)
+        scanning = source
+        previews.remove(source)
+        sourceNotices.remove(source)
+        if (noticePage == source) notice = ""
         render()
         worker.execute {
-            val result = runCatching { WeTypeMigrationSource.read(applicationContext) }
+            val result = runCatching {
+                if (source == Page.SOGOU) SogouMigrationSource.read(applicationContext)
+                else WeTypeMigrationSource.read(applicationContext)
+            }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                sourceBusy = false
-                preview = result.getOrNull()
-                notice = if (preview == null) result.exceptionOrNull()?.message ?: "读取微信词库失败"
-                    else "微信词库已读取"
-                if (preview != null && target == null) requestHost() else render()
+                scanning = null
+                result.onSuccess { previews[source] = it }
+                sourceNotices[source] = if (result.isSuccess) "${name}词库已读取"
+                    else result.exceptionOrNull()?.message ?: "读取${name}词库失败"
+                if (result.isSuccess && target == null && page == source) requestHost() else render()
             }
         }
     }
 
     private fun requestHost(action: Action = Action.READ, words: List<String> = emptyList(), digest: String? = null) {
-        if (hostRequest != null) return
+        if (hostRequest != null || sourceBusy) return
+        noticePage = page
         val currentIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         if (currentIme?.substringBefore('/') != "com.xiaomi.type") {
             notice = "请先将超级小爱输入法设为当前键盘"
@@ -284,7 +299,8 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 if (result.planned > 0) {
                     lastVerification = verification(result)
                     page = Page.XIAO_AI
-                    if (result.ok) SettingsKit.confirmHaptic(targetTab)
+                    noticePage = page
+                    if (result.ok) SettingsKit.confirmHaptic(tabs.getValue(Page.XIAO_AI))
                 }
             } else {
                 if (state?.request?.action != Action.READ) target = null
@@ -313,7 +329,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         renderStatus()
     }
 
-    private fun candidates(): List<WeTypeDictionary.Word> =
+    private fun candidates(): List<MigrationSourceWord> =
         preview?.candidates?.filter { it.text !in target.orEmpty() }.orEmpty()
 
     private fun confirmationLimit(): Int = DictionaryMigration.remainingCapacity(target?.size ?: 0)
@@ -324,7 +340,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         if (words.isEmpty()) return
         val digest = DictionaryMigration.digest(current)
         AlertDialog.Builder(this).setTitle("导入 ${words.size} 个词条")
-            .setMessage("小爱词库现有 ${current.size} 个词条。写入前会重新核对，写入后会验证新增词条和原有词条。当前引擎支持追加词条，微信的拼音和词频仅用于预览。")
+            .setMessage("小爱词库现有 ${current.size} 个词条。写入前会重新核对，写入后会验证新增词条和原有词条。迁移导入词条文本，读音由小爱生成。")
             .setNegativeButton("取消", null)
             .setPositiveButton("确认导入") { _, _ -> requestHost(Action.IMPORT, words, digest) }
             .show()
@@ -386,14 +402,22 @@ class DictionaryMigrationActivity : SettingsActivity() {
 
     private fun render() {
         val busy = sourceBusy || hostRequest != null
-        sourceTab.isSelected = page == Page.WECHAT
-        targetTab.isSelected = page == Page.XIAO_AI
-        refreshButton.text = if (page == Page.WECHAT) "读取微信词库" else "读取小爱词库"
+        val sourceName = page.sourceName
+        tabs.forEach { (tab, button) ->
+            button.isSelected = page == tab
+            styleButton(button, button.isSelected)
+        }
+        refreshButton.text = when (page) {
+            Page.WECHAT -> "读取微信词库"
+            Page.SOGOU -> "读取搜狗词库"
+            Page.XIAO_AI -> "读取小爱词库"
+        }
+        search.hint = if (page == Page.WECHAT) "搜索词条或拼音" else "搜索词条"
         refreshButton.isEnabled = !busy
         val filtered = candidates()
         val limit = confirmationLimit()
         importButton.isEnabled = !busy && target != null && filtered.isNotEmpty() && limit > 0
-        importButton.visibility = if (page == Page.WECHAT) View.VISIBLE else View.GONE
+        importButton.visibility = if (sourceName != null) View.VISIBLE else View.GONE
         addButton.isEnabled = !busy && target != null
         addButton.visibility = if (page == Page.XIAO_AI) View.VISIBLE else View.GONE
         importButton.text = when {
@@ -401,14 +425,12 @@ class DictionaryMigrationActivity : SettingsActivity() {
             limit == 0 -> "容量已满"
             else -> "导入 ${minOf(filtered.size, limit)} 词"
         }
-        styleButton(sourceTab, sourceTab.isSelected)
-        styleButton(targetTab, targetTab.isSelected)
         styleButton(refreshButton, false)
         styleButton(importButton, importButton.isEnabled)
         styleButton(addButton, addButton.isEnabled)
-        summary.text = if (page == Page.WECHAT) {
+        summary.text = if (sourceName != null) {
             val source = preview
-            if (source == null) "从本机微信输入法读取已学习的用户词，读取需 Root。"
+            if (source == null) "从本机${sourceName}读取已学习的用户词，读取需 Root。"
             else buildString {
                 append("源词条 ${source.sourceCount} · 常用词 ${source.commonCount} · 格式不支持 ${source.unsupportedCount}")
                 append("\n重复 ${source.duplicateCount} · 小爱已收录 ")
@@ -440,10 +462,16 @@ class DictionaryMigrationActivity : SettingsActivity() {
             DictionaryMigration.Stage.RESTORING -> "正在恢复原有词条…"
             DictionaryMigration.Stage.SAVING -> "正在保存词库…"
             DictionaryMigration.Stage.VERIFYING -> "正在核对新增词条和原有词条…"
-            null -> notice
+            null -> when {
+                hostRequest != null -> notice
+                scanning != null -> "正在读取${scanning?.sourceName}的本地词库…"
+                notice.isNotBlank() && (noticePage == page || noticePage == null) -> notice
+                else -> sourceNotices[page].orEmpty()
+            }
         }
         progressBar.contentDescription = phase
-        status.text = listOf(phase, lastVerification).filter(String::isNotBlank).joinToString("\n")
+        val verification = if (page == Page.XIAO_AI) lastVerification else ""
+        status.text = listOf(phase, verification).filter(String::isNotBlank).joinToString("\n")
         status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -462,7 +490,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         }
         listWorker.execute {
             if (generation != listGeneration.get()) return@execute
-            val visible = if (selectedPage == Page.WECHAT) {
+            val visible = if (selectedPage.sourceName != null) {
                 source.asSequence().filter {
                     it.text !in current && (query.isEmpty() || it.text.contains(query, ignoreCase = true) ||
                         it.pinyin.contains(query, ignoreCase = true) ||
@@ -485,7 +513,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         empty.text = when {
             sourceBusy || hostRequest != null -> "正在读取或校验词库"
             query.isNotEmpty() -> "没有匹配的词条"
-            page == Page.WECHAT && preview != null -> "没有符合条件的微信词条"
+            preview != null -> "没有符合条件的词条"
             page == Page.XIAO_AI && target != null -> "小爱词库暂时没有用户词"
             else -> "读取词库后可查看和搜索词条"
         }
@@ -493,7 +521,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
 
     private fun updateColumns() {
         val grid = list.layoutManager as GridLayoutManager
-        val source = page == Page.WECHAT
+        val source = page.sourceName != null
         val minWidth = kit.dimen(if (source) R.dimen.migration_source_column_min_width
             else R.dimen.migration_target_column_min_width)
         val scaledWidth = (minWidth * resources.configuration.fontScale.coerceAtLeast(1f)).roundToInt()
