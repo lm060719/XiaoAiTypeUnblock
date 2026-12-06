@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.AtomicFile
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * Module-owned state for the online word list. The keyboard process never reads the network: it
@@ -18,6 +19,7 @@ object OnlineDictStore {
     const val LABEL = "version_label"
     const val COUNT = "word_count"
     const val MAX_WORDS = "max_words"
+    const val IMPORT_LIMIT = "import_limit"
     const val ACTION = "action"
     const val REVISION = "revision"
     const val AUTO_UPDATE = "auto_update"
@@ -62,6 +64,7 @@ object OnlineDictStore {
             putString(LABEL, sp.getString(LABEL, "").orEmpty())
             putInt(COUNT, sp.getInt(COUNT, 0))
             putInt(MAX_WORDS, maxWords(sp))
+            if (sp.contains(IMPORT_LIMIT)) putInt(IMPORT_LIMIT, sp.getInt(IMPORT_LIMIT, DEFAULT_CAP))
             putString(ACTION, sp.getString(ACTION, "").orEmpty())
             putLong(REVISION, sp.getLong(REVISION, 0))
             putBoolean(AUTO_UPDATE, sp.getBoolean(AUTO_UPDATE, false))
@@ -92,7 +95,7 @@ object OnlineDictStore {
             .putLong(CHECK_TIME, System.currentTimeMillis()).apply()
     }
 
-    /** Queues [words] from [source]; the host replaces whatever the previous import added. */
+    /** Queues candidates from [source] and snapshots the cap for this import. */
     @Synchronized
     fun install(context: Context, source: OnlineDictSource, release: OnlineDictClient.Release,
                 words: List<RimeWordExtractor.Entry>, local: Boolean = false) {
@@ -113,6 +116,7 @@ object OnlineDictStore {
         val sp = prefs(context)
         check(sp.edit().putString(SOURCE, source.id).putString(VERSION, release.version)
             .putString(LABEL, release.label).putInt(COUNT, words.size)
+            .putInt(IMPORT_LIMIT, maxWords(sp))
             .putBoolean(LOCAL, local)
             .putString(ACTION, ACTION_IMPORT).putLong(REVISION, sp.getLong(REVISION, 0) + 1)
             .putString(LATEST_VERSION, release.version).putString(LATEST_LABEL, release.label)
@@ -140,7 +144,7 @@ object OnlineDictStore {
         wordsFile(context).delete()
         val sp = prefs(context)
         check(sp.edit().putString(SOURCE, "").putString(VERSION, "").putString(LABEL, "").putInt(COUNT, 0)
-            .remove(LOCAL).remove(LATEST_VERSION).remove(LATEST_LABEL).remove(CHECK_TIME)
+            .remove(LOCAL).remove(IMPORT_LIMIT).remove(LATEST_VERSION).remove(LATEST_LABEL).remove(CHECK_TIME)
             .putString(ACTION, ACTION_CLEAR).putLong(REVISION, sp.getLong(REVISION, 0) + 1)
             .remove(HOST_STATUS).remove(HOST_TIME)
             .remove(HOST_RUNNING).remove(HOST_DONE).remove(HOST_TOTAL).commit()) { "无法保存清除请求" }
@@ -148,7 +152,10 @@ object OnlineDictStore {
 
     /** Streams the queued word file to the keyboard process, avoiding the Binder size limit. */
     @Synchronized
-    fun openWords(context: Context): ParcelFileDescriptor {
+    fun openWords(context: Context, revision: Long?): ParcelFileDescriptor {
+        if (revision != null && revision != prefs(context).getLong(REVISION, 0)) {
+            throw FileNotFoundException("Word list request was superseded")
+        }
         val file = wordsFile(context)
         file.openRead().close()
         return ParcelFileDescriptor.open(file.baseFile, ParcelFileDescriptor.MODE_READ_ONLY)

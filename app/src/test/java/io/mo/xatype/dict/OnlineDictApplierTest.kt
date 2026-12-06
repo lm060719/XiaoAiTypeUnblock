@@ -56,12 +56,34 @@ class OnlineDictApplierTest {
 
     @Test fun `import stops at the total limit so user words are never evicted`() {
         val engine = FakeEngine(store = linkedSetOf("自造词甲", "自造词乙", "自造词丙"))
-        val result = applier(engine, limit = 10).apply(OnlineDictStore.ACTION_IMPORT, words(*many(20)))
+        val result = applier(engine, limit = 10).apply(OnlineDictStore.ACTION_IMPORT, words(*many(20)), importLimit = 8)
         assertTrue(result.ok)
         assertEquals(7, result.imported)
         assertEquals(10, engine.store.size)
         assertTrue(engine.store.containsAll(listOf("自造词甲", "自造词乙", "自造词丙")))
-        assertTrue(result.message, "容量限制少导入 13 个" in result.message)
+        assertTrue(result.message, "容量限制少导入 1 个" in result.message)
+    }
+
+    @Test fun `reimport fills 8000 slots after skipping 1218 existing words`() {
+        val existing = many(1_218, "旧词").toSet()
+        val newWords = many(OnlineDictApplier.TOTAL_LIMIT - existing.size)
+        val engine = FakeEngine(store = LinkedHashSet(existing))
+        val importer = applier(engine, limit = OnlineDictApplier.TOTAL_LIMIT)
+
+        val legacy = importer.apply(OnlineDictStore.ACTION_IMPORT, words(*existing.toTypedArray(), *newWords.take(6_782).toTypedArray()))
+        assertEquals(6_782, legacy.imported)
+
+        val updated = importer.apply(OnlineDictStore.ACTION_IMPORT,
+            words(*existing.toTypedArray(), *newWords), importLimit = 8_000)
+        assertTrue(updated.message, updated.ok)
+        assertEquals(8_000, updated.imported)
+        assertEquals(existing + newWords.take(8_000), engine.store)
+        assertTrue(updated.message, "1218 个已存在" in updated.message)
+        assertFalse(updated.message, "容量限制" in updated.message)
+
+        val cleared = importer.apply(OnlineDictStore.ACTION_CLEAR, null)
+        assertTrue(cleared.message, cleared.ok)
+        assertEquals(existing, engine.store)
     }
 
     @Test fun `full dictionary refuses to import`() {

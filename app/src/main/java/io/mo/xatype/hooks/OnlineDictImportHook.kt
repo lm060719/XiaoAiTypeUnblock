@@ -77,6 +77,8 @@ object OnlineDictImportHook {
         val state = app.contentResolver.call(OnlineDictContentProvider.CONTENT_URI, "state", null, null) ?: return
         val revision = state.getLong(OnlineDictStore.REVISION)
         val action = state.getString(OnlineDictStore.ACTION).orEmpty()
+        // Older requests already have the cap applied to the file itself.
+        val importLimit = state.getInt(OnlineDictStore.IMPORT_LIMIT, Int.MAX_VALUE)
         if (revision <= 0 || action.isEmpty()) return
         val dir = File(app.filesDir, "xatype-online-dict")
         val applied = File(dir, "applied-revision")
@@ -114,8 +116,9 @@ object OnlineDictImportHook {
         report(app, revision, "正在准备词库…", 0, running = true)
         val result = try {
             (if (action == OnlineDictStore.ACTION_IMPORT)
-                app.contentResolver.openInputStream(OnlineDictContentProvider.WORDS_URI) else null).use { words ->
-                OnlineDictApplier(engine, dir).apply(action, words) { message, done, total ->
+                app.contentResolver.openInputStream(OnlineDictContentProvider.WORDS_URI.buildUpon()
+                    .appendQueryParameter(OnlineDictStore.REVISION, revision.toString()).build()) else null).use { words ->
+                OnlineDictApplier(engine, dir).apply(action, words, importLimit) { message, done, total ->
                     report(app, revision, message, 0, running = true, done = done, total = total)
                 }
             }

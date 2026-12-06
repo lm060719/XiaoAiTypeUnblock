@@ -16,6 +16,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.NestedScrollView
 import io.mo.xatype.R
+import io.mo.xatype.dict.OnlineDictApplier
 import io.mo.xatype.dict.OnlineDictClient
 import io.mo.xatype.dict.OnlineDictSource
 import io.mo.xatype.dict.OnlineDictStore
@@ -152,7 +153,12 @@ class OnlineDictActivity : SettingsActivity() {
                 if (busy) return@navRow
                 if (hasUpdate) install(current) else checkNow(current, manual = true)
             }
-            if (!pending(state) && state.getInt(OnlineDictStore.HOST_IMPORTED) == 0 &&
+            if (!pending(state) && !state.containsKey(OnlineDictStore.IMPORT_LIMIT)) {
+                rows += kit.navRow("重新导入以补足词条", R.drawable.ic_shape_import) {
+                    if (busy) return@navRow
+                    if (state.getBoolean(OnlineDictStore.LOCAL)) confirmLocalSource(current) else install(current)
+                }
+            } else if (!pending(state) && state.getInt(OnlineDictStore.HOST_IMPORTED) == 0 &&
                 state.getString(OnlineDictStore.HOST_STATUS).orEmpty().isNotEmpty() && OnlineDictStore.hasWords(this)) {
                 rows += kit.navRow("重新导入", R.drawable.ic_shape_import) {
                     if (busy) return@navRow
@@ -166,7 +172,7 @@ class OnlineDictActivity : SettingsActivity() {
         }
         val cap = state.getInt(OnlineDictStore.MAX_WORDS)
         val caps = OnlineDictStore.CAPS
-        rows += kit.choiceRow("词条数量上限", R.drawable.ic_text_fields, "重新导入后生效",
+        rows += kit.choiceRow("词条数量上限", R.drawable.ic_text_fields, "仅计算新增词条，重新导入后生效",
             caps.map { "$it 条" }, { caps.indexOf(cap) }, enabled = !busy) { index ->
             if (caps[index] != cap) changeCap(caps[index], current)
         }
@@ -245,7 +251,7 @@ class OnlineDictActivity : SettingsActivity() {
             current == null -> title = if (pending(state)) "已排队清除，重启输入法后生效" else hostLine(state)
             else -> {
                 title = "${current.title} ${state.getString(OnlineDictStore.LABEL)}"
-                lines += "已整理 ${state.getInt(OnlineDictStore.COUNT)} 条词"
+                lines += "已整理 ${state.getInt(OnlineDictStore.COUNT)} 条候选词"
                 lines += if (pending(state)) "已排队，等待输入法启动；已重启时请稍候，期间不要再次重启" else hostLine(state)
             }
         }
@@ -293,8 +299,7 @@ class OnlineDictActivity : SettingsActivity() {
                 contentResolver.openInputStream(uri) ?: error("无法读取词库文件，请重新选择")
             }
         }
-        val cap = OnlineDictStore.snapshot(this).getInt(OnlineDictStore.MAX_WORDS)
-        val words = RimeWordExtractor.extractLocal(files, source, cap,
+        val words = RimeWordExtractor.extractLocal(files, source, OnlineDictApplier.TOTAL_LIMIT,
             { count -> setBusy("正在整理本地词条… $count") }, cancelled::get)
         check(!cancelled.get()) { "已取消" }
         val label = "本地 · " + files.first().name.take(80) + if (files.size > 1) " 等 ${files.size} 个文件" else ""
@@ -381,9 +386,9 @@ class OnlineDictActivity : SettingsActivity() {
                     else "正在下载 %.1f MB".format(mb), progress)
             }, cancelled::get)
             setBusy("正在整理词条…")
-            val cap = OnlineDictStore.snapshot(this).getInt(OnlineDictStore.MAX_WORDS)
             val words = archive.inputStream().buffered().use {
-                RimeWordExtractor.extract(it, source.dictFiles, cap, { n -> setBusy("正在整理词条… $n") }, cancelled::get)
+                RimeWordExtractor.extract(it, source.dictFiles, OnlineDictApplier.TOTAL_LIMIT,
+                    { n -> setBusy("正在整理词条… $n") }, cancelled::get)
             }
             OnlineDictStore.install(this, source, release, words)
         } finally {

@@ -46,7 +46,7 @@ class OnlineDictApplier(
 
     private val record = File(dir, "imported-words.txt")
 
-    fun apply(action: String, words: InputStream?,
+    fun apply(action: String, words: InputStream?, importLimit: Int = Int.MAX_VALUE,
               onProgress: (message: String, done: Int, total: Int) -> Unit = { _, _, _ -> }): Result {
         if (engine.words() == null) return Result(false, "输入法词库尚未就绪，下次启动输入法时重试", retry = true)
         dir.mkdirs()
@@ -75,8 +75,9 @@ class OnlineDictApplier(
         val candidates = fileWords.filter { it !in existing }
         val alreadyThere = fileWords.size - candidates.size
         val room = (totalLimit - existing.size).coerceAtLeast(0)
-        val planned = candidates.take(room)
-        val overLimit = candidates.size - planned.size
+        val target = minOf(candidates.size, importLimit)
+        val planned = candidates.take(minOf(target, room))
+        val overLimit = target - planned.size
         if (planned.isEmpty()) {
             return Result(room > 0, if (room == 0) "用户词库已有 ${existing.size} 个词，接近容量上限，未导入以免挤掉你自己的词"
                 else "词库中的词都已存在，无需导入")
@@ -125,7 +126,7 @@ class OnlineDictApplier(
 
         val notes = ArrayList<String>()
         if (removal.failed > 0) notes += "上一来源有 ${removal.failed} 个词未能删除，已保留清理记录"
-        if (alreadyThere > 0) notes += "$alreadyThere 个已存在"
+        if (alreadyThere > 0) notes += "跳过 $alreadyThere 个已存在的词"
         if (overLimit > 0) notes += "因用户词库容量限制少导入 $overLimit 个"
         if (planned.size - added.size > 0 && lost.isEmpty()) notes += "${planned.size - added.size} 个被输入法拒绝"
         if (failed > 0) notes += "$failed 批返回异常"
@@ -189,7 +190,10 @@ class OnlineDictApplier(
     }
 
     companion object {
-        /** Total user words allowed after an import; the host holds about 16 000 and evicts beyond that. */
+        /**
+         * Maximum total user words after an import. Also enough ranked candidates: each skipped
+         * duplicate already takes one slot, so we need at most this many candidates to fill the rest.
+         */
         const val TOTAL_LIMIT = 12_000
         const val FIRST_CHUNK = 200
         const val MIN_CHUNK = 50

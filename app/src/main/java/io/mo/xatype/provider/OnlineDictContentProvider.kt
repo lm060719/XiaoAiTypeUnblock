@@ -27,8 +27,13 @@ class OnlineDictContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         checkCaller()
-        if (uri != WORDS_URI || mode != "r") throw FileNotFoundException("Read-only word list URI required")
-        return OnlineDictStore.openWords(checkNotNull(context))
+        if (uri.buildUpon().clearQuery().build() != WORDS_URI || mode != "r") {
+            throw FileNotFoundException("Read-only word list URI required")
+        }
+        val revision = uri.getQueryParameter(OnlineDictStore.REVISION)?.let {
+            it.toLongOrNull() ?: throw FileNotFoundException("Invalid word list revision")
+        }
+        return OnlineDictStore.openWords(checkNotNull(context), revision)
     }
 
     override fun getType(uri: Uri) = "text/plain"
