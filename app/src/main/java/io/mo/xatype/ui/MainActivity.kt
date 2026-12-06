@@ -754,6 +754,9 @@ class MainActivity : SettingsActivity() {
             },
             kit.navRow("在线词库", R.drawable.ic_shape_import) {
                 startActivity(Intent(this, OnlineDictActivity::class.java))
+            },
+            kit.navRow("记忆词库迁移", R.drawable.ic_shape_import, summary = "查看小爱词库或从微信输入法导入") {
+                startActivity(Intent(this, DictionaryMigrationActivity::class.java))
             }
         ))
     }

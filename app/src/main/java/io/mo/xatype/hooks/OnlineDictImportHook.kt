@@ -3,15 +3,19 @@ package io.mo.xatype.hooks
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.BuildConfig
+import io.mo.xatype.dict.DictionaryMigration
+import io.mo.xatype.dict.EditableUserWordEngine
+import io.mo.xatype.dict.MigrationMailbox
 import io.mo.xatype.dict.OnlineDictApplier
 import io.mo.xatype.dict.OnlineDictStore
-import io.mo.xatype.dict.UserWordEngine
 import io.mo.xatype.provider.OnlineDictContentProvider
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
@@ -30,9 +34,13 @@ object OnlineDictImportHook {
     private const val ENGINE = "com.iflytek.depend.common.base.SmartEngineManager"
     private const val DECODER = "com.iflytek.inputmethod.smart.api.DecoderManager"
     private const val START_DELAY_MS = 8_000L
+    private const val LEARNED_WORD_TYPE = 0
     private const val IMPORTED_WORD_TYPE = 1
     private const val ENGINE_CALL_TIMEOUT_S = 60L
     private val running = AtomicBoolean(false)
+    private data class Session(val manager: Any, val app: Context, val looper: Looper)
+    @Volatile private var session: Session? = null
+    private var observingMigration = false
 
     fun install(module: XposedInterface, loader: ClassLoader) {
         HookLifetime.waitForIdle("online dictionary import", running::get)
@@ -59,18 +67,94 @@ object OnlineDictImportHook {
     }
 
     private fun schedule(module: XposedInterface, manager: Any?, context: Context, engineLooper: Looper) {
-        if (manager == null || !HookLifetime.begin { running.compareAndSet(false, true) }) return
+        if (manager == null) return
         val app = context.applicationContext ?: context
+        val ready = Session(manager, app, engineLooper)
+        session = ready
+        observeMigration(module, app)
+        scheduleWork(module, ready, online = true)
+    }
+
+    @Synchronized
+    private fun observeMigration(module: XposedInterface, app: Context) {
+        if (observingMigration) return
+        runCatching {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    session?.let { scheduleWork(module, it, online = false) }
+                }
+            }
+            app.contentResolver.registerContentObserver(OnlineDictContentProvider.MIGRATION_URI, false, observer)
+            HookLifetime.onMainCleanup {
+                session = null
+                app.contentResolver.unregisterContentObserver(observer)
+            }
+            observingMigration = true
+        }.onFailure { XposedUtils.logWarn(module, "[OnlineDict] Migration observer unavailable") }
+    }
+
+    private fun scheduleWork(module: XposedInterface, ready: Session, online: Boolean) {
+        if (!HookLifetime.begin { running.compareAndSet(false, true) }) return
         Thread({
+            var succeeded = false
             try {
-                Thread.sleep(START_DELAY_MS) // Stay out of the way of the first keyboard appearance.
-                sync(module, manager, app, engineLooper)
+                if (online) {
+                    Thread.sleep(START_DELAY_MS) // Stay out of the way of the first keyboard appearance.
+                    sync(module, ready.manager, ready.app, ready.looper)
+                }
+                session?.let(::migrate)
+                succeeded = true
             } catch (t: Throwable) {
                 XposedUtils.logError(module, "[OnlineDict] Import failed", t)
             } finally {
                 running.set(false)
+                val current = session
+                if (succeeded && current != null && migrationPending(current.app)) {
+                    scheduleWork(module, current, online = false)
+                }
             }
         }, "xatype-online-dict").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    private fun migrationPending(app: Context): Boolean = runCatching {
+        app.contentResolver.call(OnlineDictContentProvider.CONTENT_URI, "migration-pending", null, null)
+            ?.getBoolean("pending") == true
+    }.getOrDefault(false)
+
+    private fun migrate(ready: Session) {
+        val resolver = ready.app.contentResolver
+        val uri = OnlineDictContentProvider.CONTENT_URI
+        val request = resolver.call(uri, "migration-claim", null, Bundle().apply {
+            putInt("moduleVersion", BuildConfig.VERSION_CODE)
+        }) ?: return
+        val id = request.getString("id") ?: return
+        val response = try {
+            val decoder = checkNotNull(findDecoder(ready.manager)) { "无法连接小爱词库引擎" }
+            val operation = DictionaryMigration(ReflectiveEngine(decoder, ready.looper), ready.app.cacheDir)
+            val action = DictionaryMigration.Action.valueOf(checkNotNull(request.getString("action")))
+            fun stillActive() = session === ready && resolver.call(uri, "migration-active", id, null)
+                ?.getBoolean("active") == true
+            val result = when (action) {
+                DictionaryMigration.Action.READ -> operation.read()
+                DictionaryMigration.Action.IMPORT -> operation.import(
+                    checkNotNull(request.getString("digest")),
+                    MigrationMailbox.unpack(request.getByteArray("words")),
+                    progress = { update ->
+                        runCatching { resolver.call(uri, "migration-progress", id, MigrationMailbox.progressPayload(update)) }
+                    },
+                    active = ::stillActive,
+                )
+                DictionaryMigration.Action.ADD, DictionaryMigration.Action.DELETE ->
+                    operation.edit(action, MigrationMailbox.unpack(request.getByteArray("words")).single(), ::stillActive)
+            }
+            MigrationMailbox.response(result)
+        } catch (e: Exception) {
+            Bundle().apply {
+                putString("error", if (e is IllegalStateException) e.message ?: "词库操作失败"
+                    else "小爱词库操作失败，请重新读取词库核对")
+            }
+        }
+        resolver.call(uri, "migration-result", id, response)
     }
 
     private fun sync(module: XposedInterface, manager: Any, app: Context, engineLooper: Looper) {
@@ -184,7 +268,7 @@ object OnlineDictImportHook {
         return null
     }
 
-    private class ReflectiveEngine(private val decoder: Any, private val looper: Looper) : UserWordEngine {
+    private class ReflectiveEngine(private val decoder: Any, private val looper: Looper) : EditableUserWordEngine {
         private val int = Int::class.javaPrimitiveType!!
         private val getWords: Method = method("getUserWords", int)
         private val import: Method = method("importUserWords", String::class.java, int, int)
@@ -206,16 +290,38 @@ object OnlineDictImportHook {
             if (Looper.myLooper() == looper) return block()
             val done = CountDownLatch(1)
             var result: Result<T>? = null
-            check(handler.post {
+            val task = Runnable {
                 result = runCatching(block)
                 done.countDown()
-            }) { "输入法引擎线程已退出" }
-            check(done.await(ENGINE_CALL_TIMEOUT_S, TimeUnit.SECONDS)) { "输入法引擎线程无响应" }
+            }
+            check(handler.post(task)) { "输入法引擎线程已退出" }
+            if (!done.await(ENGINE_CALL_TIMEOUT_S, TimeUnit.SECONDS)) {
+                handler.removeCallbacks(task)
+                error("输入法引擎线程无响应")
+            }
             return result!!.getOrThrow()
         }
 
         override fun words(): List<String>? = onEngine {
-            (getWords.invoke(decoder, -1) as? List<*>)?.map { it.toString() }
+            wordsOfType(-1)?.map { it.toString() }
+        }
+
+        private fun wordsOfType(type: Int) = getWords.invoke(decoder, type) as? List<*>
+
+        override fun learnWord(word: String) {
+            onEngine {
+                val learn = method("addUserWordToEngineSync", CharArray::class.java, int)
+                learn.invoke(decoder, word.toCharArray(), LEARNED_WORD_TYPE)
+            }
+        }
+
+        override fun deleteWord(word: String) {
+            onEngine {
+                val chars = word.toCharArray()
+                for (type in intArrayOf(LEARNED_WORD_TYPE, IMPORTED_WORD_TYPE)) {
+                    if (wordsOfType(type)?.contains(word) == true) delete.invoke(decoder, chars, false, type)
+                }
+            }
         }
 
         // Mode 1 only appends; mode 2 would delete the user's own words. On host 0.2.1246 the words

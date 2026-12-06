@@ -2,6 +2,8 @@
 <resources>
     <dimen name="settings_row_padding">16dp</dimen>
     <dimen name="settings_touch_height">48dp</dimen>
+    <dimen name="migration_source_column_min_width">156dp</dimen>
+    <dimen name="migration_target_column_min_width">104dp</dimen>
     <dimen name="settings_trailing_width">56dp</dimen>
     <dimen name="settings_chevron_width">24dp</dimen>
     <dimen name="settings_value_width">120dp</dimen>

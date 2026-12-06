@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import io.mo.xatype.dict.MigrationMailbox
 import io.mo.xatype.dict.OnlineDictStore
 import java.io.FileNotFoundException
 
@@ -21,6 +22,11 @@ class OnlineDictContentProvider : ContentProvider() {
         return when (method) {
             "state" -> OnlineDictStore.snapshot(ctx)
             "report" -> { OnlineDictStore.report(ctx, extras); Bundle() }
+            "migration-pending" -> Bundle().apply { putBoolean("pending", MigrationMailbox.hasPending()) }
+            "migration-claim" -> MigrationMailbox.claim(extras?.getInt("moduleVersion") ?: 0)
+            "migration-active" -> Bundle().apply { putBoolean("active", MigrationMailbox.active(arg)) }
+            "migration-progress" -> { MigrationMailbox.updateProgress(arg, extras); Bundle() }
+            "migration-result" -> { MigrationMailbox.complete(arg, extras); Bundle() }
             else -> super.call(method, arg, extras)
         }
     }
@@ -45,5 +51,6 @@ class OnlineDictContentProvider : ContentProvider() {
     companion object {
         val CONTENT_URI: Uri = Uri.parse("content://io.mo.xatype.dictprovider")
         val WORDS_URI: Uri = Uri.parse("content://io.mo.xatype.dictprovider/words")
+        val MIGRATION_URI: Uri = Uri.parse("content://io.mo.xatype.dictprovider/migration")
     }
 }
