@@ -93,8 +93,8 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
                 attempted += part
                 val accepted = runCatching { write(file, part) }.getOrDefault(false)
                 val after = current()
-                val lost = before - after
-                if (lost.isNotEmpty()) {
+                if (!after.containsAll(before)) {
+                    val lost = before.filterNot { it in after }
                     progress(Progress(Stage.RESTORING, total = planned.size))
                     // Remove only entries just added by this migration before trying to restore old words.
                     runCatching { engine.delete(attempted.filter { it in after }) }
@@ -130,8 +130,10 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
         }
     }
 
-    private fun current(): Set<String> = checkNotNull(engine.words()) { "小爱词库尚未就绪，请打开小爱拼音键盘" }
-        .filter { it.isNotBlank() }.toSet()
+    private fun current(): Set<String> {
+        val words = checkNotNull(engine.words()) { "小爱词库尚未就绪，请打开小爱拼音键盘" }
+        return words.filterTo(LinkedHashSet(words.size + words.size / 3 + 1)) { it.isNotBlank() }
+    }
 
     private fun write(file: File, batch: Collection<String>): Boolean {
         file.bufferedWriter().use { out ->

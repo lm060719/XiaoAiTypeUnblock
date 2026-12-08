@@ -34,6 +34,7 @@ internal object SogouDictionary {
         val wordsEnd = wordsOffset + wordsSize
         val offsets = IntArray(entryCount) { data.getInt(indexOffset + it * Int.SIZE_BYTES) }.apply { sort() }
         val entries = ArrayList<Pair<Long, String>>(entryCount)
+        val textDecoder = Charsets.UTF_16LE.newDecoder()
         for ((index, offset) in offsets.withIndex()) {
             check(offset in 0 until wordsSize) { CORRUPT }
             val start = wordsOffset + offset
@@ -56,14 +57,15 @@ internal object SogouDictionary {
             val codeSize = data.unsignedShort(codeOffset)
             check(codeSize % 2 == 0 && codeOffset + 2 + codeSize == payloadEnd) { CORRUPT }
             val text = try {
-                Charsets.UTF_16LE.newDecoder().decode(ByteBuffer.wrap(bytes, textOffset, textSize)).toString()
+                textDecoder.decode(ByteBuffer.wrap(bytes, textOffset, textSize)).toString()
             } catch (_: CharacterCodingException) {
                 error(CORRUPT)
             }
             val serial = data.getInt(start + 2).toLong() and 0xffff_ffffL
             entries.add(serial to text)
         }
-        return entries.sortedByDescending { it.first }.map { it.second }
+        entries.sortByDescending { it.first }
+        return entries.map { it.second }
     }
 
     private fun ByteBuffer.unsignedShort(offset: Int): Int = getShort(offset).toInt() and 0xffff

@@ -1,5 +1,6 @@
 package io.mo.xatype.ui
 
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -29,6 +30,7 @@ import androidx.recyclerview.widget.RecyclerView
 import io.mo.xatype.R
 import io.mo.xatype.dict.DictionaryMigration
 import io.mo.xatype.dict.DictionaryMigration.Action
+import io.mo.xatype.dict.DoubaoMigrationSource
 import io.mo.xatype.dict.MigrationMailbox
 import io.mo.xatype.dict.MigrationSourcePreview
 import io.mo.xatype.dict.MigrationSourceWord
@@ -39,10 +41,16 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 class DictionaryMigrationActivity : SettingsActivity() {
-    private enum class Page(val tabLabel: String, val sourceName: String? = null) {
-        WECHAT("微信候选", "微信输入法"),
-        SOGOU("搜狗候选", "搜狗输入法小米版"),
-        XIAO_AI("小爱词库"),
+    private enum class Page(
+        val tabLabel: String,
+        val refreshLabel: String,
+        val sourceName: String? = null,
+        val readSource: ((Context) -> MigrationSourcePreview)? = null,
+    ) {
+        WECHAT("微信候选", "读取微信词库", "微信输入法", WeTypeMigrationSource::read),
+        SOGOU("搜狗候选", "读取搜狗词库", "搜狗输入法小米版", SogouMigrationSource::read),
+        DOUBAO("豆包候选", "读取豆包词库", "豆包输入法", DoubaoMigrationSource::read),
+        XIAO_AI("小爱词库", "读取小爱词库"),
     }
     private data class Row(val word: String, val detail: String = "", val editable: Boolean = false)
     private lateinit var kit: SettingsKit
@@ -61,6 +69,9 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val listWorker = Executors.newSingleThreadExecutor()
     private val listGeneration = AtomicInteger()
+    // These two snapshots are accessed only by listWorker.
+    private var sortedTargetSource: Set<String>? = null
+    private var sortedTarget = emptyList<String>()
     private var page = Page.WECHAT
     private var renderedPage: Page? = null
     private val previews = mutableMapOf<Page, MigrationSourcePreview>()
@@ -100,7 +111,12 @@ class DictionaryMigrationActivity : SettingsActivity() {
             val side = kit.dimen(R.dimen.space_lg)
             setPadding(side, kit.dimen(R.dimen.space_xs), side, kit.dimen(R.dimen.space_sm))
         }
-        tabs = Page.entries.associateWith { tab -> button(tab.tabLabel) { show(tab) } }
+        tabs = Page.entries.associateWith { tab ->
+            button(tab.tabLabel) { show(tab) }.apply {
+                val inset = kit.dimen(R.dimen.space_xs)
+                setPaddingRelative(inset, paddingTop, inset, paddingBottom)
+            }
+        }
         controls.addView(buttonBar(*tabs.values.toTypedArray()))
         summary = kit.label("", 14f, R.color.text_secondary)
         controls.addView(summary, withTopMargin())
@@ -227,16 +243,14 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private fun scan(source: Page) {
         if (sourceBusy || hostRequest != null) return
         val name = checkNotNull(source.sourceName)
+        val readSource = checkNotNull(source.readSource)
         scanning = source
         previews.remove(source)
         sourceNotices.remove(source)
         if (noticePage == source) notice = ""
         render()
         worker.execute {
-            val result = runCatching {
-                if (source == Page.SOGOU) SogouMigrationSource.read(applicationContext)
-                else WeTypeMigrationSource.read(applicationContext)
-            }
+            val result = runCatching { readSource(applicationContext) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 scanning = null
@@ -329,14 +343,16 @@ class DictionaryMigrationActivity : SettingsActivity() {
         renderStatus()
     }
 
-    private fun candidates(): List<MigrationSourceWord> =
-        preview?.candidates?.filter { it.text !in target.orEmpty() }.orEmpty()
+    private fun candidates(): Sequence<MigrationSourceWord> {
+        val current = target.orEmpty()
+        return preview?.candidates.orEmpty().asSequence().filter { it.text !in current }
+    }
 
     private fun confirmationLimit(): Int = DictionaryMigration.remainingCapacity(target?.size ?: 0)
 
     private fun confirmImport() {
         val current = target ?: return
-        val words = candidates().take(confirmationLimit()).map { it.text }
+        val words = candidates().take(confirmationLimit()).map { it.text }.toList()
         if (words.isEmpty()) return
         val digest = DictionaryMigration.digest(current)
         AlertDialog.Builder(this).setTitle("导入 ${words.size} 个词条")
@@ -407,23 +423,19 @@ class DictionaryMigrationActivity : SettingsActivity() {
             button.isSelected = page == tab
             styleButton(button, button.isSelected)
         }
-        refreshButton.text = when (page) {
-            Page.WECHAT -> "读取微信词库"
-            Page.SOGOU -> "读取搜狗词库"
-            Page.XIAO_AI -> "读取小爱词库"
-        }
-        search.hint = if (page == Page.WECHAT) "搜索词条或拼音" else "搜索词条"
+        refreshButton.text = page.refreshLabel
+        search.hint = if (page == Page.WECHAT || page == Page.DOUBAO) "搜索词条或拼音" else "搜索词条"
         refreshButton.isEnabled = !busy
-        val filtered = candidates()
+        val candidateCount = candidates().count()
         val limit = confirmationLimit()
-        importButton.isEnabled = !busy && target != null && filtered.isNotEmpty() && limit > 0
+        importButton.isEnabled = !busy && target != null && candidateCount > 0 && limit > 0
         importButton.visibility = if (sourceName != null) View.VISIBLE else View.GONE
         addButton.isEnabled = !busy && target != null
         addButton.visibility = if (page == Page.XIAO_AI) View.VISIBLE else View.GONE
         importButton.text = when {
             target == null -> "导入候选"
             limit == 0 -> "容量已满"
-            else -> "导入 ${minOf(filtered.size, limit)} 词"
+            else -> "导入 ${minOf(candidateCount, limit)} 词"
         }
         styleButton(refreshButton, false)
         styleButton(importButton, importButton.isEnabled)
@@ -434,9 +446,9 @@ class DictionaryMigrationActivity : SettingsActivity() {
             else buildString {
                 append("源词条 ${source.sourceCount} · 常用词 ${source.commonCount} · 格式不支持 ${source.unsupportedCount}")
                 append("\n重复 ${source.duplicateCount} · 小爱已收录 ")
-                append(if (target == null) "待核对" else (source.candidates.size - filtered.size).toString())
-                append(" · 候选 ${filtered.size}")
-                if (target != null && filtered.size > limit) append("\n当前容量允许导入 $limit 个，优先选择源词库中靠前的候选。")
+                append(if (target == null) "待核对" else (source.candidates.size - candidateCount).toString())
+                append(" · 候选 $candidateCount")
+                if (target != null && candidateCount > limit) append("\n当前容量允许导入 $limit 个，优先选择源词库中靠前的候选。")
             }
         } else target?.let {
             "当前记忆词库 ${it.size} 个词条" + if (it.isEmpty()) "" else " · 点按词条可删除"
@@ -495,9 +507,18 @@ class DictionaryMigrationActivity : SettingsActivity() {
                     it.text !in current && (query.isEmpty() || it.text.contains(query, ignoreCase = true) ||
                         it.pinyin.contains(query, ignoreCase = true) ||
                         it.pinyin.replace(" ", "").contains(query, ignoreCase = true))
-                }.map { Row(it.text, it.pinyin + (it.count?.let { count -> "  ·  源计数 $count" } ?: "")) }.toList()
-            } else current.asSequence().filter { it.contains(query, ignoreCase = true) }.sorted()
-                .map { Row(it, editable = true) }.toList()
+                }.map {
+                    Row(it.text, listOfNotNull(it.pinyin.takeIf(String::isNotEmpty),
+                        it.count?.let { count -> "源计数 $count" }).joinToString("  ·  "))
+                }.toList()
+            } else {
+                if (sortedTargetSource !== current) {
+                    sortedTarget = current.sorted()
+                    sortedTargetSource = current
+                }
+                sortedTarget.asSequence().filter { it.contains(query, ignoreCase = true) }
+                    .map { Row(it, editable = true) }.toList()
+            }
             runOnUiThread {
                 if (isDestroyed || generation != listGeneration.get()) return@runOnUiThread
                 rows.replace(visible)

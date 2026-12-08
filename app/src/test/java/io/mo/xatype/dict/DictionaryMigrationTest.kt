@@ -9,6 +9,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.HexFormat
 import java.util.zip.CRC32C
 
 class DictionaryMigrationTest {
@@ -164,6 +167,58 @@ class DictionaryMigrationTest {
                 else files.getValue(name)
             }, { files.keys.toList() })
         }
+        val changedBatch = record(little(12, 8) + little(3, 4) +
+            byteArrayOf(1) + prefix(old) + prefix(value) +
+            byteArrayOf(1) + prefix(active) + prefix(value.clone().apply { this[1] = 43 }) +
+            byteArrayOf(0) + prefix(old))
+        assertEquals(batch.size, changedBatch.size)
+        var logReads = 0
+        assertThrows(IllegalStateException::class.java) {
+            WeTypeDictionary.read({ name, _ ->
+                if (name == "000003.log" && ++logReads == 2) changedBatch else files.getValue(name)
+            }, { files.keys.toList() })
+        }
+    }
+
+    @Test fun readsIndexedDoubaoWordsAndRejectsTruncatedRecords() {
+        // Two synthetic words entered on Doubao 1.5.9. The index order differs from the word ranking.
+        val records = HexFormat.of().parseHex(
+            "03000000030000007617186b00000000080086019a002a00620117000b00bb997958b918f898993a98040007ac12f427687b3a" +
+                "01000000040000007717186b0000000008009a01d4009a00b90118000c009b1a183999987958b918fb990400058256ce26367d32",
+        )
+        val snapshot = ByteBuffer.allocate(204 + 8 + records.size).order(ByteOrder.LITTLE_ENDIAN)
+        snapshot.putInt(0, 12001).putInt(4, 20230630).putInt(8, 64).putInt(12, snapshot.capacity())
+        snapshot.putInt(24, 204).putInt(28, 8).putInt(36, 2).putInt(40, 212).putInt(48, records.size)
+        snapshot.position(204)
+        snapshot.putInt(51).putInt(0).put(records)
+        assertEquals(listOf(
+            MigrationSourceWord("星河白塔", "xinghebaita", 3),
+            MigrationSourceWord("月亮盒子", "yuelianghezi", 1),
+        ), DoubaoDictionary.read(snapshot.array()))
+        snapshot.putInt(48, records.size - 1)
+        assertThrows(IllegalStateException::class.java) { DoubaoDictionary.read(snapshot.array()) }
+    }
+
+    @Test fun excludesOnlyCurrentlyHiddenDoubaoCandidatesFromTheActiveGeneration() {
+        val generation = byteArrayOf(0) + "/module/".toByteArray() + byteArrayOf(3, 0xea.toByte()) +
+            "/active_generation".toByteArray()
+        fun candidate(word: String, id: Byte = 1, module: Int = 0xea) =
+            byteArrayOf(0x10, 3, module.toByte(), 0, 0, 0, id, '/'.code.toByte()) + word.toByteArray()
+        fun put(key: ByteArray, value: ByteArray = byteArrayOf(1)) = byteArrayOf(1) + prefix(key) + prefix(value)
+        val restored = candidate("恢复词条")
+        val wal = record(little(1, 8) + little(6, 4) +
+            put(generation, byteArrayOf(0, 0, 0, 1)) + put(candidate("隐藏词条")) + put(restored) +
+            byteArrayOf(0) + prefix(restored) + put(candidate("旧版词条", id = 2)) +
+            put(candidate("置顶词条", module = 0xe9)))
+        val files = mapOf(
+            "CURRENT" to "MANIFEST-000001\n".toByteArray(),
+            "MANIFEST-000001" to record(byteArrayOf(2, 3)),
+            "000003.log" to wal,
+        )
+        assertEquals(setOf("隐藏词条"), DoubaoDeletedWords.read(
+            setOf("隐藏词条", "恢复词条", "旧版词条", "置顶词条"),
+            { name, _ -> files.getValue(name) }, { files.keys.toList() },
+        ))
     }
 
     private fun pair(spelling: String, word: String) =

@@ -15,12 +15,12 @@ internal object WeTypeMigrationSource {
         val database = "$base/$name"
         val words = WeTypeDictionary.read(
             files = { file, limit ->
-                check(file.matches(DATABASE_FILE))
+                check(file.matches(MigrationLevelDb.FILE_NAME))
                 root.read("cat '$database/$file'", limit, options, CHANGED)
             },
             names = {
                 root.read("ls -1 '$database'", 65_536, options, CHANGED).decodeToString().lineSequence()
-                    .filter { it.matches(DATABASE_FILE) }.toList()
+                    .filter { it.matches(MigrationLevelDb.FILE_NAME) }.toList()
             },
         )
         check(root.read("cat '$base/db_path.conf'", 256, options, CHANGED).decodeToString().trim() == name) {
@@ -30,5 +30,4 @@ internal object WeTypeMigrationSource {
     }
 
     private const val CHANGED = "微信词库文件发生变化，请重新读取"
-    private val DATABASE_FILE = Regex("CURRENT|MANIFEST-[0-9]+|[0-9]+\\.(?:ldb|sst|log)")
 }

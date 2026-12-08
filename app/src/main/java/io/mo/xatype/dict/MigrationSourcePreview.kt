@@ -13,20 +13,32 @@ internal data class MigrationSourcePreview(
     val duplicateCount: Int,
 ) {
     companion object {
+        private var cachedCommon: Set<String>? = null
+
         fun prepare(context: Context, words: List<MigrationSourceWord>): MigrationSourcePreview {
-            val common = GZIPInputStream(context.assets.open("keyboard18/pinyin.table")).bufferedReader().useLines { rows ->
-                val weights = HashMap<String, Int>()
-                for (row in rows) {
-                    val fields = row.split('\t')
-                    if (fields.size != 3 || fields[0].length !in 2..4) continue
-                    val weight = fields[2].toIntOrNull() ?: continue
-                    val text = fields[0]
-                    weights[text] = maxOf(weights[text] ?: 0, weight)
-                }
-                weights.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-                    .take(800).mapTo(HashSet()) { it.key }
-            }
+            val common = if (words.isEmpty()) emptySet() else commonWords(context)
             return filter(words, common)
+        }
+
+        @Synchronized
+        private fun commonWords(context: Context): Set<String> {
+            cachedCommon?.let { return it }
+            return context.assets.open("keyboard18/pinyin.table").use { asset ->
+                GZIPInputStream(asset).bufferedReader().useLines { rows ->
+                    val weights = HashMap<String, Int>()
+                    for (row in rows) {
+                        val wordEnd = row.indexOf('\t')
+                        if (wordEnd !in 2..4) continue
+                        val weightStart = row.indexOf('\t', wordEnd + 1) + 1
+                        if (weightStart == 0 || row.indexOf('\t', weightStart) >= 0) continue
+                        val weight = row.substring(weightStart).toIntOrNull() ?: continue
+                        val text = row.substring(0, wordEnd)
+                        weights[text] = maxOf(weights[text] ?: 0, weight)
+                    }
+                    weights.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                        .take(800).mapTo(HashSet()) { it.key }
+                }
+            }.also { cachedCommon = it }
         }
 
         fun filter(words: List<MigrationSourceWord>, common: Set<String>): MigrationSourcePreview {
