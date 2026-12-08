@@ -28,6 +28,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.mo.xatype.R
+import io.mo.xatype.dict.BaiduMigrationSource
 import io.mo.xatype.dict.DictionaryMigration
 import io.mo.xatype.dict.DictionaryMigration.Action
 import io.mo.xatype.dict.DoubaoMigrationSource
@@ -50,6 +51,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         WECHAT("微信候选", "读取微信词库", "微信输入法", WeTypeMigrationSource::read),
         SOGOU("搜狗候选", "读取搜狗词库", "搜狗输入法"),
         DOUBAO("豆包候选", "读取豆包词库", "豆包输入法", DoubaoMigrationSource::read),
+        BAIDU("百度候选", "读取百度词库", "百度输入法", BaiduMigrationSource::read),
         XIAO_AI("小爱词库", "读取小爱词库"),
     }
     private data class Row(val word: String, val detail: String = "", val editable: Boolean = false)
@@ -118,7 +120,8 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 setPaddingRelative(inset, paddingTop, inset, paddingBottom)
             }
         }
-        controls.addView(buttonBar(*tabs.values.toTypedArray()))
+        controls.addView(buttonBar(*tabs.values.take(3).toTypedArray()))
+        controls.addView(buttonBar(*tabs.values.drop(3).toTypedArray()), withTopMargin())
         summary = kit.label("", 14f, R.color.text_secondary)
         controls.addView(summary, withTopMargin())
         refreshButton = button("") {
