@@ -4,7 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.CharacterCodingException
 
-/** Reads the indexed SGPU learned-word table used by Sogou's Xiaomi edition. */
+/** Reads the indexed SGPU learned-word table used by Sogou's standard and Xiaomi editions. */
 internal object SogouDictionary {
     const val FILE_LIMIT = 16 * 1024 * 1024
     private const val MAGIC = 0x55504753 // SGPU in little-endian order

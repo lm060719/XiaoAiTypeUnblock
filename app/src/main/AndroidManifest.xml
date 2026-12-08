@@ -21,6 +21,7 @@
     <queries>
         <package android:name="com.xiaomi.type" />
         <package android:name="com.tencent.wetype" />
+        <package android:name="com.sohu.inputmethod.sogou" />
         <package android:name="com.sohu.inputmethod.sogou.xiaomi" />
         <package android:name="com.bytedance.android.doubaoime" />
         <package android:name="com.miui.phrase" />

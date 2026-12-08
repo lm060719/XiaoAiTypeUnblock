@@ -48,7 +48,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         val readSource: ((Context) -> MigrationSourcePreview)? = null,
     ) {
         WECHAT("微信候选", "读取微信词库", "微信输入法", WeTypeMigrationSource::read),
-        SOGOU("搜狗候选", "读取搜狗词库", "搜狗输入法小米版", SogouMigrationSource::read),
+        SOGOU("搜狗候选", "读取搜狗词库", "搜狗输入法"),
         DOUBAO("豆包候选", "读取豆包词库", "豆包输入法", DoubaoMigrationSource::read),
         XIAO_AI("小爱词库", "读取小爱词库"),
     }
@@ -76,12 +76,13 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private var renderedPage: Page? = null
     private val previews = mutableMapOf<Page, MigrationSourcePreview>()
     private val sourceNotices = mutableMapOf<Page, String>()
+    private var sogouEdition: SogouMigrationSource.Edition? = null
     private val preview get() = previews[page]
     private var target: Set<String>? = null
     private var hostRequest: String? = null
     private var hostProgress: DictionaryMigration.Progress? = null
-    private var scanning: Page? = null
-    private val sourceBusy get() = scanning != null
+    private var scanningSourceName: String? = null
+    private val sourceBusy get() = scanningSourceName != null
     private var notice = ""
     private var noticePage: Page? = null
     private var shownKeyboard = false
@@ -121,7 +122,11 @@ class DictionaryMigrationActivity : SettingsActivity() {
         summary = kit.label("", 14f, R.color.text_secondary)
         controls.addView(summary, withTopMargin())
         refreshButton = button("") {
-            if (page == Page.XIAO_AI) requestHost() else scan(page)
+            when (val source = page) {
+                Page.XIAO_AI -> requestHost()
+                Page.SOGOU -> chooseSogouEdition()
+                else -> scan(source, checkNotNull(source.sourceName), checkNotNull(source.readSource))
+            }
         }
         importButton = button("导入候选") { confirmImport() }
         addButton = button("新增词条") { promptNewWord() }
@@ -240,24 +245,50 @@ class DictionaryMigrationActivity : SettingsActivity() {
         render()
     }
 
-    private fun scan(source: Page) {
+    private fun chooseSogouEdition() {
+        val editions = SogouMigrationSource.installedEditions(this)
+        when (editions.size) {
+            0 -> {
+                previews.remove(Page.SOGOU)
+                sogouEdition = null
+                if (noticePage == null || noticePage == Page.SOGOU) notice = ""
+                sourceNotices[Page.SOGOU] = "当前 Android 用户未安装搜狗输入法普通版或小米版"
+                render()
+            }
+            1 -> scanSogou(editions.single())
+            else -> AlertDialog.Builder(this)
+                .setTitle("选择搜狗词库来源")
+                .setItems(editions.map { it.label }.toTypedArray()) { _, index -> scanSogou(editions[index]) }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+    }
+
+    private fun scanSogou(edition: SogouMigrationSource.Edition) {
+        sogouEdition = edition
+        scan(Page.SOGOU, edition.label) { context -> SogouMigrationSource.read(context, edition) }
+    }
+
+    private fun scan(source: Page, name: String, readSource: (Context) -> MigrationSourcePreview) {
         if (sourceBusy || hostRequest != null) return
-        val name = checkNotNull(source.sourceName)
-        val readSource = checkNotNull(source.readSource)
-        scanning = source
+        scanningSourceName = name
         previews.remove(source)
         sourceNotices.remove(source)
-        if (noticePage == source) notice = ""
+        if (noticePage == null || noticePage == source) notice = ""
         render()
         worker.execute {
             val result = runCatching { readSource(applicationContext) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                scanning = null
+                scanningSourceName = null
                 result.onSuccess { previews[source] = it }
                 sourceNotices[source] = if (result.isSuccess) "${name}词库已读取"
                     else result.exceptionOrNull()?.message ?: "读取${name}词库失败"
-                if (result.isSuccess && target == null && page == source) requestHost() else render()
+                if (result.getOrNull()?.candidates?.isNotEmpty() == true && target == null && page == source) {
+                    requestHost()
+                } else {
+                    render()
+                }
             }
         }
     }
@@ -442,8 +473,10 @@ class DictionaryMigrationActivity : SettingsActivity() {
         styleButton(addButton, addButton.isEnabled)
         summary.text = if (sourceName != null) {
             val source = preview
-            if (source == null) "从本机${sourceName}读取已学习的用户词，读取需 Root。"
+            if (source == null && page == Page.SOGOU) "从搜狗输入法普通版或小米版读取本地记忆词，读取需 Root。"
+            else if (source == null) "从本机${sourceName}读取已学习的用户词，读取需 Root。"
             else buildString {
+                if (page == Page.SOGOU) sogouEdition?.let { append("来源 · ${it.label}\n") }
                 append("源词条 ${source.sourceCount} · 常用词 ${source.commonCount} · 格式不支持 ${source.unsupportedCount}")
                 append("\n重复 ${source.duplicateCount} · 小爱已收录 ")
                 append(if (target == null) "待核对" else (source.candidates.size - candidateCount).toString())
@@ -476,7 +509,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
             DictionaryMigration.Stage.VERIFYING -> "正在核对新增词条和原有词条…"
             null -> when {
                 hostRequest != null -> notice
-                scanning != null -> "正在读取${scanning?.sourceName}的本地词库…"
+                scanningSourceName != null -> "正在读取${scanningSourceName}的本地词库…"
                 notice.isNotBlank() && (noticePage == page || noticePage == null) -> notice
                 else -> sourceNotices[page].orEmpty()
             }
@@ -534,6 +567,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         empty.text = when {
             sourceBusy || hostRequest != null -> "正在读取或校验词库"
             query.isNotEmpty() -> "没有匹配的词条"
+            preview?.sourceCount == 0 -> "本地词库暂时没有已学习的词条"
             preview != null -> "没有符合条件的词条"
             page == Page.XIAO_AI && target != null -> "小爱词库暂时没有用户词"
             else -> "读取词库后可查看和搜索词条"
