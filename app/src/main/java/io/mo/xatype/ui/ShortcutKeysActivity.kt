@@ -184,7 +184,7 @@ class ShortcutKeysActivity : SettingsActivity() {
         action?.let {
             cell.addView(kit.label(KeyboardShortcuts.label(it), 10f, R.color.primary, bold = true).apply {
                 gravity = Gravity.CENTER
-                maxLines = 1
+                maxLines = if (it == KeyboardShortcuts.CLIPBOARD || it == KeyboardShortcuts.PHRASES) 2 else 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
         }

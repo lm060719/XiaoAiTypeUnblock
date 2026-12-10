@@ -2,6 +2,7 @@ package io.mo.xatype.keyboard
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 
 /** Canvas paths avoid emoji/font substitutions and inherit the native letter color. */
@@ -34,6 +35,30 @@ object ShortcutGlyph {
                 "粘贴" -> {
                     box(5f, 5f, 19f, 21f); box(9f, 3f, 15f, 7f)
                     line(9f, 12f, 15f, 12f); line(9f, 16f, 15f, 16f)
+                }
+                KeyboardShortcuts.CLIPBOARD -> {
+                    box(4f, 5f, 20f, 21f)
+                    box(8f, 3f, 16f, 7f)
+                    line(8f, 12f, 16f, 12f)
+                    line(8f, 16f, 16f, 16f)
+                }
+                KeyboardShortcuts.PHRASES -> {
+                    val bubble = Path().apply {
+                        moveTo(6f, 17f)
+                        quadTo(3f, 17f, 3f, 14f)
+                        lineTo(3f, 7f)
+                        quadTo(3f, 4f, 6f, 4f)
+                        lineTo(18f, 4f)
+                        quadTo(21f, 4f, 21f, 7f)
+                        lineTo(21f, 14f)
+                        quadTo(21f, 17f, 18f, 17f)
+                        lineTo(11f, 17f)
+                        lineTo(6f, 21f)
+                        close()
+                    }
+                    canvas.drawPath(bubble, paint)
+                    line(7f, 9f, 17f, 9f)
+                    line(7f, 13f, 14f, 13f)
                 }
                 "剪切" -> {
                     canvas.drawCircle(7f, 18.5f, 3f, paint); canvas.drawCircle(17f, 18.5f, 3f, paint)

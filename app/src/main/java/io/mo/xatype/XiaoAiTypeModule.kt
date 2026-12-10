@@ -13,6 +13,7 @@ import io.mo.xatype.hooks.CandidateTextSizeHook
 import io.mo.xatype.hooks.ClipboardPermanentHook
 import io.mo.xatype.hooks.ClipboardProviderWarmup
 import io.mo.xatype.hooks.ClipboardSensitiveHook
+import io.mo.xatype.hooks.ClipboardShortcutHook
 import io.mo.xatype.hooks.ClipboardSplitHook
 import io.mo.xatype.hooks.CloudBlacklistHook
 import io.mo.xatype.hooks.HyperOsVersionHook
@@ -173,6 +174,12 @@ class XiaoAiTypeModule : XposedModule() {
             ClipboardSplitHook.install(this)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "Error installing ClipboardSplitHook", t)
+        }
+
+        try {
+            ClipboardShortcutHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "Clipboard shortcuts unavailable for this host", t)
         }
 
         try {

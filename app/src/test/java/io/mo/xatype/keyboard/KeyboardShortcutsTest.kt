@@ -131,7 +131,7 @@ class KeyboardShortcutsTest {
 
     @Test fun `every supported action including select all and paragraph start can be dispatched`() {
         assertTrue(KeyboardShortcuts.actions.containsAll(listOf("全选", "复制", "粘贴", "剪切", "段首", "段尾",
-            "向左", "向右", "向上", "向下", "Esc", "撤销", "恢复")))
+            "向左", "向右", "向上", "向下", "Esc", "撤销", "恢复", "剪贴板", "常用语")))
         for (action in KeyboardShortcuts.actions) {
             assertEquals(action, (adapter.actionKey(key('z'.code, "Z"), action) as ka.c).b)
         }
@@ -168,6 +168,8 @@ class KeyboardShortcutsTest {
             assertEquals(keyboard.defaults, keyboard.decode(keyboard.encode(keyboard.defaults)))
             assertTrue(keyboard.keys.containsAll(keyboard.defaults.keys))
             assertEquals(keyboard.keys.toSet(), keyboard.rows.flatten().toSet())
+            val panels = mapOf(keyboard.keys[0] to "剪贴板", keyboard.keys[1] to "常用语")
+            assertEquals(panels, keyboard.decode(keyboard.encode(panels)))
         }
         assertEquals(emptyMap<String, String>(), ShortcutKeyboard.QWERTY.decode(""))
         assertEquals(mapOf("b" to "全选"), ShortcutKeyboard.QWERTY.decode("b=全选,bn=复制,c=删除,=,x"))
