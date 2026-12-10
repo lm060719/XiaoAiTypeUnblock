@@ -14,6 +14,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -422,7 +423,7 @@ object KeyboardStyleHook {
                     if (isToolbarTransitionGuardActive()) {
                         forceHyperMaterialLayersInvisible(chain.thisObject)
                     }
-                    if (ConfigManager.isAppearanceEnabled()) {
+                    if (Build.VERSION.SDK_INT >= 33 && ConfigManager.isAppearanceEnabled()) {
                         val helper = chain.thisObject
                         val view = chain.getArg(0) as? View
                         val runtimeShader = XposedUtils.getObjectField(helper, "s") as? android.graphics.RuntimeShader
@@ -611,7 +612,7 @@ object KeyboardStyleHook {
                                     val window = service.window?.window
                                     activeImeWindow = window
                                     window?.setNavigationBarColor(activeBottomBarColor)
-                                    window?.setNavigationBarContrastEnforced(false)
+                                    if (Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = false
                             }
                         }
                         if (service != null) {
@@ -829,22 +830,24 @@ object KeyboardStyleHook {
         // Register only after InputMethodService.showWindow() has completed.
         // Registering during the pre-show material pass can consume the callback
         // on an off-screen warm-up frame and release the content too early.
-        try {
-            decor.viewTreeObserver.registerFrameCommitCallback {
-                decor.postDelayed(
-                    {
-                        restoreDynamicGlassWindowHold(
-                            module,
-                            service,
-                            generation,
-                            "visible-frame-commit+34ms"
-                        )
-                    },
-                    34L
-                )
-            }
-            decor.postInvalidateOnAnimation()
-        } catch (_: Throwable) {}
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                decor.viewTreeObserver.registerFrameCommitCallback {
+                    decor.postDelayed(
+                        {
+                            restoreDynamicGlassWindowHold(
+                                module,
+                                service,
+                                generation,
+                                "visible-frame-commit+34ms"
+                            )
+                        },
+                        34L
+                    )
+                }
+                decor.postInvalidateOnAnimation()
+            } catch (_: Throwable) {}
+        }
         decor.postDelayed(
             { restoreDynamicGlassWindowHold(module, service, generation, "fallback") },
             200L
@@ -1185,6 +1188,7 @@ object KeyboardStyleHook {
     }
 
     private fun installSystemBarsAppearanceGuard(module: XposedModule) {
+        if (Build.VERSION.SDK_INT < 30) return
         try {
             val insetsControllerClass = Class.forName("android.view.InsetsController")
             val setAppearanceMethod = insetsControllerClass.getDeclaredMethod(
@@ -1346,14 +1350,19 @@ object KeyboardStyleHook {
         val root = XposedUtils.getObjectField(service, "currentImeRootView") as? View
         val attrs = window?.attributes
         val plugin = readPluginBottomSnapshot()
+        val appearance = if (Build.VERSION.SDK_INT >= 30) {
+            runCatching { window?.insetsController?.systemBarsAppearance?.let { "0x${it.toUInt().toString(16)}" } }.getOrNull()
+        } else null
+        val contrast = if (Build.VERSION.SDK_INT >= 29) {
+            runCatching { window?.isNavigationBarContrastEnforced }.getOrNull()
+        } else null
         XposedUtils.log(
             module,
             "[BottomDiag][$sequence][$phase] t=$now configured=${colorHex(activeBottomBarColor)} " +
                 "bgType=${ConfigManager.getBgType()} opacity=${ConfigManager.getOpacity()} " +
                 "guardRemaining=${(bottomTransitionGuardUntil - now).coerceAtLeast(0L)}ms " +
                 "windowNav=${colorHex(try { window?.navigationBarColor ?: Color.TRANSPARENT } catch (_: Throwable) { Color.TRANSPARENT })} " +
-                "barAppearance=${try { window?.insetsController?.systemBarsAppearance?.let { "0x${it.toUInt().toString(16)}" } } catch (_: Throwable) { null }} " +
-                "contrast=${try { window?.isNavigationBarContrastEnforced } catch (_: Throwable) { null }} " +
+                "barAppearance=$appearance contrast=$contrast " +
                 "flags=${attrs?.flags?.let { "0x${it.toUInt().toString(16)}" }} format=${attrs?.format} " +
                 "decor=${viewSnapshot(decor)} root=${viewSnapshot(root)} plugin=$plugin"
         )
@@ -2509,7 +2518,7 @@ object KeyboardStyleHook {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                 window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
                 window.setNavigationBarColor(bottomBarColor)
-                window.setNavigationBarContrastEnforced(false)
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
                 applyImeTransitionSurface(window)
                 try {
                     val dividerMethod = window.javaClass.methods.find {
@@ -2534,7 +2543,7 @@ object KeyboardStyleHook {
         try {
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             window.decorView.setBackgroundColor(Color.TRANSPARENT)
-            if (Color.alpha(activeSteadyBottomBarColor) < 255) {
+            if (Build.VERSION.SDK_INT >= 30 && Color.alpha(activeSteadyBottomBarColor) < 255) {
                 window.insetsController?.setSystemBarsAppearance(
                     0,
                     NAV_BAR_BACKGROUND_APPEARANCE_MASK
@@ -2599,7 +2608,7 @@ object KeyboardStyleHook {
                     // background/format. Do not clear its temporary opaque
                     // animation guard from this posted styling pass.
                     window.setNavigationBarColor(currentBottomBarColor)
-                    window.setNavigationBarContrastEnforced(false)
+                    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
                     window.setDimAmount(0f)
                     window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                     window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)

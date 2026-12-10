@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -335,7 +336,7 @@ object KeyboardStyleV209Hook
                         android.inputmethodservice.InputMethodService
                     val helper = service?.let { XposedUtils.getObjectField(it, "hyperMaterialHelper") }
                     val material = helper?.let { XposedUtils.getObjectField(it, profile.helperMaterialField) as? View }
-                    if (usesCompositorGlass() && ownsKeyboardGlass(material)) {
+                    if (Build.VERSION.SDK_INT >= 31 && usesCompositorGlass() && ownsKeyboardGlass(material)) {
                         (XposedUtils.getObjectField(renderer, profile.rendererViewField) as? View)?.setRenderEffect(null)
                         XposedUtils.setObjectField(renderer, profile.rendererEffectField, null)
                         null
@@ -1933,9 +1934,9 @@ object KeyboardStyleV209Hook
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             window.decorView.setBackgroundColor(Color.TRANSPARENT)
             window.setNavigationBarColor(color)
-            window.setNavigationBarContrastEnforced(false)
-            window.navigationBarDividerColor = Color.TRANSPARENT
-            if (usesCompositorGlass()) {
+            if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+            if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= 30 && usesCompositorGlass()) {
                 // OPAQUE_NAVIGATION_BAR | SEMI_TRANSPARENT_NAVIGATION_BAR.
                 // Leave light/dark navigation icon appearance untouched.
                 window.insetsController?.setSystemBarsAppearance(0, 2 or 64)

@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
@@ -44,6 +45,7 @@ object ScreenshotClipboardHook {
         XposedUtils.log(module, "[Screenshot Clipboard] Application lifecycle hook installed")
     }
 
+    @RequiresApi(30)
     private fun startMonitor(module: XposedInterface, context: Application) {
         if (Application.getProcessName() != "com.android.systemui" ||
             HookLifetime.retired || !installed.compareAndSet(false, true)) return

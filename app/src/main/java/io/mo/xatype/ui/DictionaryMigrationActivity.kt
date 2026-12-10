@@ -1,9 +1,8 @@
 package io.mo.xatype.ui
 
+import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,18 +12,27 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.Toolbar
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row as ButtonRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.mo.xatype.R
@@ -41,6 +49,8 @@ import io.mo.xatype.dict.WeTypeMigrationSource
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 
 class DictionaryMigrationActivity : SettingsActivity() {
     private enum class Page(
@@ -58,10 +68,14 @@ class DictionaryMigrationActivity : SettingsActivity() {
     }
     private data class Row(val word: String, val detail: String = "", val editable: Boolean = false)
     private lateinit var kit: SettingsKit
-    private lateinit var tabs: Map<Page, Button>
-    private lateinit var refreshButton: Button
-    private lateinit var importButton: Button
-    private lateinit var addButton: Button
+    private lateinit var selectedDictionary: TextView
+    private data class Actions(
+        val page: Page,
+        val canRead: Boolean,
+        val writeLabel: String,
+        val canWrite: Boolean,
+    )
+    private var actionsState by mutableStateOf(Actions(Page.WECHAT, true, "导入候选", false))
     private lateinit var summary: TextView
     private lateinit var status: TextView
     private lateinit var progressBar: ProgressBar
@@ -111,59 +125,79 @@ class DictionaryMigrationActivity : SettingsActivity() {
             setNavigationOnClickListener { finish() }
         }
         root.addView(toolbar, LinearLayout.LayoutParams(-1, kit.dp(56)))
+        val side = kit.dimen(R.dimen.space_lg)
+        val gap = kit.dimen(R.dimen.space_sm)
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val side = kit.dimen(R.dimen.space_lg)
-            setPadding(side, kit.dimen(R.dimen.space_xs), side, kit.dimen(R.dimen.space_sm))
+            setPadding(kit.dimen(R.dimen.space_xs), gap, kit.dimen(R.dimen.space_xs), 0)
+            layoutParams = RecyclerView.LayoutParams(-1, -2)
         }
-        tabs = Page.entries.associateWith { tab ->
-            button(tab.tabLabel) { show(tab) }.apply {
-                val inset = kit.dimen(R.dimen.space_xs)
-                setPaddingRelative(inset, paddingTop, inset, paddingBottom)
-            }
+        val selector = FrameLayout(this)
+        selectedDictionary = kit.rowValue(page.tabLabel)
+        selector.addView(kit.navRow("当前词库", R.drawable.ic_nav_keyboard_outline, value = selectedDictionary) {
+            selector.showChoicePopup(Page.entries.map { it.tabLabel }, page.ordinal) { show(Page.entries[it]) }
+        })
+        val card = kit.group(controls, null, listOf(selector))
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(side, 0, side, side)
         }
-        controls.addView(buttonBar(*tabs.values.take(3).toTypedArray()))
-        controls.addView(buttonBar(*tabs.values.drop(3).toTypedArray()), withTopMargin())
+        card.addView(actions)
         summary = kit.label("", 14f, R.color.text_secondary)
-        controls.addView(summary, withTopMargin())
-        refreshButton = button("") {
-            when (val source = page) {
-                Page.XIAO_AI -> requestHost()
-                Page.SOGOU -> chooseSogouEdition()
-                else -> scan(source, checkNotNull(source.sourceName), checkNotNull(source.readSource))
+        actions.addView(summary)
+        actions.addView(ComposeView(this).apply {
+            setContent {
+                ManagerTheme {
+                    val state = actionsState
+                    ButtonRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            text = state.page.refreshLabel, onClick = ::readCurrentDictionary,
+                            modifier = Modifier.weight(1f), enabled = state.canRead, minHeight = 48.dp,
+                            colors = if (state.canWrite) ButtonDefaults.textButtonColors()
+                                else ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                        TextButton(
+                            text = state.writeLabel,
+                            onClick = { if (page == Page.XIAO_AI) promptNewWord() else confirmImport() },
+                            modifier = Modifier.weight(1f), enabled = state.canWrite, minHeight = 48.dp,
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                }
             }
-        }
-        importButton = button("导入候选") { confirmImport() }
-        addButton = button("新增词条") { promptNewWord() }
-        controls.addView(buttonBar(refreshButton, importButton, addButton), withTopMargin())
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             progressTintList = ColorStateList.valueOf(kit.color(R.color.primary))
             indeterminateTintList = progressTintList
             progressBackgroundTintList = ColorStateList.valueOf(kit.color(R.color.card_stroke))
             visibility = View.GONE
         }
-        controls.addView(progressBar, withTopMargin().apply { height = kit.dimen(R.dimen.space_sm) })
+        actions.addView(progressBar, withTopMargin().apply { height = kit.dimen(R.dimen.space_sm) })
         status = kit.label("", 14f, R.color.text_secondary)
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        controls.addView(status, withTopMargin())
-        search = AppCompatEditText(this).apply {
-            hint = "搜索词条或拼音"
-            isSingleLine = true
+        actions.addView(status, withTopMargin())
+        search = inputField("搜索词条").apply {
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_SEARCH
-            minHeight = kit.dimen(R.dimen.settings_touch_height)
-            setTextColor(kit.color(R.color.text_primary))
-            setHintTextColor(kit.color(R.color.text_secondary))
             setText(savedInstanceState?.getString("query").orEmpty())
             doAfterTextChanged { refreshRows() }
         }
-        controls.addView(search, withTopMargin())
-        root.addView(controls)
-        val frame = FrameLayout(this)
+        root.addView(search, LinearLayout.LayoutParams(-1, -2).apply {
+            setMargins(side, gap, side, gap)
+        })
+        empty = kit.label("", 15f, R.color.text_secondary).apply {
+            gravity = Gravity.CENTER
+            setPadding(side, kit.dimen(R.dimen.space_xl), side, side)
+        }
+        controls.addView(empty)
+        // Keep the action card scrollable with long summaries, large fonts or an open keyboard.
         list = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(this@DictionaryMigrationActivity, 1)
-            adapter = rows
+            layoutManager = GridLayoutManager(this@DictionaryMigrationActivity, 1).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    override fun getSpanSize(position: Int) = if (position == 0) spanCount else 1
+                }
+            }
+            adapter = ConcatAdapter(ControlsAdapter(controls), rows)
             itemAnimator = null
-            val side = kit.dimen(R.dimen.space_lg)
             val gutter = kit.dimen(R.dimen.space_xs)
             setPadding(side - gutter, 0, side - gutter, side)
             clipToPadding = false
@@ -171,14 +205,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 if (right - left != oldRight - oldLeft) updateColumns()
             }
         }
-        empty = kit.label("", 15f, R.color.text_secondary).apply {
-            gravity = Gravity.CENTER
-            val inset = kit.dimen(R.dimen.space_lg)
-            setPadding(inset, inset, inset, inset)
-        }
-        frame.addView(list, FrameLayout.LayoutParams(-1, -1))
-        frame.addView(empty, FrameLayout.LayoutParams(-1, -1))
-        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         root.requestFocus()
         SettingsWindow.applyPage(window, root, toolbar, onBack = ::finish)
@@ -210,32 +237,25 @@ class DictionaryMigrationActivity : SettingsActivity() {
         super.onDestroy()
     }
 
-    private fun button(text: String, action: () -> Unit) = Button(this).apply {
-        this.text = text
-        isAllCaps = false
+    private fun inputField(placeholder: String) = AppCompatEditText(this).apply {
+        hint = placeholder
+        isSingleLine = true
+        textSize = 16f
         minHeight = kit.dimen(R.dimen.settings_touch_height)
-            setOnClickListener { action() }
+        if (kit.miuiX) background = MiuiXStyle.surface(context) else setBackgroundResource(R.drawable.bg_card)
+        backgroundTintList = null
+        val side = kit.dimen(R.dimen.space_lg)
+        val gap = kit.dimen(R.dimen.space_sm)
+        setPaddingRelative(side, gap, side, gap)
+        setTextColor(kit.color(R.color.text_primary))
+        setHintTextColor(kit.color(R.color.text_secondary))
     }
 
-    private fun styleButton(button: Button, highlighted: Boolean) {
-        val accent = kit.color(R.color.primary)
-        val fill = if (highlighted) accent else kit.color(R.color.surface_light)
-        val surface = GradientDrawable().apply {
-            cornerRadius = kit.dimen(R.dimen.radius_md).toFloat()
-            setColor(fill)
-        }
-        button.background = RippleDrawable(ColorStateList.valueOf((accent and 0x00ffffff) or 0x33000000), surface, null)
-        button.backgroundTintList = null
-        button.stateListAnimator = null
-        button.setTextColor(kit.color(if (highlighted) R.color.on_primary else R.color.text_primary))
-        button.alpha = if (button.isEnabled) 1f else 0.55f
-    }
-
-    private fun buttonBar(vararg buttons: Button) = LinearLayout(this).apply {
-        buttons.forEachIndexed { index, button ->
-            addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                if (index > 0) marginStart = kit.dimen(R.dimen.space_sm)
-            })
+    private fun readCurrentDictionary() {
+        when (val source = page) {
+            Page.XIAO_AI -> requestHost()
+            Page.SOGOU -> chooseSogouEdition()
+            else -> scan(source, checkNotNull(source.sourceName), checkNotNull(source.readSource))
         }
     }
 
@@ -245,7 +265,6 @@ class DictionaryMigrationActivity : SettingsActivity() {
 
     private fun show(next: Page) {
         if (page == next) return
-        SettingsKit.tickHaptic(tabs.getValue(next))
         page = next
         render()
     }
@@ -261,11 +280,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 render()
             }
             1 -> scanSogou(editions.single())
-            else -> AlertDialog.Builder(this)
-                .setTitle("选择搜狗词库来源")
-                .setItems(editions.map { it.label }.toTypedArray()) { _, index -> scanSogou(editions[index]) }
-                .setNegativeButton("取消", null)
-                .show()
+            else -> InfoSheet.choose(this, "选择搜狗词库来源", editions.map { it.label }) { scanSogou(editions[it]) }
         }
     }
 
@@ -350,7 +365,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
                     lastVerification = verification(result)
                     page = Page.XIAO_AI
                     noticePage = page
-                    if (result.ok) SettingsKit.confirmHaptic(tabs.getValue(Page.XIAO_AI))
+                    if (result.ok) SettingsKit.confirmHaptic(selectedDictionary)
                 }
             } else {
                 if (state?.request?.action != Action.READ) target = null
@@ -391,62 +406,51 @@ class DictionaryMigrationActivity : SettingsActivity() {
         val words = candidates().take(confirmationLimit()).map { it.text }.toList()
         if (words.isEmpty()) return
         val digest = DictionaryMigration.digest(current)
-        AlertDialog.Builder(this).setTitle("导入 ${words.size} 个词条")
-            .setMessage("小爱词库现有 ${current.size} 个词条。写入前会重新核对，写入后会验证新增词条和原有词条。迁移导入词条文本，读音由小爱生成。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确认导入") { _, _ -> requestHost(Action.IMPORT, words, digest) }
-            .show()
+        confirmAction("导入 ${words.size} 个词条",
+            "小爱词库现有 ${current.size} 个词条。写入前会重新核对，写入后会验证新增词条和原有词条。迁移导入词条文本，读音由小爱生成。",
+            "确认导入") { requestHost(Action.IMPORT, words, digest) }
+    }
+
+    private fun confirmAction(title: String, message: String, action: String, confirm: () -> Unit) {
+        lateinit var sheet: Dialog
+        sheet = InfoSheet.withAction(this, title, kit.label(message, 15f, R.color.text_primary), action, "取消") {
+            sheet.dismiss()
+            confirm()
+        }
     }
 
     private fun promptNewWord() {
         if (target == null || hostRequest != null || sourceBusy) return
-        val field = AppCompatEditText(this).apply {
-            hint = "词条"
-            setSingleLine()
+        val field = inputField("词条").apply {
             filters = arrayOf(InputFilter.LengthFilter(32))
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_DONE
-            minHeight = kit.dimen(R.dimen.settings_touch_height)
-            setTextColor(kit.color(R.color.text_primary))
-            setHintTextColor(kit.color(R.color.text_secondary))
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val side = kit.dimen(R.dimen.space_xl)
-            setPadding(side, kit.dimen(R.dimen.space_sm), side, 0)
             addView(field, LinearLayout.LayoutParams(-1, -2))
             addView(kit.label("支持 1–16 个汉字或 1–32 个英文字母。", 14f, R.color.text_secondary),
                 withTopMargin())
         }
-        val dialog = AlertDialog.Builder(this).setTitle("新增小爱词条")
-            .setView(content).setNegativeButton("取消", null).setPositiveButton("新增", null).create()
-        dialog.setOnShowListener {
-            fun submit() {
-                val word = field.text.toString().trim()
-                if (!DictionaryMigration.isValidNewWord(word)) {
-                    field.error = "请输入 1–16 个汉字，或 1–32 个英文字母"
-                    return
-                }
-                dialog.dismiss()
-                requestHost(Action.ADD, listOf(word))
+        lateinit var sheet: Dialog
+        fun submit() {
+            val word = field.text.toString().trim()
+            if (!DictionaryMigration.isValidNewWord(word)) {
+                field.error = "请输入 1–16 个汉字，或 1–32 个英文字母"
+                return
             }
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
-            field.setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_DONE) { submit(); true } else false
-            }
-            field.requestFocus()
+            sheet.dismiss()
+            requestHost(Action.ADD, listOf(word))
         }
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        dialog.show()
+        sheet = InfoSheet.withAction(this, "新增小爱词条", content, "新增", "取消") { submit() }
+        field.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_DONE) { submit(); true } else false
+        }
+        field.requestFocus()
+        sheet.window?.let { WindowInsetsControllerCompat(it, field).show(WindowInsetsCompat.Type.ime()) }
     }
 
-    private fun confirmDelete(word: String) {
-        if (page != Page.XIAO_AI || hostRequest != null || sourceBusy || word !in target.orEmpty()) return
-        AlertDialog.Builder(this).setTitle("删除小爱词条")
-            .setMessage("从小爱记忆词库中删除「$word」？")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ -> requestHost(Action.DELETE, listOf(word)) }
-            .show()
-    }
+    private fun canDelete(word: String) =
+        page == Page.XIAO_AI && hostRequest == null && !sourceBusy && word in target.orEmpty()
 
     private fun verification(result: DictionaryMigration.Result): String =
         if (result.planned == 0) "" else
@@ -455,30 +459,21 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private fun render() {
         val busy = sourceBusy || hostRequest != null
         val sourceName = page.sourceName
-        tabs.forEach { (tab, button) ->
-            button.isSelected = page == tab
-            styleButton(button, button.isSelected)
-        }
-        refreshButton.text = page.refreshLabel
+        selectedDictionary.text = page.tabLabel
         search.hint = when (page) {
             Page.WECHAT, Page.DOUBAO, Page.PALM -> "搜索词条或拼音"
             else -> "搜索词条"
         }
-        refreshButton.isEnabled = !busy
         val candidateCount = candidates().count()
         val limit = confirmationLimit()
-        importButton.isEnabled = !busy && target != null && candidateCount > 0 && limit > 0
-        importButton.visibility = if (sourceName != null) View.VISIBLE else View.GONE
-        addButton.isEnabled = !busy && target != null
-        addButton.visibility = if (page == Page.XIAO_AI) View.VISIBLE else View.GONE
-        importButton.text = when {
+        val writeLabel = when {
+            page == Page.XIAO_AI -> "新增词条"
             target == null -> "导入候选"
             limit == 0 -> "容量已满"
             else -> "导入 ${minOf(candidateCount, limit)} 词"
         }
-        styleButton(refreshButton, false)
-        styleButton(importButton, importButton.isEnabled)
-        styleButton(addButton, addButton.isEnabled)
+        val canWrite = !busy && target != null && (page == Page.XIAO_AI || (candidateCount > 0 && limit > 0))
+        actionsState = Actions(page, !busy, writeLabel, canWrite)
         summary.text = if (sourceName != null) {
             val source = preview
             if (source == null && page == Page.SOGOU) "从搜狗输入法普通版或小米版读取本地记忆词，读取需 Root。"
@@ -492,7 +487,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 if (target != null && candidateCount > limit) append("\n当前容量允许导入 $limit 个，优先选择源词库中靠前的候选。")
             }
         } else target?.let {
-            "当前记忆词库 ${it.size} 个词条" + if (it.isEmpty()) "" else " · 点按词条可删除"
+            "当前记忆词库 ${it.size} 个词条" + if (it.isEmpty()) "" else " · 长按词条，再点按垃圾桶删除"
         } ?: "从超级小爱拼音引擎读取当前用户词。"
         renderStatus()
         refreshRows()
@@ -530,6 +525,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
 
     private fun refreshRows() {
         if (!::list.isInitialized) return
+        rows.clearDeleteSelection()
         updateColumns()
         val generation = listGeneration.incrementAndGet()
         val selectedPage = page
@@ -593,11 +589,29 @@ class DictionaryMigrationActivity : SettingsActivity() {
         if (grid.spanCount != columns) grid.spanCount = columns
     }
 
+    private class ControlsHolder(view: View) : RecyclerView.ViewHolder(view)
+
+    private class ControlsAdapter(private val controls: View) : RecyclerView.Adapter<ControlsHolder>() {
+        override fun getItemCount() = 1
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = ControlsHolder(controls)
+        override fun onBindViewHolder(holder: ControlsHolder, position: Int) = Unit
+    }
+
     private inner class Rows : RecyclerView.Adapter<Holder>() {
         private var items = emptyList<Row>()
 
+        private var deletePosition = RecyclerView.NO_POSITION
+
+        fun clearDeleteSelection() {
+            val previous = deletePosition
+            if (previous == RecyclerView.NO_POSITION) return
+            deletePosition = RecyclerView.NO_POSITION
+            notifyItemChanged(previous)
+        }
+
         // Switching dictionaries can move thousands of shared words. Swap the snapshot in one update.
         fun replace(next: List<Row>) {
+            deletePosition = RecyclerView.NO_POSITION
             items = next
             notifyDataSetChanged()
         }
@@ -618,10 +632,19 @@ class DictionaryMigrationActivity : SettingsActivity() {
             }
             val title = kit.label("", 16f, R.color.text_primary)
             val detail = kit.label("", 13f, R.color.text_secondary)
-            cell.addView(title, LinearLayout.LayoutParams(-1, -2))
+            val deleteIcon = ImageView(parent.context).apply {
+                setImageResource(R.drawable.ic_scheme_delete)
+                imageTintList = ColorStateList.valueOf(kit.color(R.color.scheme_delete_text))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            cell.addView(FrameLayout(parent.context).apply {
+                addView(title, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL))
+                val size = kit.dp(24)
+                addView(deleteIcon, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            }, LinearLayout.LayoutParams(-1, -2))
             cell.addView(detail, LinearLayout.LayoutParams(-1, -2))
             ViewCompat.setScreenReaderFocusable(cell, true)
-            return Holder(cell, title, detail)
+            return Holder(cell, title, detail, deleteIcon)
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -629,14 +652,40 @@ class DictionaryMigrationActivity : SettingsActivity() {
             holder.title.text = row.word
             holder.detail.text = row.detail
             holder.detail.visibility = if (row.detail.isEmpty()) View.GONE else View.VISIBLE
+            val editable = row.editable && canDelete(row.word)
+            val armed = editable && position == deletePosition
+            holder.title.visibility = if (armed) View.INVISIBLE else View.VISIBLE
+            holder.deleteIcon.visibility = if (armed) View.VISIBLE else View.GONE
             holder.itemView.apply {
-                setOnClickListener(if (row.editable) View.OnClickListener { confirmDelete(row.word) } else null)
-                isClickable = row.editable
-                isFocusable = row.editable
-                contentDescription = if (row.editable) "${row.word}，点按删除" else null
+                setOnLongClickListener(if (editable) View.OnLongClickListener {
+                    val index = holder.bindingAdapterPosition
+                    if (index == RecyclerView.NO_POSITION || !canDelete(row.word)) return@OnLongClickListener false
+                    val alreadyArmed = index == deletePosition
+                    clearDeleteSelection()
+                    if (!alreadyArmed) {
+                        deletePosition = index
+                        notifyItemChanged(index)
+                    }
+                    true
+                } else null)
+                setOnClickListener(if (armed) View.OnClickListener {
+                    if (deletePosition == RecyclerView.NO_POSITION ||
+                        holder.bindingAdapterPosition != deletePosition || !canDelete(row.word)) return@OnClickListener
+                    clearDeleteSelection()
+                    requestHost(Action.DELETE, listOf(row.word))
+                } else null)
+                isClickable = armed
+                isLongClickable = editable
+                isFocusable = editable
+                contentDescription = when {
+                    armed -> "删除「${row.word}」"
+                    editable -> "${row.word}，长按显示删除按钮"
+                    else -> null
+                }
             }
         }
     }
 
-    private class Holder(view: View, val title: TextView, val detail: TextView) : RecyclerView.ViewHolder(view)
+    private class Holder(view: View, val title: TextView, val detail: TextView, val deleteIcon: ImageView) :
+        RecyclerView.ViewHolder(view)
 }

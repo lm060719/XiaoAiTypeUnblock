@@ -1,6 +1,8 @@
 package io.mo.xatype
 
 import android.app.Application
+import android.os.Build
+import androidx.annotation.RequiresApi
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import io.mo.xatype.compat.AdaptationReporter
@@ -63,15 +65,25 @@ class XiaoAiTypeModule : XposedModule() {
         const val SYSTEM_UI_PACKAGE = "com.android.systemui"
     }
 
-    @Synchronized
+    @RequiresApi(Build.VERSION_CODES.Q)
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
+        registerPackage(param, param.defaultClassLoader)
+    }
+
+    override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+        // The earlier onPackageLoaded callback is only available on Android 10 and newer.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) registerPackage(param, param.classLoader)
+    }
+
+    @Synchronized
+    private fun registerPackage(param: XposedModuleInterface.PackageLoadedParam, loader: ClassLoader) {
         if (HookLifetime.retired) return
         if (
             param.packageName != TARGET_PACKAGE &&
             param.packageName != PHRASE_PACKAGE &&
             param.packageName != SYSTEM_UI_PACKAGE
         ) return
-        val loaded = LoadedPackage(param.packageName, param.defaultClassLoader, param.applicationInfo.sourceDir,
+        val loaded = LoadedPackage(param.packageName, loader, param.applicationInfo.sourceDir,
             param.applicationInfo.deviceProtectedDataDir, param.isFirstPackage)
         if (packages.putIfAbsent(loaded.name to loaded.loader, loaded) == null) install(loaded)
     }

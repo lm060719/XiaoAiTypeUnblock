@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.database.ContentObserver
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -221,7 +222,7 @@ object OnlineDictImportHook {
     }
 
     private fun wasForceStopped(app: Context, previousPid: Int?): Boolean {
-        if (previousPid == null) return false
+        if (previousPid == null || Build.VERSION.SDK_INT < 30) return false
         return runCatching {
             val manager = app.getSystemService(ActivityManager::class.java)
             manager.getHistoricalProcessExitReasons(null, previousPid, 1)
