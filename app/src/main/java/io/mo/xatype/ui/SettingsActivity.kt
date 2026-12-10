@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
@@ -11,6 +12,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.drawable.toDrawable
 import kotlin.math.abs
 
 abstract class SettingsActivity : AppCompatActivity() {
@@ -21,6 +23,8 @@ abstract class SettingsActivity : AppCompatActivity() {
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+    private val gestureContent: View
+        get() = findViewById(android.R.id.content)
 
     override fun attachBaseContext(newBase: Context) {
         delegate.localNightMode = SettingsTheme(newBase).nightMode
@@ -31,6 +35,10 @@ abstract class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         appearance = SettingsTheme(this)
         initialOptions = appearance.prefs.all
+        if (appearance[ThemeOption.PREDICT] || appearance[ThemeOption.SWIPE]) {
+            // Keep the window canvas stationary under the moving content and system bars.
+            window.setBackgroundDrawable(appearance.canvas.toDrawable())
+        }
     }
 
     override fun onPostResume() {
@@ -53,9 +61,11 @@ abstract class SettingsActivity : AppCompatActivity() {
     }
 
     private fun resetMotion() {
-        window.decorView.translationX = 0f
-        window.decorView.scaleX = 1f
-        window.decorView.scaleY = 1f
+        gestureContent.apply {
+            translationX = 0f
+            scaleX = 1f
+            scaleY = 1f
+        }
     }
 
     @RequiresApi(34)
@@ -63,11 +73,11 @@ abstract class SettingsActivity : AppCompatActivity() {
         val callback = if (!animate) OnBackInvokedCallback { onBackPressedDispatcher.onBackPressed() }
         else object : OnBackAnimationCallback {
             override fun onBackProgressed(event: BackEvent) {
-                val root = window.decorView
+                val content = gestureContent
                 val direction = if (event.swipeEdge == BackEvent.EDGE_LEFT) 1 else -1
-                root.translationX = direction * root.width * 0.12f * event.progress
-                root.scaleX = 1f - 0.035f * event.progress
-                root.scaleY = root.scaleX
+                content.translationX = direction * content.width * 0.12f * event.progress
+                content.scaleX = 1f - 0.035f * event.progress
+                content.scaleY = content.scaleX
             }
             override fun onBackCancelled() = resetMotion()
             override fun onBackInvoked() {
@@ -84,7 +94,7 @@ abstract class SettingsActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (!appearance[ThemeOption.SWIPE]) return super.dispatchTouchEvent(event)
-        val root = window.decorView
+        val content = gestureContent
         val density = resources.displayMetrics.density
         val distance = (event.x - downX) * edge
         when (event.actionMasked) {
@@ -93,7 +103,7 @@ abstract class SettingsActivity : AppCompatActivity() {
                 downY = event.y
                 edge = when {
                     downX < 22 * density -> 1
-                    downX > root.width - 22 * density -> -1
+                    downX > content.width - 22 * density -> -1
                     else -> 0
                 }
                 dragging = false
@@ -110,7 +120,7 @@ abstract class SettingsActivity : AppCompatActivity() {
                     dragging = true
                 }
                 if (dragging) {
-                    root.translationX = edge * distance.coerceIn(0f, root.width * 0.45f) * 0.45f
+                    content.translationX = edge * distance.coerceIn(0f, content.width * 0.45f) * 0.45f
                     return true
                 }
             }
