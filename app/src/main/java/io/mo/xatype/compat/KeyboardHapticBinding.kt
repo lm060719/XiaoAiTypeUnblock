@@ -1,5 +1,7 @@
 package io.mo.xatype.compat
 
+import android.content.Context
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
@@ -13,9 +15,16 @@ internal class KeyboardHapticBinding(service: Class<*>) {
 
     val dispatch: Method = manager.declaredMethods.single {
         !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 2 &&
-            it.parameterTypes[0].isEnum && it.parameterTypes[0].enumConstants.any { event ->
+            it.parameterTypes[0].enumConstants.orEmpty().any { event ->
                 (event as Enum<*>).name == "KEY_PRESS"
             }
+    }.apply { isAccessible = true }
+
+    val keyPressEvent: Any = dispatch.parameterTypes[0].enumConstants.orEmpty()
+        .single { (it as Enum<*>).name == "KEY_PRESS" }
+
+    private val context: Field = manager.declaredFields.single {
+        !Modifier.isStatic(it.modifiers) && Context::class.java.isAssignableFrom(it.type)
     }.apply { isAccessible = true }
 
     private val scopeGetter by lazy {
@@ -25,10 +34,11 @@ internal class KeyboardHapticBinding(service: Class<*>) {
         }.apply { isAccessible = true }
     }
 
+    fun context(instance: Any): Context = context.get(instance) as Context
+
     fun keyPressFeedback(service: Any): () -> Unit {
         val manager = checkNotNull(managerGetter.invoke(service))
         val scope = checkNotNull(scopeGetter.invoke(service))
-        val event = checkNotNull(dispatch.parameterTypes[0].enumConstants.single { (it as Enum<*>).name == "KEY_PRESS" })
-        return { dispatch.invoke(manager, event, scope) }
+        return { dispatch.invoke(manager, keyPressEvent, scope) }
     }
 }

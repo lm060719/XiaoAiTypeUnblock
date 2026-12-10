@@ -58,12 +58,13 @@ object KeyboardStyleV209Hook
     @Volatile
     private var activePalette: Any? = null
 
-    /** keyTextColor and its replacement on the keyboard background, both as Compose colors. */
+    /** The palette's text color and its optional replacement on the collapsed candidate bar. */
     private class SurfaceText(val keyText: Long, val surfaceText: Long)
+    private class SurfaceTextScope(val colors: List<SurfaceText>, val firstCandidateColor: Long?, val nativeKeyText: Long?)
 
     // Guarded by originalPaletteColors, like the palette patches they describe.
     private val surfaceTexts = IdentityHashMap<Any, SurfaceText>()
-    private val surfaceTextScope = ThreadLocal<List<SurfaceText>?>()
+    private val surfaceTextScope = ThreadLocal<SurfaceTextScope?>()
 
     @Volatile
     private var cachedBitmap: Bitmap? = null
@@ -494,10 +495,14 @@ object KeyboardStyleV209Hook
     {
         val abi = KeyboardAbi.require(classLoader, HostSymbols.KEYBOARD_SURFACE_TEXT)
         val candidateBar = abi.type("z9.u7")
+        val candidateItem = abi.namedMethods(candidateBar, "n").single {
+            it.parameterTypes.getOrNull(1) == Int::class.javaPrimitiveType &&
+                abi.type("ma.k") in it.parameterTypes
+        }
         // The expanded candidate page and its pinyin column draw on keycap-colored
         // cards, so they keep keyTextColor.
         val scopes = listOf(
-            abi.namedMethods(candidateBar, "n").single { abi.type("ma.k") in it.parameterTypes },
+            candidateItem,
             abi.namedMethods(candidateBar, "S").single(),
             abi.namedMethods(candidateBar, "i0").single(),
             abi.namedMethods(candidateBar, "t0").single(),
@@ -522,10 +527,21 @@ object KeyboardStyleV209Hook
 
         scopes.forEach { method ->
             module.hook(method).intercept { chain ->
-                val colors = synchronized(originalPaletteColors) { surfaceTexts.values.toList() }
-                if (colors.isEmpty()) return@intercept chain.proceed()
+                val firstCandidateColor = if (method == candidateItem && chain.getArg(1) == 0 &&
+                    ConfigManager.isStyleEnabled()) {
+                    parseOptionalColor(ConfigManager.getCandidateTextColor())?.let(::composeColor)
+                } else null
+                val scope = synchronized(originalPaletteColors) {
+                    val nativeKeyText = firstCandidateColor?.let {
+                        activePalette?.let { palette -> readLongField(palette, profile.palette("keyTextColor")) }
+                    }
+                    SurfaceTextScope(surfaceTexts.values.toList(), firstCandidateColor, nativeKeyText)
+                }
                 val previous = surfaceTextScope.get()
-                surfaceTextScope.set(colors)
+                if (previous == null && scope.colors.isEmpty() && scope.firstCandidateColor == null) {
+                    return@intercept chain.proceed()
+                }
+                surfaceTextScope.set(scope)
                 try
                 {
                     chain.proceed()
@@ -539,11 +555,14 @@ object KeyboardStyleV209Hook
         }
         texts.forEach { (method, changedIndex) ->
             module.hook(method).intercept { chain ->
-                val colors = surfaceTextScope.get() ?: return@intercept chain.proceed()
+                val scope = surfaceTextScope.get() ?: return@intercept chain.proceed()
                 val color = chain.getArg(2) as Long
-                val replacement = colors.firstOrNull { it.keyText == color } ?: return@intercept chain.proceed()
+                val standard = scope.colors.firstOrNull { it.keyText == color }
+                val highlight = scope.firstCandidateColor?.takeIf { color == scope.nativeKeyText || standard != null }
+                val replacement = highlight ?: standard?.surfaceText ?: return@intercept chain.proceed()
+                if (replacement == color) return@intercept chain.proceed()
                 val args = chain.args.toTypedArray()
-                args[2] = replacement.surfaceText
+                args[2] = replacement
                 args[changedIndex] = (args[changedIndex] as Int) and 0x380.inv() // Re-compare the color.
                 chain.proceed(args)
             }

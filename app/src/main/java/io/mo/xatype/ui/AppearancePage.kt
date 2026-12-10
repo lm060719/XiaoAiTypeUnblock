@@ -286,6 +286,9 @@ class AppearancePage(
             colorOption("键盘文字与图标颜色", Focus.TEXT,
                 ConfigManager.KEY_TEXT_COLOR, null, "#FFFFFF",
                 "自动"),
+            colorOption("首个候选字颜色", Focus.TEXT,
+                ConfigManager.KEY_CANDIDATE_TEXT_COLOR, null, "#FFFFFF",
+                "跟随键盘文字"),
             Option("可读性底色", Focus.SCRIM, {
                 if (!prefs.getBoolean(ConfigManager.KEY_SCRIM_ENABLED, true)) Summary("关闭") else {
                     val p = stylePrefs()
@@ -882,6 +885,7 @@ class AppearancePage(
             bgType = p.getInt(ConfigManager.KEY_BG_TYPE, 0),
             bgColor = color(ConfigManager.KEY_BG_COLOR) ?: 0xff1e1e2e.toInt(),
             textColor = color(ConfigManager.KEY_TEXT_COLOR),
+            candidateTextColor = color(ConfigManager.KEY_CANDIDATE_TEXT_COLOR),
             scrimEnabled = prefs.getBoolean(ConfigManager.KEY_SCRIM_ENABLED, true),
             scrimColor = color(ConfigManager.KEY_SCRIM_COLOR),
             scrimOpacity = p.getInt(ConfigManager.KEY_SCRIM_OPACITY, ConfigManager.DEFAULT_SCRIM_OPACITY).coerceIn(0, 100),

@@ -13,6 +13,7 @@ import io.mo.xatype.keyboard.PredictionMode
 import io.mo.xatype.keyboard.PersonalDictionary
 import io.mo.xatype.keyboard.ShortcutKeyboard
 import io.mo.xatype.keyboard.KeyboardPositions
+import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 
@@ -41,6 +42,10 @@ object ConfigManager {
     const val KEY_ONE_HAND_WIDTH = "pref_one_hand_width"
     const val KEY_KEYBOARD_SHORTCUTS = "pref_keyboard_shortcuts"
     const val KEY_DISABLE_ANTI_MISTOUCH = "pref_disable_anti_mistouch"
+    const val KEY_NATIVE_VIBRATION_LIMIT = "pref_native_vibration_limit"
+    const val KEY_KEYBOARD_HAPTICS_MODE = "pref_keyboard_haptics_mode"
+    const val KEY_HAPTIC_AMPLITUDE = "pref_haptic_amplitude"
+    const val KEY_HAPTIC_DURATION = "pref_haptic_duration"
     const val KEY_KEYBOARD_HANDWRITING = "pref_keyboard_handwriting"
     /** dp an upward first stroke travels before handwriting claims it; shorter swipes stay the host's symbols. */
     const val KEY_HANDWRITING_UP_DISTANCE = "pref_handwriting_up_distance"
@@ -80,6 +85,7 @@ object ConfigManager {
     const val KEY_BG_TYPE = "pref_bg_type" // 0: DYNAMIC_GLASS, 1: COLOR, 2: IMAGE
     const val KEY_BG_COLOR = "pref_bg_color"
     const val KEY_TEXT_COLOR = "pref_text_color" // Empty: automatic contrast, otherwise HEX color
+    const val KEY_CANDIDATE_TEXT_COLOR = "pref_candidate_text_color"
     // Keep the original preference key so existing users retain the color they
     // selected before this setting was correctly identified as function-key-only.
     const val KEY_FUNCTION_KEYCAP_COLOR = "pref_keycap_color" // Empty: system color
@@ -254,6 +260,16 @@ object ConfigManager {
     fun getOneHandWidth() = int(KEY_ONE_HAND_WIDTH)
     fun isKeyboardShortcutsEnabled() = bool(KEY_KEYBOARD_SHORTCUTS)
     fun isAntiMistouchDisabled() = bool(KEY_DISABLE_ANTI_MISTOUCH)
+    fun keyboardHapticsMode(): KeyboardHaptics.Mode {
+        val settings = current()
+        return KeyboardHaptics.Mode.resolve(settings[KEY_KEYBOARD_HAPTICS_MODE] as? String,
+            settings[KEY_NATIVE_VIBRATION_LIMIT] == true)
+    }
+    fun keyboardHapticsMode(prefs: SharedPreferences) = KeyboardHaptics.Mode.resolve(
+        prefs.getString(KEY_KEYBOARD_HAPTICS_MODE, null), prefs.getBoolean(KEY_NATIVE_VIBRATION_LIMIT, false))
+    fun isNativeVibrationLimitEnabled() = keyboardHapticsMode() == KeyboardHaptics.Mode.NATIVE_200
+    fun getHapticAmplitude() = int(KEY_HAPTIC_AMPLITUDE)
+    fun getHapticDuration() = int(KEY_HAPTIC_DURATION)
     fun isKeyboardHandwritingEnabled() = bool(KEY_KEYBOARD_HANDWRITING)
     fun getHandwritingUpDistance() = int(KEY_HANDWRITING_UP_DISTANCE)
     fun getHandwritingSideDistance() = int(KEY_HANDWRITING_SIDE_DISTANCE)
@@ -302,6 +318,7 @@ object ConfigManager {
     fun getBgType() = int(KEY_BG_TYPE)
     fun getBgColor() = string(KEY_BG_COLOR)
     fun getTextColor() = string(KEY_TEXT_COLOR)
+    fun getCandidateTextColor() = string(KEY_CANDIDATE_TEXT_COLOR)
     fun getFunctionKeycapColor() = string(KEY_FUNCTION_KEYCAP_COLOR)
     fun getMenuCardColor() = string(KEY_MENU_CARD_COLOR)
     fun getClipboardCardColor() = string(KEY_CLIPBOARD_CARD_COLOR)

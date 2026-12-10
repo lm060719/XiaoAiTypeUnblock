@@ -2,6 +2,7 @@ package io.mo.xatype.config
 
 import android.content.SharedPreferences
 import android.os.Bundle
+import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.PredictionMode
 import io.mo.xatype.keyboard.ShortcutKeyboard
@@ -107,6 +108,10 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
         add(Bool(ConfigManager.KEY_DISABLE_ANTI_MISTOUCH, false))
+        add(Bool(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, false))
+        add(Text(ConfigManager.KEY_KEYBOARD_HAPTICS_MODE, null))
+        add(Int32(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE, KeyboardHaptics.AMPLITUDE_RANGE))
+        add(Int32(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS, KeyboardHaptics.DURATION_RANGE_MS))
         add(Bool(ConfigManager.KEY_KEYBOARD_HANDWRITING, false))
         add(Int32(ConfigManager.KEY_HANDWRITING_UP_DISTANCE, ConfigManager.HANDWRITING_UP_DISTANCE_DEFAULT,
             HANDWRITING_UP_DISTANCE_RANGE))
@@ -140,6 +145,7 @@ object ConfigSchema {
         add(Int32(ConfigManager.KEY_BG_TYPE, 0, scope = P))
         add(Text(ConfigManager.KEY_BG_COLOR, "#1E1E2E", P))
         add(Text(ConfigManager.KEY_TEXT_COLOR, "", P))
+        add(Text(ConfigManager.KEY_CANDIDATE_TEXT_COLOR, "", P))
         add(Text(ConfigManager.KEY_FUNCTION_KEYCAP_COLOR, "", P))
         add(Text(ConfigManager.KEY_MENU_CARD_COLOR, "", P))
         add(Text(ConfigManager.KEY_CLIPBOARD_CARD_COLOR, "", P, fallback = ConfigManager.KEY_MENU_CARD_COLOR))

@@ -41,6 +41,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
         val bgType: Int = 0,
         val bgColor: Int = 0xff1e1e2e.toInt(),
         val textColor: Int? = null,
+        val candidateTextColor: Int? = null,
         val scrimEnabled: Boolean = true,
         val scrimColor: Int? = null,
         val scrimOpacity: Int = 35,
@@ -258,7 +259,10 @@ class KeyboardPreviewView @JvmOverloads constructor(
         text.textSize = dp(14f)
         words.forEachIndexed { index, word ->
             val ww = text.measureText(word)
-            drawLabel(canvas, word, x + ww / 2, cy, dp(14f), bold = index == 0)
+            val first = index == 0
+            val customColor = style.candidateTextColor?.takeIf { custom && first }
+            drawLabel(canvas, word, x + ww / 2, cy, dp(14f), bold = first,
+                color = labelShade(Focus.TEXT, customColor ?: labelColor()))
             x += ww + dp(20f)
         }
         stroke.color = labelShade(Focus.TEXT)

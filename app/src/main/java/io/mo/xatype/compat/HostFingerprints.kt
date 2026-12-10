@@ -34,6 +34,31 @@ internal object HostFingerprints {
             check(callers.isNotEmpty()) { "anti-mistouch gate callers" }
             listOf(listOf(gate.descriptor), callers)
         }
+        val hapticDispatcher by lazy {
+            single(bridge.findMethod {
+                matcher {
+                    paramCount(2)
+                    returnType("void")
+                    usingEqStrings("vibration_enabled", "vibration_mode", "vibration_intensity")
+                }
+            }, "native haptic dispatcher")
+        }
+        collector.put(HostSymbols.KEYBOARD_HAPTIC_INTENSITY) {
+            val reader = single(hapticDispatcher.invokes.filter {
+                it.isMethod && it.returnTypeName == "int" &&
+                    it.paramTypeNames == listOf("int", "java.lang.String")
+            }.distinctBy { it.descriptor }, "native haptic intensity reader")
+            check(Modifier.isStatic(reader.getMethodInstance(loader).modifiers))
+            listOf(listOf(reader.descriptor))
+        }
+        collector.put(HostSymbols.KEYBOARD_HAPTIC_ENABLED) {
+            val reader = single(hapticDispatcher.invokes.filter {
+                it.isMethod && it.returnTypeName == "boolean" &&
+                    it.paramTypeNames == listOf("java.lang.String", "boolean")
+            }.distinctBy { it.descriptor }, "native haptic enable reader")
+            check(Modifier.isStatic(reader.getMethodInstance(loader).modifiers))
+            listOf(listOf(reader.descriptor))
+        }
         collector.put(HostSymbols.ONE_HAND_DIMENSIONS) {
             val type = single(bridge.findClass {
                 matcher { usingStrings("KeyboardDimensionAdjustment(heightDelta=") }

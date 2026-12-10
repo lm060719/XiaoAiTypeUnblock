@@ -12,6 +12,7 @@ class AppearanceProfilesTest {
         val light = AppearanceProfiles.forProfile(prefs, false)
         val dark = AppearanceProfiles.forProfile(prefs, true)
         light.edit().putString(ConfigManager.KEY_TEXT_COLOR, "#112233")
+            .putString(ConfigManager.KEY_CANDIDATE_TEXT_COLOR, "#994422")
             .putString(ConfigManager.KEY_LETTER_KEYCAP_COLOR, "#445566")
             .putInt(ConfigManager.KEY_OPACITY, 20)
             .putInt(ConfigManager.KEY_LETTER_KEYCAP_OPACITY, 30).apply()
@@ -21,6 +22,7 @@ class AppearanceProfilesTest {
         assertTrue(AppearancePresetStore.isOfficial(light))
         assertFalse(AppearancePresetStore.isOfficial(dark))
         assertEquals("", light.getString(ConfigManager.KEY_TEXT_COLOR, null))
+        assertEquals("", light.getString(ConfigManager.KEY_CANDIDATE_TEXT_COLOR, null))
         assertEquals("", light.getString(ConfigManager.KEY_LETTER_KEYCAP_COLOR, null))
         assertEquals(100, light.getInt(ConfigManager.KEY_OPACITY, -1))
         assertEquals(100, light.getInt(ConfigManager.KEY_LETTER_KEYCAP_OPACITY, -1))
@@ -56,6 +58,7 @@ class AppearanceProfilesTest {
         val dark = AppearanceProfiles.forProfile(prefs, true)
         AppearancePresetStore.applyPreset(prefs, false, AppearancePresetStore.OFFICIAL)
         AppearancePresetStore.applyPreset(prefs, true, "midnight")
+        dark.edit().putString(ConfigManager.KEY_CANDIDATE_TEXT_COLOR, "#FFE055").apply()
         light.edit().putInt(ConfigManager.KEY_CORNER_RADIUS, 32)
             .putInt(ConfigManager.KEY_RIM_HIGHLIGHT, 60).apply()
         assertTrue(AppearancePresetStore.save(prefs, "官方圆角"))
@@ -69,6 +72,8 @@ class AppearanceProfilesTest {
         assertEquals(32, light.getInt(ConfigManager.KEY_CORNER_RADIUS, -1))
         assertEquals(60, light.getInt(ConfigManager.KEY_RIM_HIGHLIGHT, -1))
         assertEquals("#F5E8BE", dark.getString(ConfigManager.KEY_TEXT_COLOR, null))
+        assertEquals("", light.getString(ConfigManager.KEY_CANDIDATE_TEXT_COLOR, null))
+        assertEquals("#FFE055", ConfigSchema.read(prefs, dark)[ConfigManager.KEY_CANDIDATE_TEXT_COLOR])
     }
 
     @Test fun oldSnapshotsWithoutAnAppearanceModeRemainEditable() {

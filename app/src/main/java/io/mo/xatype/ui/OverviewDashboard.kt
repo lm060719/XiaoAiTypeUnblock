@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.mo.xatype.BuildConfig
+import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.KeyboardHaptics
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -105,7 +107,8 @@ internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
             FeatureCatalog.keyboardHandwriting, FeatureCatalog.emojiCandidates,
             FeatureCatalog.keyboardHeight, FeatureCatalog.matchExpandedCandidateTextSize, FeatureCatalog.toolbarHeight,
             FeatureCatalog.bottomSpacing, FeatureCatalog.t9Shuangpin).count { prefs.getBoolean(it.key, false) }
-        return mapOf(1 to purify, 2 to keyboard)
+        val haptics = if (ConfigManager.keyboardHapticsMode(prefs) == KeyboardHaptics.Mode.OFF) 0 else 1
+        return mapOf(1 to purify, 2 to keyboard + haptics)
     }
     var counts by remember(prefs) { mutableStateOf(read()) }
     DisposableEffect(prefs) {

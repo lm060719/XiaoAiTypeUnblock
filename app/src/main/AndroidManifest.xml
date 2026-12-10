@@ -15,6 +15,7 @@
 
     <!-- Downloads the online word list and module updates from GitHub Releases. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Hands a downloaded module update to the system installer, only when the user asks. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

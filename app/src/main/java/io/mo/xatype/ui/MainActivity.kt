@@ -39,10 +39,12 @@ import io.mo.xatype.BuildConfig
 import io.mo.xatype.R
 import io.mo.xatype.compat.AdaptationStatus
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.keyboard.T9ShuangpinScheme
 import io.mo.xatype.keyboard.PredictionMode
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 class MainActivity : SettingsActivity() {
 
@@ -728,6 +730,7 @@ class MainActivity : SettingsActivity() {
             predictionModeRow()
         ), first = true)
 
+        kit.group(root, "按键反馈", listOf(keyboardHapticsRow()))
 
         kit.group(root, "尺寸与布局", listOf(
             kit.navRow(getString(R.string.key_positions_title), R.drawable.ic_nav_keyboard) {
@@ -759,6 +762,102 @@ class MainActivity : SettingsActivity() {
                 startActivity(Intent(this, DictionaryMigrationActivity::class.java))
             }
         ))
+    }
+
+    private fun keyboardHapticsRow(): View {
+        val modes = KeyboardHaptics.Mode.entries
+        fun selected() = ConfigManager.keyboardHapticsMode(prefs)
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(settingSlider("振动强度", KeyboardHaptics.AMPLITUDE_RANGE,
+                prefs.getInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE),
+                "单次按键振动的马达振幅", { "${(it * 100 + 127) / 255}%" }, tickStep = 51,
+                onCommit = { previewKeyboardHaptics() }) {
+                prefs.edit().putInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, it).apply()
+            })
+            addView(settingSlider("振动时长", KeyboardHaptics.DURATION_RANGE_MS,
+                prefs.getInt(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS),
+                "单次按键振动的持续时间", { "$it ms" }, tickStep = 5,
+                onCommit = { previewKeyboardHaptics() }) {
+                prefs.edit().putInt(ConfigManager.KEY_HAPTIC_DURATION, it).apply()
+            })
+            addView(kit.navRow("试振", R.drawable.ic_nav_keyboard) { previewKeyboardHaptics(showUnavailable = true) })
+        }
+        val panel = HapticControlsPanel(this, selected() == KeyboardHaptics.Mode.ONE_SHOT).apply {
+            addView(controls, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val choice = kit.choiceRow("振动加强", R.drawable.ic_nav_keyboard, null,
+            modes.map { it.title }, { selected().ordinal }) { index ->
+            val previous = selected()
+            val next = modes[index]
+            if (next != previous) {
+                prefs.edit().putString(ConfigManager.KEY_KEYBOARD_HAPTICS_MODE, next.name).apply()
+                panel.setExpanded(next == KeyboardHaptics.Mode.ONE_SHOT)
+                if (previous == KeyboardHaptics.Mode.NATIVE_200 || next == KeyboardHaptics.Mode.NATIVE_200) {
+                    markRestartNeeded()
+                }
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(choice)
+            addView(panel)
+        }
+    }
+
+    /** The controls keep their natural height while their visible area expands. */
+    private class HapticControlsPanel(context: Context, private var expanded: Boolean) : FrameLayout(context) {
+        private var progress = if (expanded) 1f else 0f
+        private val spring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING,
+            precision = 0.005f, onUpdate = ::showProgress).apply {
+            onEnd = { if (!expanded) visibility = View.GONE }
+        }
+
+        init {
+            visibility = if (expanded) View.VISIBLE else View.GONE
+        }
+
+        fun setExpanded(next: Boolean) {
+            if (expanded == next) return
+            expanded = next
+            if (next) {
+                alpha = progress
+                visibility = View.VISIBLE
+            }
+            importantForAccessibility = if (next) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            spring.start(progress, if (next) 1f else 0f)
+        }
+
+        private fun showProgress(value: Float) {
+            progress = value.coerceIn(0f, 1f)
+            alpha = progress
+            requestLayout()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (progress < 1f) {
+                setMeasuredDimension(measuredWidthAndState,
+                    resolveSize((measuredHeight * progress).roundToInt(), heightMeasureSpec))
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            spring.stop()
+            showProgress(if (expanded) 1f else 0f)
+            visibility = if (expanded) View.VISIBLE else View.GONE
+            super.onDetachedFromWindow()
+        }
+    }
+
+    private fun previewKeyboardHaptics(showUnavailable: Boolean = false) {
+        val played = runCatching {
+            KeyboardHaptics.playOneShot(this,
+                prefs.getInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE),
+                prefs.getInt(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS))
+        }.getOrDefault(false)
+        if (!played && showUnavailable) Toast.makeText(this, "当前设备无法试振", Toast.LENGTH_SHORT).show()
     }
 
     private fun predictionModeRow(): View {
@@ -878,11 +977,12 @@ class MainActivity : SettingsActivity() {
         description: String,
         format: (Int) -> String,
         tickStep: Int = 8,
+        onCommit: () -> Unit = ::markRestartNeeded,
         save: (Int) -> Unit
     ): View {
         if (kit.miuiX) {
             var lastTick = (initial.coerceIn(range) - range.first) / tickStep
-            return settingsSliderView(this, title, range, initial, format, description, ::markRestartNeeded) { value ->
+            return settingsSliderView(this, title, range, initial, format, description, onCommit) { value ->
                 save(value)
                 val tick = (value - range.first) / tickStep
                 if (tick != lastTick) SettingsKit.tickHaptic(window.decorView)
@@ -927,7 +1027,7 @@ class MainActivity : SettingsActivity() {
                 ViewCompat.setStateDescription(seekBar, formatted)
                 if (!fromUser) return
                 save(current)
-                if (!trackingTouch) markRestartNeeded()
+                if (!trackingTouch) onCommit()
                 if (progress / tickStep != lastTick) {
                     lastTick = progress / tickStep
                     SettingsKit.tickHaptic(seekBar)
@@ -939,7 +1039,7 @@ class MainActivity : SettingsActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 trackingTouch = false
-                markRestartNeeded()
+                onCommit()
             }
         })
         return column
