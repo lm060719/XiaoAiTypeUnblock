@@ -206,34 +206,34 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
         }
 
         /** Parses the corpus once; the slow part of loading, independent of the key grouping. */
-        fun entries(input: InputStream, scheme: ShuangpinScheme? = null): List<Pinyin18Entry> {
+        fun entries(input: InputStream, scheme: ShuangpinScheme? = null): List<Pinyin18Entry> =
+            GZIPInputStream(input).bufferedReader(Charsets.UTF_8).useLines { entries(it, scheme) }
+
+        internal fun entries(lines: Sequence<String>, scheme: ShuangpinScheme?): List<Pinyin18Entry> {
             val rows = ArrayList<Pinyin18Entry>()
             val encoded = HashMap<String, String?>()
             val alternateCodes = HashMap<String, String>()
-            GZIPInputStream(input).bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line ->
-                    // A malformed or supplementary row must not take the whole keyboard down;
-                    // skip it and keep the rest of the corpus usable.
-                    val parts = line.split('\t')
-                    if (parts.size != 3 || parts[0].isEmpty()) return@forEach
-                    val weight = parts[2].toIntOrNull() ?: return@forEach
-                    val literal = parts[0].any { it in 'a'..'z' || it in 'A'..'Z' }
-                    val code = parts[1].replace(" ", "")
-                    if (code.isEmpty() || code.length > 48 || !code.all { it in 'a'..'z' }) return@forEach
-                    val syllables = parts[1].split(' ')
-                    if (syllables.any { it.isEmpty() }) return@forEach
-                    val english = literal && parts[0].all { it in 'a'..'z' || it in 'A'..'Z' }
-                    val codes = if (scheme == null || english) syllables else syllables.map { syllable ->
-                        // For mixed rows such as qq飞车, keep pieces that have no double-pinyin code.
-                        encoded.getOrPut(syllable) { scheme.encodeSyllable(syllable) }
-                            ?: if (literal) syllable else return@forEach
-                    }
-                    val inputSpelling = codes.joinToString(" ")
-                    val aliases = if (english) emptyList() else alternateSpellings(syllables, codes, inputSpelling) {
-                        alternateCodes.getOrPut(it) { alternateInputCode(it, scheme).orEmpty() }
-                    }
-                    rows.add(Pinyin18Entry(parts[0], parts[1], weight.coerceAtLeast(0), inputSpelling, literal, aliases))
+            lines.forEach { line ->
+                // Skip malformed rows and keep the rest of the corpus usable.
+                val parts = line.split('\t')
+                if (parts.size != 3 || parts[0].isEmpty()) return@forEach
+                val weight = parts[2].toIntOrNull() ?: return@forEach
+                val literal = parts[0].any { it in 'a'..'z' || it in 'A'..'Z' }
+                val code = parts[1].replace(" ", "")
+                if (code.isEmpty() || code.length > 48 || !code.all { it in 'a'..'z' }) return@forEach
+                val syllables = parts[1].split(' ')
+                if (syllables.any { it.isEmpty() }) return@forEach
+                val english = literal && parts[0].all { it in 'a'..'z' || it in 'A'..'Z' }
+                val codes = if (scheme == null || english) syllables else syllables.map { syllable ->
+                    // For mixed rows such as qq飞车, keep pieces that have no double-pinyin code.
+                    encoded.getOrPut(syllable) { scheme.encodeSyllable(syllable) }
+                        ?: if (literal) syllable else return@forEach
                 }
+                val inputSpelling = codes.joinToString(" ")
+                val aliases = if (english) emptyList() else alternateSpellings(syllables, codes, inputSpelling) {
+                    alternateCodes.getOrPut(it) { alternateInputCode(it, scheme).orEmpty() }
+                }
+                rows.add(Pinyin18Entry(parts[0], parts[1], weight.coerceAtLeast(0), inputSpelling, literal, aliases))
             }
             require(rows.isNotEmpty() && rows.size <= 300_000) { "拼音词库为空或过大" }
             return rows.sortedByDescending { it.weight }

@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Opt-in 18/14-key keyboards and independent offline decoder, validated against the resolved host ABI. */
 object Keyboard18Hook {
     private val reports = HookLifetime.worker("xatype-keyboard18-report")
-    /** Only this worker reads the provider and builds dictionary indexes. */
+    /** Builds dictionary indexes off the IME main thread. */
     private val preloader = HookLifetime.worker("xatype-keyboard18-preload")
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private data class Loaded(val settings: Bundle, val dictionary: Keyboard18Dictionary)
@@ -310,23 +310,21 @@ object Keyboard18Hook {
 
     private fun load(context: Context, keys: GroupedKeys): Loaded? {
         loaded[keys]?.let { return it }
-        val settings = context.contentResolver.call(Keyboard18ContentProvider.CONTENT_URI, "snapshot", null, null)
-            ?: error("无法读取${keys.title}设置")
+        // The picker has already read these settings. The module app may be frozen by the
+        // time the user taps a layout, so loading it must not wait for another provider call.
+        val settings = KeyboardSelectionHook.groupedSettings()
         if (!Keyboard18Store.visible(settings, keys)) return null
         val scheme = Keyboard18Store.scheme(settings)
         val entries = corpus?.takeIf { it.scheme == scheme }?.entries
-            ?: checkNotNull(context.contentResolver.openInputStream(Keyboard18ContentProvider.DICTIONARY_URI))
-                .use { Keyboard18Dictionary.entries(it, scheme) }
+            ?: context.packageManager.getResourcesForApplication(checkNotNull(module).moduleApplicationInfo).assets
+                .let { Keyboard18Dictionary.entries(Keyboard18Store.dictionaryLines(it), scheme) }
                 .also { corpus = Corpus(scheme, it) }
         val dictionary = Keyboard18Dictionary.build(entries, scheme, keys)
         val device = context.createDeviceProtectedStorageContext()
         device.getSharedPreferences("keyboard18_frequency", Context.MODE_PRIVATE).all
         device.getSharedPreferences("keyboard18_compositions", Context.MODE_PRIVATE).all
-        val latest = context.contentResolver.call(Keyboard18ContentProvider.CONTENT_URI, "snapshot", null, null)
-        val revision = settings.getLong(Keyboard18Store.REVISION)
-        check(latest?.getLong(Keyboard18Store.REVISION) == revision) { "设置已更新，请重启输入法" }
         return Loaded(settings, dictionary).also { ready ->
-            loaded = loaded.filterValues { it.settings.getLong(Keyboard18Store.REVISION) == revision } + (keys to ready)
+            loaded = loaded + (keys to ready)
         }
     }
     private fun report(context: Context, settings: Bundle, message: String) {

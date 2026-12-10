@@ -1,6 +1,7 @@
 package io.mo.xatype.keyboard18
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.AtomicFile
@@ -59,23 +60,8 @@ object Keyboard18Store {
             val atomic = AtomicFile(baseFile)
             val stream = atomic.startWrite()
             try {
-                // Merge the base corpus with the module supplement, keeping the higher weight.
-                val merged = LinkedHashMap<String, Int>()
-                for (asset in listOf("keyboard18/pinyin.table", "keyboard18/extra.table", "keyboard18/english.table")) {
-                    context.assets.open(asset).use { input ->
-                        GZIPInputStream(input).bufferedReader(Charsets.UTF_8).forEachLine { line ->
-                            val parts = line.split('\t')
-                            if (parts.size == 3) {
-                                val weight = parts[2].toIntOrNull() ?: 0
-                                val key = parts[0] + "\t" + parts[1]
-                                if (weight > (merged[key] ?: -1)) merged[key] = weight
-                            }
-                        }
-                    }
-                }
-                val text = buildString {
-                    merged.forEach { (key, weight) -> append(key).append('\t').append(weight).append('\n') }
-                }.toByteArray(Charsets.UTF_8)
+                val text = dictionaryLines(context.assets).joinToString(separator = "\n", postfix = "\n")
+                    .toByteArray(Charsets.UTF_8)
                 val gzip = GZIPOutputStream(BufferedOutputStream(stream))
                 gzip.write(text); gzip.finish(); gzip.flush()
                 atomic.finishWrite(stream)
@@ -87,4 +73,22 @@ object Keyboard18Store {
     }
     fun openDictionary(context: Context): ParcelFileDescriptor =
         ParcelFileDescriptor.open(dictionaryFile(context), ParcelFileDescriptor.MODE_READ_ONLY)
+
+    /** Merge packaged rows in asset order, keeping the highest weight for each word and reading. */
+    internal fun dictionaryLines(assets: AssetManager): Sequence<String> {
+        val merged = LinkedHashMap<String, Int>()
+        for (asset in listOf("keyboard18/pinyin.table", "keyboard18/extra.table", "keyboard18/english.table")) {
+            assets.open(asset).use { input ->
+                GZIPInputStream(input).bufferedReader(Charsets.UTF_8).forEachLine { line ->
+                    val parts = line.split('\t')
+                    if (parts.size == 3) {
+                        val weight = parts[2].toIntOrNull() ?: 0
+                        val key = parts[0] + "\t" + parts[1]
+                        if (weight > (merged[key] ?: -1)) merged[key] = weight
+                    }
+                }
+            }
+        }
+        return merged.asSequence().map { (key, weight) -> "$key\t$weight" }
+    }
 }

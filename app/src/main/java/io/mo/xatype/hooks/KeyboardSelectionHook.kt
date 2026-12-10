@@ -3,6 +3,7 @@ package io.mo.xatype.hooks
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
+import android.os.Bundle
 import android.util.TypedValue
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostCoroutines
@@ -25,7 +26,8 @@ object KeyboardSelectionHook {
     private const val PREFS = "xatype_keyboard_choice"
     private const val SELECTED = "selected"
     private data class Visibility(val shape: Boolean, val keyboard18: Boolean,
-                                  val legacyShape: Boolean, val legacy18: Boolean, val keyboard14: Boolean)
+                                  val legacyShape: Boolean, val legacy18: Boolean, val keyboard14: Boolean,
+                                  val groupedSettings: Bundle)
     @Volatile private var visibility: Visibility? = null
     @Volatile private var context: Context? = null
     @Volatile private var ready = false
@@ -42,8 +44,12 @@ object KeyboardSelectionHook {
         return Visibility(shape.getBoolean(ShapeStore.SHOW_IN_PICKER) && engineReady,
             keyboard18.getBoolean(Keyboard18Store.SHOW_IN_PICKER) && engineReady && layoutReady,
             shape.getBoolean(ShapeStore.ENABLED), keyboard18.getBoolean(Keyboard18Store.ENABLED),
-            keyboard18.getBoolean(Keyboard18Store.SHOW14_IN_PICKER) && engineReady && layoutReady).also { visibility = it }
+            keyboard18.getBoolean(Keyboard18Store.SHOW14_IN_PICKER) && engineReady && layoutReady,
+            keyboard18).also { visibility = it }
     }
+
+    // Visibility and double-pinyin settings take effect together on IME restart.
+    internal fun groupedSettings(): Bundle = checkNotNull(visibility).groupedSettings
 
     fun selected(ctx: Context): KeyboardChoice {
         if (!ready) return KeyboardChoice.PINYIN
