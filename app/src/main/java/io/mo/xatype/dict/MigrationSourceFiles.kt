@@ -14,13 +14,14 @@ internal class MigrationSourceFiles(context: Context, packageName: String, priva
 
     private val directories: List<String>
 
+    val applicationInfo = try {
+        context.packageManager.getApplicationInfo(packageName, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        error("当前 Android 用户未安装$label")
+    }
+
     init {
-        val info = try {
-            context.packageManager.getApplicationInfo(packageName, 0)
-        } catch (_: PackageManager.NameNotFoundException) {
-            error("当前 Android 用户未安装$label")
-        }
-        val dir = checkNotNull(info.dataDir)
+        val dir = checkNotNull(applicationInfo.dataDir)
         check(dir.matches(Regex("/data/(?:user/[0-9]+|data)/${Regex.escape(packageName)}"))) {
             "${label}数据目录不受支持"
         }

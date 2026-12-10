@@ -25,6 +25,7 @@
         <package android:name="com.sohu.inputmethod.sogou.xiaomi" />
         <package android:name="com.bytedance.android.doubaoime" />
         <package android:name="com.baidu.input" />
+        <package android:name="com.xinshuru.inputmethod" />
         <package android:name="com.miui.phrase" />
         <!-- Provider callers are checked by package; SystemUI reads settings too. -->
         <package android:name="com.android.systemui" />

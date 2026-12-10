@@ -35,6 +35,7 @@ import io.mo.xatype.dict.DoubaoMigrationSource
 import io.mo.xatype.dict.MigrationMailbox
 import io.mo.xatype.dict.MigrationSourcePreview
 import io.mo.xatype.dict.MigrationSourceWord
+import io.mo.xatype.dict.PalmMigrationSource
 import io.mo.xatype.dict.SogouMigrationSource
 import io.mo.xatype.dict.WeTypeMigrationSource
 import java.util.concurrent.Executors
@@ -52,6 +53,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         SOGOU("搜狗候选", "读取搜狗词库", "搜狗输入法"),
         DOUBAO("豆包候选", "读取豆包词库", "豆包输入法", DoubaoMigrationSource::read),
         BAIDU("百度候选", "读取百度词库", "百度输入法", BaiduMigrationSource::read),
+        PALM("手心候选", "读取手心词库", "手心输入法", PalmMigrationSource::read),
         XIAO_AI("小爱词库", "读取小爱词库"),
     }
     private data class Row(val word: String, val detail: String = "", val editable: Boolean = false)
@@ -458,7 +460,10 @@ class DictionaryMigrationActivity : SettingsActivity() {
             styleButton(button, button.isSelected)
         }
         refreshButton.text = page.refreshLabel
-        search.hint = if (page == Page.WECHAT || page == Page.DOUBAO) "搜索词条或拼音" else "搜索词条"
+        search.hint = when (page) {
+            Page.WECHAT, Page.DOUBAO, Page.PALM -> "搜索词条或拼音"
+            else -> "搜索词条"
+        }
         refreshButton.isEnabled = !busy
         val candidateCount = candidates().count()
         val limit = confirmationLimit()
