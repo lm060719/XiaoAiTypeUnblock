@@ -1937,9 +1937,7 @@ object KeyboardStyleV209Hook
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 30 && usesCompositorGlass()) {
-                // OPAQUE_NAVIGATION_BAR | SEMI_TRANSPARENT_NAVIGATION_BAR.
-                // Leave light/dark navigation icon appearance untouched.
-                window.insetsController?.setSystemBarsAppearance(0, 2 or 64)
+                window.clearNavigationBarBackgroundAppearance()
             }
         }
         catch (_: Throwable)

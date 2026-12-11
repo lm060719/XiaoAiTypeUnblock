@@ -56,7 +56,6 @@ object KeyboardStyleHook {
     private val dynamicGlassHeldContentViews = WeakHashMap<View, Boolean>()
     private val compositorGlass = CompositorGlassSurface("h")
     private const val BOTTOM_TRANSITION_GUARD_MS = 420L
-    private const val NAV_BAR_BACKGROUND_APPEARANCE_MASK = 2 or 64
     // na.d is a data-style class whose hashCode includes these mutable fields,
     // so identity keys are required to keep restoration reliable after patching.
     private val originalAppsPanelColors = IdentityHashMap<Any, Map<String, Long>>()
@@ -2544,10 +2543,7 @@ object KeyboardStyleHook {
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             window.decorView.setBackgroundColor(Color.TRANSPARENT)
             if (Build.VERSION.SDK_INT >= 30 && Color.alpha(activeSteadyBottomBarColor) < 255) {
-                window.insetsController?.setSystemBarsAppearance(
-                    0,
-                    NAV_BAR_BACKGROUND_APPEARANCE_MASK
-                )
+                window.clearNavigationBarBackgroundAppearance()
             }
         } catch (_: Throwable) {}
     }
