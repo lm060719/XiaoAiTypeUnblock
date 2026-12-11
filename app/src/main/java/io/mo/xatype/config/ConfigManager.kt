@@ -92,6 +92,7 @@ object ConfigManager {
     const val KEY_MENU_CARD_COLOR = "pref_menu_card_color" // Empty: system color
     const val KEY_CLIPBOARD_CARD_COLOR = "pref_clipboard_card_color" // Empty: system color
     const val KEY_LETTER_KEYCAP_COLOR = "pref_letter_keycap_color" // Empty: system color
+    const val KEY_KEYCAP_STYLES = "pref_keycap_styles"
     const val KEY_KEY_POPUP_BACKGROUND = "pref_key_popup_background"
     const val KEY_KEY_POPUP_SELECTED = "pref_key_popup_selected"
     const val KEY_KEY_POPUP_TEXT = "pref_key_popup_text"
@@ -323,6 +324,7 @@ object ConfigManager {
     fun getMenuCardColor() = string(KEY_MENU_CARD_COLOR)
     fun getClipboardCardColor() = string(KEY_CLIPBOARD_CARD_COLOR)
     fun getLetterKeycapColor() = string(KEY_LETTER_KEYCAP_COLOR)
+    fun getKeycapStyles() = string(KEY_KEYCAP_STYLES)
     fun getKeyPopupBackground() = string(KEY_KEY_POPUP_BACKGROUND)
     fun getKeyPopupSelected() = string(KEY_KEY_POPUP_SELECTED)
     fun getKeyPopupText() = string(KEY_KEY_POPUP_TEXT)

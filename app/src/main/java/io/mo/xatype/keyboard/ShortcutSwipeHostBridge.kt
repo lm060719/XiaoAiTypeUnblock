@@ -58,11 +58,20 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
     fun actionKey(source: Any, action: String) = keys.actionKey(source, action)
     fun dispatch(target: Any, key: Any) { invoke.invoke(target, key) }
     fun view(composer: Any): View = readLocal.invoke(composer, localView) as View
-    fun progressState(): Any = checkNotNull(stateFactory.invoke(null, 0f, policy))
-    fun progress(value: Any) = (getValue.invoke(value) as Number).toFloat()
-    fun progress(value: Any, progress: Float) { setValue.invoke(value, progress) }
+    internal fun mutableState(initial: Any?): Any = checkNotNull(stateFactory.invoke(null, initial, policy))
+    internal fun stateValue(state: Any): Any? = getValue.invoke(state)
+    internal fun stateValue(state: Any, value: Any?) { setValue.invoke(state, value) }
+    fun progressState(): Any = mutableState(0f)
+    fun progress(value: Any) = (stateValue(value) as Number).toFloat()
+    fun progress(value: Any, progress: Float) { stateValue(value, progress) }
     fun argb(value: Long) = argb.invoke(null, value) as Int
     fun drawContent(value: Any) { content.invoke(value) }
+    internal fun hostCanvas(value: Any): Canvas =
+        nativeCanvas.get(canvasGetter.invoke(context.invoke(value))) as Canvas
+    internal fun drawBounds(value: Any, target: RectF) {
+        val size = drawSize.invoke(value) as Long
+        target.set(0f, 0f, Float.fromBits((size shr 32).toInt()), Float.fromBits(size.toInt()))
+    }
 
     private fun function(block: (Any) -> Unit): Any = Proxy.newProxyInstance(loader, arrayOf(callback)) { proxy, method, args ->
         when (abi.canonical(method)) {

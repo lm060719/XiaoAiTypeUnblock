@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import io.mo.xatype.config.AppearancePresetStore
 import io.mo.xatype.config.AppearanceSchemeFile
 import java.util.concurrent.Executors
 
@@ -23,18 +24,20 @@ class AppearanceSchemeTransfer : ViewModel() {
         private set
 
     fun importFile(context: Context, uri: Uri) {
-        val resolver = context.applicationContext.contentResolver
+        val app = context.applicationContext
+        val resolver = app.contentResolver
         submit("导入") {
             val input = resolver.openInputStream(uri) ?: error("无法读取所选文件")
-            Result.Imported(input.use { AppearanceSchemeFile.read(it) })
+            Result.Imported(input.use { AppearanceSchemeFile.read(app, it) })
         }
     }
 
-    fun exportFile(context: Context, uri: Uri, content: String) {
-        val resolver = context.applicationContext.contentResolver
+    fun exportFile(context: Context, uri: Uri, scheme: AppearancePresetStore.Scheme) {
+        val app = context.applicationContext
+        val resolver = app.contentResolver
         submit("导出") {
             val output = resolver.openOutputStream(uri, "wt") ?: error("无法写入所选文件")
-            output.bufferedWriter(Charsets.UTF_8).use { it.write(content) }
+            output.use { AppearanceSchemeFile.write(app, it, scheme) }
             Result.Exported
         }
     }

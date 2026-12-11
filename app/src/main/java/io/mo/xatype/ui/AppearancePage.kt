@@ -2,6 +2,7 @@ package io.mo.xatype.ui
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -41,6 +42,7 @@ import io.mo.xatype.config.AppearanceSchemeFile
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.hooks.BackgroundOpacity
 import io.mo.xatype.hooks.GlassRim
+import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.ui.KeyboardPreviewView.Focus
 
 /**
@@ -90,6 +92,10 @@ class AppearancePage(
     private val schemeTransfer = ViewModelProvider(activity)[AppearanceSchemeTransfer::class.java]
     private var pickingSchemeImport = savedInstanceState?.getBoolean(STATE_IMPORT_PICKER) ?: false
     private var pendingSchemeExport = savedInstanceState?.getString(STATE_EXPORT_CONTENT)
+    private val openKeycapEditor = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refresh()
+        if (it.resultCode == android.app.Activity.RESULT_OK) onConfigChanged()
+    }
     private val openSchemeFile = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pickingSchemeImport = false
         if (uri != null) {
@@ -99,13 +105,18 @@ class AppearancePage(
     }
     private val createSchemeFile = activity.registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        val content = pendingSchemeExport
+    ) { uri -> exportTo(uri) }
+    private val createSchemeArchive = activity.registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri -> exportTo(uri) }
+
+    private fun exportTo(uri: android.net.Uri?) {
+        val id = pendingSchemeExport
         pendingSchemeExport = null
-        if (uri != null && content != null) {
-            Toast.makeText(this, "正在导出配置…", Toast.LENGTH_SHORT).show()
-            schemeTransfer.exportFile(this, uri, content)
-        }
+        if (uri == null || id == null) return
+        val scheme = AppearancePresetStore.saved(prefs).firstOrNull { it.id == id } ?: return
+        Toast.makeText(this, "正在导出配置…", Toast.LENGTH_SHORT).show()
+        schemeTransfer.exportFile(this, uri, scheme)
     }
 
     // Profile writes go to the same file, so one listener covers both profiles.
@@ -299,13 +310,17 @@ class AppearancePage(
             }, ::buildScrimPanel)
         ))
 
-        section(root, "键帽", listOf(
-            colorOption("字母键键帽颜色", Focus.LETTER_KEY,
-                ConfigManager.KEY_LETTER_KEYCAP_COLOR, ConfigManager.KEY_LETTER_KEYCAP_OPACITY, "#FFFFFF",
-                "原生"),
-            colorOption("功能键键帽颜色", Focus.FUNCTION_KEY,
-                ConfigManager.KEY_FUNCTION_KEYCAP_COLOR, ConfigManager.KEY_FUNCTION_KEYCAP_OPACITY, "#FFFFFF",
-                "原生")
+        kit.group(root, "键帽", listOf(
+            kit.navRow("键帽样式", R.drawable.ic_nav_keyboard, summary = "形状、背景图片、配色与字标") {
+                if (officialAppearance()) {
+                    Toast.makeText(this, "请先切换到可编辑的外观预设", Toast.LENGTH_SHORT).show()
+                } else if (!styleSwitch.isChecked) {
+                    Toast.makeText(this, "请先启用键盘外观个性化", Toast.LENGTH_SHORT).show()
+                } else {
+                    openKeycapEditor.launch(Intent(activity, KeycapEditorActivity::class.java)
+                        .putExtra(AppearanceProfiles.EXTRA_DARK, editingDark))
+                }
+            }
         ))
 
         section(root, "按键提示与选择框", listOf(
@@ -509,9 +524,10 @@ class AppearancePage(
     private fun exportScheme(scheme: AppearancePresetStore.Scheme) {
         if (schemeTransferPending()) return
         runCatching {
-            // Export the saved archive, even if the live appearance has changed since saving.
-            pendingSchemeExport = AppearanceSchemeFile.encode(scheme)
-            createSchemeFile.launch(AppearanceSchemeFile.fileName(scheme.name))
+            val withImages = AppearanceSchemeFile.imageIds(scheme.snapshot).isNotEmpty()
+            pendingSchemeExport = scheme.id
+            val fileName = AppearanceSchemeFile.fileName(scheme.name, withImages)
+            if (withImages) createSchemeArchive.launch(fileName) else createSchemeFile.launch(fileName)
         }.onFailure {
             pendingSchemeExport = null
             Toast.makeText(this, "无法导出配置：${it.message ?: "请重试"}", Toast.LENGTH_LONG).show()
@@ -854,6 +870,7 @@ class AppearancePage(
             syncingStyleSwitch = false
         }
         preview.style = style
+        preview.keycapStyles = KeycapStyles.decode(stylePrefs().getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty())
         previewTitle.text = if (editingDark) "深色预览" else "浅色预览"
         rows.forEach { row ->
             val locked = lockedByOfficial(row.option)

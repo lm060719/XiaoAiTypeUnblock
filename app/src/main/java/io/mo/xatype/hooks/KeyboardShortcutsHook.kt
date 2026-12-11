@@ -170,6 +170,9 @@ object KeyboardShortcutsHook {
             handwriting != null && supported == true && ConfigManager.isKeyboardHandwritingEnabled()
         }, suppress = { handwriting?.suppressing == true })
         swipe!!.install(module, loader)
+        runCatching {
+            KeycapStyleHook.install(module, loader) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
+        }.onFailure { XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it) }
         XposedUtils.log(module, "Independent downward swipe shortcut hooks installed (resolved ABI)")
     }
 

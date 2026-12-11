@@ -150,6 +150,7 @@ object ConfigSchema {
         add(Text(ConfigManager.KEY_MENU_CARD_COLOR, "", P))
         add(Text(ConfigManager.KEY_CLIPBOARD_CARD_COLOR, "", P, fallback = ConfigManager.KEY_MENU_CARD_COLOR))
         add(Text(ConfigManager.KEY_LETTER_KEYCAP_COLOR, "", P))
+        add(Text(ConfigManager.KEY_KEYCAP_STYLES, "", P))
         add(Text(ConfigManager.KEY_KEY_POPUP_BACKGROUND, "", P))
         add(Text(ConfigManager.KEY_KEY_POPUP_SELECTED, "", P))
         add(Text(ConfigManager.KEY_KEY_POPUP_TEXT, "", P))

@@ -13,6 +13,8 @@ import io.mo.xatype.compat.AdaptationStatus
 import io.mo.xatype.config.AppearanceProfiles
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.config.ConfigSchema
+import io.mo.xatype.keyboard.KeycapImages
+import io.mo.xatype.keyboard.KeycapStyles
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,6 +31,9 @@ class LogContentProvider : ContentProvider() {
         const val METHOD_SET_ONE_HAND = "set_one_hand"
         const val BG_IMAGE_FILENAME = "bg_image.png"
         private const val BG_IMAGE_PATH = "/$BG_IMAGE_FILENAME"
+        private const val KEYCAP_IMAGES_PATH = "keycaps"
+        internal fun keycapUri(id: String): Uri = CONTENT_URI.buildUpon()
+            .appendPath(KEYCAP_IMAGES_PATH).appendPath(id).build()
     }
 
     /** Held here because SharedPreferences only keeps weak references to listeners. */
@@ -75,6 +80,7 @@ class LogContentProvider : ContentProvider() {
             if (android.os.Binder.getCallingUid() != android.os.Process.myUid() &&
                 !ProviderAccess.isAllowed(ctx, android.os.Binder.getCallingUid(), ProviderAccess.IME_ONLY)) {
                 remove(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES)
+                remove(ConfigManager.KEY_KEYCAP_STYLES)
             }
         }
     }
@@ -97,17 +103,25 @@ class LogContentProvider : ContentProvider() {
             .edit().putString(reported, json.toString()).apply()
     }
 
-    /** Only the keyboard background image, read-only, and only for the input method. */
+    /** Read-only keyboard images for the input method. */
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         ProviderAccess.require(context, ProviderAccess.IME_ONLY)
-        if (uri.path != BG_IMAGE_PATH || mode != "r") throw FileNotFoundException("Read-only background image URI required")
-        val file = File(checkNotNull(context).filesDir, BG_IMAGE_FILENAME)
+        val ctx = checkNotNull(context)
+        if (mode != "r") throw FileNotFoundException("Read-only background image URI required")
+        val segments = uri.pathSegments
+        val file = when {
+            uri.path == BG_IMAGE_PATH -> File(ctx.filesDir, BG_IMAGE_FILENAME)
+            segments.size == 2 && segments.first() == KEYCAP_IMAGES_PATH && KeycapStyles.isImageId(segments.last()) ->
+                KeycapImages.file(ctx, segments.last())
+            else -> throw FileNotFoundException("Unknown keyboard image")
+        }
         if (!file.isFile || !file.canRead()) throw FileNotFoundException("No background image")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
-    override fun getType(uri: Uri): String? = if (uri.path == BG_IMAGE_PATH) "image/png" else null
+    override fun getType(uri: Uri): String? = if (uri.path == BG_IMAGE_PATH ||
+        uri.pathSegments.firstOrNull() == KEYCAP_IMAGES_PATH) "image/png" else null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0

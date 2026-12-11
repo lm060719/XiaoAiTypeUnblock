@@ -1,0 +1,206 @@
+package io.mo.xatype.keyboard
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import androidx.core.graphics.ColorUtils
+import io.mo.xatype.hooks.KeyboardContrast
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Canvas geometry is shared by the editor and the host. The bounds are the visible key, in pixels. */
+internal class KeycapDrawing {
+    val outline = Path()
+    private val baseBounds = RectF()
+    private val bounds = RectF()
+    private val imageBounds = RectF()
+    private val imageClip = RectF()
+    private val shaderMatrix = Matrix()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val radii = FloatArray(8)
+
+    fun geometry(base: RectF, shape: KeycapShape?, nativeRadius: Float) {
+        baseBounds.set(base)
+        bounds.set(base)
+        outline.rewind()
+        if (shape == null) {
+            val radius = nativeRadius.coerceIn(0f, min(bounds.width(), bounds.height()) / 2)
+            outline.addRoundRect(bounds, radius, radius, Path.Direction.CW)
+            return
+        }
+        val w = base.width() / 100f
+        val h = base.height() / 100f
+        val inset = shape.insets
+        bounds.set(base.left + w * inset.left, base.top + h * inset.top,
+            base.right - w * inset.right, base.bottom - h * inset.bottom)
+        val half = min(bounds.width(), bounds.height()) / 2
+        when (shape.outline) {
+            KeycapOutline.RECTANGLE -> outline.addRect(bounds, Path.Direction.CW)
+            KeycapOutline.CAPSULE -> outline.addRoundRect(bounds, half, half, Path.Direction.CW)
+            KeycapOutline.OVAL -> outline.addOval(bounds, Path.Direction.CW)
+            KeycapOutline.ROUNDED, KeycapOutline.CUT -> {
+                val corners = shape.corners
+                setRadius(0, corners.topLeft, half)
+                setRadius(2, corners.topRight, half)
+                setRadius(4, corners.bottomRight, half)
+                setRadius(6, corners.bottomLeft, half)
+                if (shape.outline == KeycapOutline.ROUNDED) outline.addRoundRect(bounds, radii, Path.Direction.CW)
+                else cutCorners()
+            }
+        }
+    }
+
+    private fun setRadius(index: Int, percent: Int, half: Float) {
+        radii[index] = half * percent / 100f
+        radii[index + 1] = radii[index]
+    }
+
+    private fun cutCorners() {
+        val tl = radii[0]
+        val tr = radii[2]
+        val br = radii[4]
+        val bl = radii[6]
+        outline.moveTo(bounds.left + tl, bounds.top)
+        outline.lineTo(bounds.right - tr, bounds.top)
+        outline.lineTo(bounds.right, bounds.top + tr)
+        outline.lineTo(bounds.right, bounds.bottom - br)
+        outline.lineTo(bounds.right - br, bounds.bottom)
+        outline.lineTo(bounds.left + bl, bounds.bottom)
+        outline.lineTo(bounds.left, bounds.bottom - bl)
+        outline.lineTo(bounds.left, bounds.top + tl)
+        outline.close()
+    }
+
+    fun fill(canvas: Canvas, background: KeycapBackground?, bitmap: Bitmap?, native: Int, amount: Float = 1f,
+             nativeGradient: Int? = null) {
+        if (amount <= 0f || background?.fill == KeycapFill.CLEAR) return
+        if (background?.fill == KeycapFill.IMAGE && bitmap != null) {
+            imageGeometry(background, bitmap)
+            shaderMatrix.setScale(imageBounds.width() / bitmap.width, imageBounds.height() / bitmap.height)
+            shaderMatrix.postTranslate(imageBounds.left, imageBounds.top)
+            paint.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(shaderMatrix)
+            }
+            paint.alpha = (255 * amount * background.opacity / 100).roundToInt()
+            // The path is the mask, including its anti-aliased edge.
+            val saved = canvas.save()
+            try {
+                canvas.clipRect(imageClip)
+                canvas.drawPath(outline, paint)
+            } finally {
+                canvas.restoreToCount(saved)
+            }
+            paint.shader = null
+            return
+        }
+        val color = if (background?.fill == KeycapFill.SOLID) background.color else native
+        val opacity = if (background?.fill == KeycapFill.SOLID) background.opacity else 100
+        if (nativeGradient != null && background?.fill != KeycapFill.SOLID) {
+            paint.color = Color.WHITE
+            paint.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
+                withAlpha(native, 100, amount), withAlpha(nativeGradient, 100, amount), Shader.TileMode.CLAMP)
+            canvas.drawPath(outline, paint)
+            paint.shader = null
+            return
+        }
+        paint.color = withAlpha(color, opacity, amount)
+        canvas.drawPath(outline, paint)
+    }
+
+    fun labelColor(style: KeycapStyle, bitmap: Bitmap?, native: Int, surface: Int, normalText: Int): Int {
+        val label = style.label?.mode ?: if (style.background?.fill == KeycapFill.IMAGE ||
+            style.background?.fill == KeycapFill.SOLID) KeycapText.AUTO else KeycapText.DEFAULT
+        return when (label) {
+            KeycapText.DEFAULT -> normalText
+            KeycapText.CUSTOM -> style.label?.color ?: normalText
+            KeycapText.AUTO -> {
+                val background = style.background
+                val sample = when (background?.fill) {
+                    KeycapFill.SOLID -> background.color
+                    KeycapFill.CLEAR -> Color.TRANSPARENT
+                    KeycapFill.IMAGE -> if (bitmap != null) sampleImage(background, bitmap, surface) else native
+                    else -> native
+                }
+                val opacity = if (background?.fill == KeycapFill.IMAGE || background?.fill == KeycapFill.SOLID)
+                    background.opacity else 100
+                val composed = KeyboardContrast.opaqueOver(withAlpha(sample, opacity, 1f), surface)
+                if (ColorUtils.calculateContrast(Color.WHITE, composed) > ColorUtils.calculateContrast(Color.BLACK, composed))
+                    Color.WHITE else Color.BLACK
+            }
+        }
+    }
+
+    private fun sampleImage(background: KeycapBackground, bitmap: Bitmap, surface: Int): Int {
+        imageGeometry(background, bitmap)
+        var r = 0
+        var g = 0
+        var b = 0
+        for (row in -1..1) {
+            val y = bounds.centerY() + row * bounds.height() * .1f
+            val iy = ((y - imageBounds.top) / imageBounds.height() * bitmap.height).toInt()
+            for (column in -1..1) {
+                val x = bounds.centerX() + column * bounds.width() * .1f
+                val ix = ((x - imageBounds.left) / imageBounds.width() * bitmap.width).toInt()
+                val color = if (imageClip.contains(x, y) && ix in 0 until bitmap.width && iy in 0 until bitmap.height)
+                    KeyboardContrast.opaqueOver(bitmap.getPixel(ix, iy), surface) else surface
+                r += Color.red(color)
+                g += Color.green(color)
+                b += Color.blue(color)
+            }
+        }
+        return Color.rgb(r / 9, g / 9, b / 9)
+    }
+
+    private fun imageGeometry(background: KeycapBackground, bitmap: Bitmap) {
+        background.slice?.let {
+            slicedGeometry(background, bitmap, it)
+            return
+        }
+        val scaleX = bounds.width() / bitmap.width
+        val scaleY = bounds.height() / bitmap.height
+        val scale = (if (background.fillBounds) max(scaleX, scaleY) else min(scaleX, scaleY)) *
+            background.zoom / 100f
+        val w = bitmap.width * scale
+        val h = bitmap.height * scale
+        val dx = (if (background.fillBounds) max(0f, w - bounds.width()) else max(w, bounds.width())) *
+            background.x / 200f
+        val dy = (if (background.fillBounds) max(0f, h - bounds.height()) else max(h, bounds.height())) *
+            background.y / 200f
+        val left = bounds.centerX() - w / 2 + dx
+        val top = bounds.centerY() - h / 2 + dy
+        imageBounds.set(left, top, left + w, top + h)
+        imageClip.set(imageBounds)
+    }
+
+    private fun slicedGeometry(background: KeycapBackground, bitmap: Bitmap, slice: KeycapImageSlice) {
+        val sourceX = bitmap.width.toFloat() / KeycapImageSlice.SCALE
+        val sourceY = bitmap.height.toFloat() / KeycapImageSlice.SCALE
+        val sourceW = (slice.right - slice.left) * sourceX
+        val sourceH = (slice.bottom - slice.top) * sourceY
+        val zoom = background.zoom / 100f
+        val fit = min(baseBounds.width() / sourceW, baseBounds.height() / sourceH) * zoom
+        val w = if (background.fillBounds) baseBounds.width() * zoom else sourceW * fit
+        val h = if (background.fillBounds) baseBounds.height() * zoom else sourceH * fit
+        val dx = max(0f, w - baseBounds.width()) * background.x / 200f
+        val dy = max(0f, h - baseBounds.height()) * background.y / 200f
+        val left = baseBounds.centerX() - w / 2 + dx
+        val top = baseBounds.centerY() - h / 2 + dy
+        imageClip.set(left, top, left + w, top + h)
+        val scaleX = w / sourceW
+        val scaleY = h / sourceH
+        val bitmapX = left - slice.left * sourceX * scaleX
+        val bitmapY = top - slice.top * sourceY * scaleY
+        imageBounds.set(bitmapX, bitmapY, bitmapX + bitmap.width * scaleX, bitmapY + bitmap.height * scaleY)
+    }
+
+    private fun withAlpha(color: Int, percent: Int, amount: Float): Int =
+        (color and 0x00ffffff) or ((Color.alpha(color) * percent / 100f * amount).roundToInt() shl 24)
+}

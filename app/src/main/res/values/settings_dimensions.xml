@@ -14,6 +14,10 @@
     <dimen name="settings_divider_height">1dp</dimen>
     <dimen name="key_positions_selected_stroke">2dp</dimen>
     <dimen name="key_positions_hinted_height">64dp</dimen>
+    <dimen name="keycap_edit_preview_height">112dp</dimen>
+    <dimen name="keycap_edit_preview_width">192dp</dimen>
+    <dimen name="keycap_edit_handle_radius">5dp</dimen>
+    <dimen name="keycap_color_wheel_size">172dp</dimen>
 
     <!-- Spacing on a 4dp grid -->
     <dimen name="space_xs">4dp</dimen>

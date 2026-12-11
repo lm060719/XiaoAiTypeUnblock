@@ -20,6 +20,12 @@ import io.mo.xatype.hooks.BackgroundOpacity
 import io.mo.xatype.hooks.GlassRim
 import io.mo.xatype.hooks.KeyboardContrast
 import io.mo.xatype.hooks.ReadabilityScrim
+import io.mo.xatype.keyboard.KeycapDrawing
+import io.mo.xatype.keyboard.KeycapImages
+import io.mo.xatype.keyboard.KeycapKeys
+import io.mo.xatype.keyboard.KeycapLayout
+import io.mo.xatype.keyboard.KeycapStyles
+import io.mo.xatype.keyboard.PositionKeyCode
 
 /**
  * A drawn approximation of the keyboard for the appearance page. It mirrors
@@ -67,8 +73,12 @@ class KeyboardPreviewView @JvmOverloads constructor(
 
     var focus = Focus.NONE
         set(value) { field = value; invalidate() }
+    internal var keycapStyles = KeycapStyles()
+        set(value) { field = value; invalidate() }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val keycapDrawing = KeycapDrawing()
+    private val keycapImages = KeycapImages.Cache(context)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val rect = RectF()
@@ -231,12 +241,41 @@ class KeyboardPreviewView @JvmOverloads constructor(
 
     private fun drawLabel(
         canvas: Canvas, label: String, cx: Float, cy: Float, size: Float,
-        bold: Boolean = false, color: Int = labelShade(Focus.TEXT)
+        bold: Boolean = false, color: Int = labelShade(Focus.TEXT), outline: Boolean = false
     ) {
-        text.color = color
         text.textSize = size
         text.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        canvas.drawText(label, cx, cy - (text.descent() + text.ascent()) / 2, text)
+        val baseline = cy - (text.descent() + text.ascent()) / 2
+        if (outline) {
+            text.color = if (KeyboardContrast.isDark(color)) Color.WHITE else Color.BLACK
+            text.style = Paint.Style.STROKE
+            text.strokeWidth = dp(1.5f)
+            canvas.drawText(label, cx, baseline, text)
+            text.style = Paint.Style.FILL
+        }
+        text.color = color
+        canvas.drawText(label, cx, baseline, text)
+    }
+
+    private fun drawKeyAndLabel(canvas: Canvas, label: String, code: Int, l: Float, t: Float, r: Float, b: Float,
+                                color: Int, region: Focus, labelSize: Float, defaultLabel: Int, letter: Boolean = false) {
+        val id = KeycapKeys.id(KeycapLayout.QWERTY, code, "")!!
+        val keyStyle = if (custom) keycapStyles.resolve(id, letter) else null
+        if (keyStyle == null || keyStyle.empty || !lit(region)) {
+            drawKey(canvas, l, t, r, b, color, region)
+            drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize, color = defaultLabel)
+            return
+        }
+        rect.set(l, t, r, b)
+        if (rect.isEmpty) return
+        val background = keyStyle.background
+        val image = keycapImages.get(background?.image)
+        keycapDrawing.geometry(rect, keyStyle.shape, dp(6f))
+        keycapDrawing.fill(canvas, background, image, color)
+        val surface = KeyboardContrast.opaqueOver(surfaceColor(), nativeSurface)
+        val keyLabel = labelShade(Focus.TEXT, keycapDrawing.labelColor(keyStyle, image, color, surface, keyLabelColor()))
+        drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize, color = keyLabel,
+            outline = keyStyle.label?.outline == true)
     }
 
     private fun drawKey(canvas: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, region: Focus) {
@@ -293,47 +332,47 @@ class KeyboardPreviewView @JvmOverloads constructor(
             val (t, b) = row(index)
             keys.forEachIndexed { i, c ->
                 val l = startX + i * (keyW + gap)
-                drawKey(canvas, l, t, l + keyW, b, letter, Focus.LETTER_KEY)
-                drawLabel(canvas, c.toString(), l + keyW / 2, (t + b) / 2, labelSize, color = keyLabel)
+                drawKeyAndLabel(canvas, c.toString(), c.code, l, t, l + keyW, b, letter, Focus.LETTER_KEY,
+                    labelSize, keyLabel, letter = true)
             }
         }
 
-        fun functionKey(label: String, index: Int, l: Float, r: Float) {
+        fun functionKey(label: String, code: Int, index: Int, l: Float, r: Float) {
             val (t, b) = row(index)
-            drawKey(canvas, l, t, r, b, function, Focus.FUNCTION_KEY)
-            drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize * 0.78f, color = keyLabel)
+            drawKeyAndLabel(canvas, label, code, l, t, r, b, function, Focus.FUNCTION_KEY, labelSize * 0.78f, keyLabel)
         }
 
         letters("QWERTYUIOP", 0, pad)
         letters("ASDFGHJKL", 1, pad + (keyW + gap) / 2)
         val wide = keyW * 1.5f + gap / 2
-        functionKey("分词", 2, pad, pad + wide)
+        functionKey("分词", PositionKeyCode.SHIFT, 2, pad, pad + wide)
         letters("ZXCVBNM", 2, pad + wide + gap)
-        functionKey("⌫", 2, w - pad - wide, w - pad)
+        functionKey("⌫", PositionKeyCode.DELETE, 2, w - pad - wide, w - pad)
 
         val (t, b) = row(3)
         var x = pad
         listOf("符", "123", "，").forEach { label ->
             if (label == "，") {
-                drawKey(canvas, x, t, x + keyW, b, letter, Focus.LETTER_KEY)
-                drawLabel(canvas, label, x + keyW / 2, (t + b) / 2, labelSize, color = keyLabel)
+                drawKeyAndLabel(canvas, label, PositionKeyCode.COMMA, x, t, x + keyW, b, letter,
+                    Focus.LETTER_KEY, labelSize, keyLabel)
             } else {
-                functionKey(label, 3, x, x + keyW * 1.2f)
+                val code = if (label == "123") PositionKeyCode.NUMBERS else PositionKeyCode.SYMBOLS
+                functionKey(label, code, 3, x, x + keyW * 1.2f)
                 x += keyW * 0.2f
             }
             x += keyW + gap
         }
         val enterW = keyW * 1.9f
         val spaceR = w - pad - enterW - gap * 3 - keyW * 2.2f
-        drawKey(canvas, x, t, spaceR, b, letter, Focus.LETTER_KEY)
-        drawLabel(canvas, "空格", (x + spaceR) / 2, (t + b) / 2, labelSize * 0.78f, color = keyLabel)
+        drawKeyAndLabel(canvas, "空格", PositionKeyCode.SPACE, x, t, spaceR, b, letter, Focus.LETTER_KEY,
+            labelSize * 0.78f, keyLabel)
         x = spaceR + gap
-        drawKey(canvas, x, t, x + keyW, b, letter, Focus.LETTER_KEY)
-        drawLabel(canvas, "。", x + keyW / 2, (t + b) / 2, labelSize, color = keyLabel)
+        drawKeyAndLabel(canvas, "。", PositionKeyCode.PERIOD, x, t, x + keyW, b, letter, Focus.LETTER_KEY,
+            labelSize, keyLabel)
         x += keyW + gap
-        functionKey("中/英", 3, x, x + keyW * 1.2f)
+        functionKey("中/英", PositionKeyCode.LANGUAGE, 3, x, x + keyW * 1.2f)
         x += keyW * 1.2f + gap
-        functionKey("发送", 3, x, w - pad)
+        functionKey("发送", PositionKeyCode.ENTER, 3, x, w - pad)
     }
 
     private fun drawKeyPopup(canvas: Canvas, w: Float, h: Float, top: Float) {

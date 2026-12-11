@@ -588,6 +588,9 @@ object KeyboardStyleV209Hook
         }
     }
 
+    internal fun originalKeycapColor(palette: Any, field: String): Long? =
+        synchronized(originalPaletteColors) { originalPaletteColors[palette]?.get(field) }
+
     private fun restorePalette(palette: Any)
     {
         originalPaletteColors[palette]?.forEach { (name, value) ->
