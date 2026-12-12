@@ -6,6 +6,35 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun editingSelectedShapesUsesEachKeysOwnEffectiveGeometryAndKeepsOtherProperties() {
+        val q = "QWERTY:113"
+        val w = "QWERTY:119"
+        val enter = "QWERTY:-6"
+        val letterGroup = KeycapShape(KeycapOutline.ROUNDED, KeycapEdges(20, 25, 30, 35))
+        val functionGroup = KeycapShape(KeycapOutline.CUT, insets = KeycapInsets(top = 17, left = 14))
+        val label = KeycapLabel(KeycapText.CUSTOM, 0xff222222.toInt())
+        val image = KeycapBackground(KeycapFill.IMAGE, image = "a".repeat(64),
+            slice = KeycapImageSlice(300, 200, 1100, 2400))
+        val styles = KeycapStyles()
+            .with(KeycapStyles.LETTERS, KeycapStyle(shape = letterGroup))
+            .with(KeycapStyles.FUNCTIONS, KeycapStyle(shape = functionGroup))
+            .with(q, KeycapStyle(background = image, label = label))
+            .with(w, KeycapStyle(shape = KeycapShape(KeycapOutline.OVAL)))
+            .with(enter, KeycapStyle(pressed = KeycapBackground(KeycapFill.CLEAR)))
+        val selection = linkedMapOf(q to true, enter to false)
+
+        val edited = styles.editShapes(selection) { shape ->
+            checkNotNull(shape).copy(insets = shape.insets.copy(right = 12))
+        }
+
+        assertEquals(styles.get(q).copy(shape = letterGroup.copy(insets = KeycapInsets(right = 12))), edited.get(q))
+        assertEquals(styles.get(enter).copy(shape = functionGroup.copy(insets = functionGroup.insets.copy(right = 12))),
+            edited.get(enter))
+        assertEquals(styles.get(w), edited.get(w))
+        assertEquals(styles, edited.editShapes(selection) { null })
+    }
+
+    @Test
     fun individualPropertiesInheritIndependentlyAndResetToGroup() {
         val id = "QWERTY:113"
         val groupShape = KeycapShape(KeycapOutline.CUT, KeycapEdges(0, 35, 100, 70))

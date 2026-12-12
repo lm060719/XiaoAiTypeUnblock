@@ -70,6 +70,8 @@ class KeycapEditorActivity : SettingsActivity() {
     private var layout = KeycapLayout.QWERTY
     private var target = letters
     private var section = Section.SHAPE
+    private var selectingShapes = false
+    private val shapeSelection = linkedMapOf<String, Target>()
     private var pressed = false
     private var linked = true
     private var dirty = false
@@ -107,6 +109,10 @@ class KeycapEditorActivity : SettingsActivity() {
         layout = savedInstanceState?.getString("layout")?.let(KeycapLayout::valueOf) ?: layout
         section = savedInstanceState?.getString("section")?.let(Section::valueOf) ?: section
         target = savedInstanceState?.getString("target")?.let(::findTarget) ?: letters
+        selectingShapes = savedInstanceState?.getBoolean("selectingShapes") ?: false
+        savedInstanceState?.getStringArrayList("shapeSelection").orEmpty().mapNotNull(::findTarget)
+            .filter { !it.group && it.id.startsWith("${layout.name}:") }
+            .associateByTo(shapeSelection, Target::id)
         pressed = savedInstanceState?.getBoolean("pressed") ?: false
         linked = savedInstanceState?.getBoolean("linked", true) ?: true
         needsRestart = savedInstanceState?.getBoolean("restart") ?: false
@@ -141,16 +147,19 @@ class KeycapEditorActivity : SettingsActivity() {
         kit.group(body, null, listOf(
             kit.navRow("键盘布局", R.drawable.ic_nav_keyboard, value = layoutValue) {
                 options("键盘布局", KeycapLayout.entries.map(KeycapLayout::title), layout.ordinal) { index ->
-                    layout = KeycapLayout.entries[index]
-                    if (!target.group) target = letters
+                    val next = KeycapLayout.entries[index]
+                    if (layout != next) {
+                        layout = next
+                        shapeSelection.clear()
+                        if (!target.group) target = letters
+                    }
                     layoutValue.text = layout.title
                     showKeyboard()
                     showPanel()
                 }
             },
             kit.navRow("选择单个按键") {
-                val keys = (layoutRows().flatten().filterNotNull().map { keyTarget(it) } +
-                    styles.configuredKeys(layout).mapNotNull(::findTarget)).distinctBy(Target::id)
+                val keys = availableKeys()
                 options("选择单个按键", keys.map(Target::name) + "输入其他按键",
                     keys.indexOfFirst { it.id == target.id }) { if (it == keys.size) enterKey() else select(keys[it]) }
             },
@@ -237,6 +246,8 @@ class KeycapEditorActivity : SettingsActivity() {
         outState.putString("layout", layout.name)
         outState.putString("section", section.name)
         outState.putString("target", target.id)
+        outState.putBoolean("selectingShapes", selectingShapes)
+        outState.putStringArrayList("shapeSelection", ArrayList(shapeSelection.keys))
         outState.putBoolean("pressed", pressed)
         outState.putBoolean("linked", linked)
         outState.putBoolean("restart", needsRestart)
@@ -312,9 +323,52 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun select(item: Target) {
         save()
+        selectingShapes = false
+        shapeSelection.clear()
         target = item
         showPanel()
         SettingsKit.tickHaptic(selection)
+    }
+
+    private fun availableKeys() = (layoutRows().flatten().filterNotNull().map { keyTarget(it) } +
+        styles.configuredKeys(layout).mapNotNull(::findTarget)).distinctBy(Target::id)
+
+    private fun toggleMultiSelect() {
+        if (selectingShapes) {
+            select(shapeSelection.values.lastOrNull() ?: target)
+            return
+        }
+        save()
+        selectingShapes = true
+        section = Section.SHAPE
+        if (!target.group) shapeSelection[target.id] = target
+        showPanel()
+        SettingsKit.tickHaptic(selection)
+    }
+
+    private fun selectTile(item: Target) {
+        if (!selectingShapes) {
+            select(item)
+            return
+        }
+        save()
+        if (shapeSelection.remove(item.id) == null) shapeSelection[item.id] = item
+        showPanel()
+        SettingsKit.tickHaptic(selection)
+    }
+
+    private fun chooseShapeKeys() {
+        val keys = (availableKeys() + shapeSelection.values).distinctBy(Target::id)
+        val checked = BooleanArray(keys.size) { keys[it].id in shapeSelection }
+        AlertDialog.Builder(this).setTitle("选择键帽")
+            .setMultiChoiceItems(keys.map(Target::name).toTypedArray(), checked) { _, index, value ->
+                checked[index] = value
+            }.setNegativeButton("取消", null)
+            .setPositiveButton("确定") { _, _ ->
+                shapeSelection.clear()
+                keys.filterIndexed { index, _ -> checked[index] }.associateByTo(shapeSelection, Target::id)
+                showPanel()
+            }.show()
     }
 
     private fun showKeyboard() {
@@ -335,8 +389,10 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun showPanel() {
         groupButtons.removeAllViews()
-        groupButtons.addView(tab(letters.name, target == letters) { select(letters) }, weighted())
-        groupButtons.addView(tab(functions.name, target == functions) { select(functions) }, weighted())
+        groupButtons.addView(tab(letters.name, !selectingShapes && target == letters) { select(letters) }, weighted())
+        groupButtons.addView(tab(functions.name, !selectingShapes && target == functions) { select(functions) }, weighted())
+        groupButtons.addView(tab(if (selectingShapes) "完成多选" else "多选形状", selectingShapes, ::toggleMultiSelect), weighted())
+        tabs.visibility = if (selectingShapes) View.GONE else View.VISIBLE
         tabs.removeAllViews()
         for (item in Section.entries) {
             tabs.addView(tab(item.title, item == section) {
@@ -345,8 +401,19 @@ class KeycapEditorActivity : SettingsActivity() {
                 showPanel()
             }, weighted())
         }
-        selection.text = if (target.group) "${target.name}默认样式" else "${target.name}键"
+        selection.text = when {
+            selectingShapes && shapeSelection.isEmpty() -> "点按预览中的键帽开始多选"
+            selectingShapes -> "已选 ${shapeSelection.size} 个键帽"
+            target.group -> "${target.name}默认样式"
+            else -> "${target.name}键"
+        }
         panel.removeAllViews()
+        if (selectingShapes) {
+            panel.addView(kit.navRow("从列表多选", onClick = ::chooseShapeKeys))
+            if (shapeSelection.isNotEmpty()) showShape()
+            refreshPreview()
+            return
+        }
         when (section) {
             Section.SHAPE -> showShape()
             Section.BACKGROUND -> showBackground()
@@ -362,24 +429,37 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun showShape() {
-        val current = effective(target).shape
-        val options = listOf(if (target.group) "原生" else "跟随分组") + KeycapOutline.entries.map(KeycapOutline::title)
-        choice("轮廓", options, styles.get(target.id).shape?.let { it.outline.ordinal + 1 } ?: 0) { index ->
-            setShape(if (index == 0) null else (current ?: KeycapShape()).copy(outline = KeycapOutline.entries[index - 1]))
+        val keys = shapeTargets()
+        val current = keys.map { styles.resolve(it.id, it.letter).shape }
+        val outlines = keys.map { styles.get(it.id).shape?.outline }.distinct()
+        val options = listOf(if (!selectingShapes && target.group) "原生" else "跟随分组") +
+            KeycapOutline.entries.map(KeycapOutline::title)
+        val selected = if (outlines.size == 1) outlines.single()?.let { it.ordinal + 1 } ?: 0 else -1
+        choice("轮廓", options, selected) { index ->
+            editShapes { shape ->
+                if (index == 0) null else (shape ?: KeycapShape()).copy(outline = KeycapOutline.entries[index - 1])
+            }
+            save()
+            showPanel()
         }
-        if (current == null) return
-        if (current.outline == KeycapOutline.ROUNDED || current.outline == KeycapOutline.CUT) {
+        val shapes = current.filterNotNull()
+        if (shapes.size != current.size) return
+        if (shapes.all { it.outline == KeycapOutline.ROUNDED || it.outline == KeycapOutline.CUT }) {
             panel.addView(kit.switchRow("四角联动", linked) { enabled -> linked = enabled; showPanel() }.view)
             val names = listOf("左上", "右上", "右下", "左下")
             for (index in (if (linked) 0..0 else 0..3)) {
-                slider(if (linked) "四角" else names[index], current.corners.values()[index], 0, 100) { value ->
+                val values = if (linked) shapes.flatMap { it.corners.values() }
+                    else shapes.map { it.corners.values()[index] }
+                slider(if (linked) "四角" else names[index], values.first(), 0, 100,
+                    mixed = values.any { it != values.first() } && selectingShapes) { value ->
                     changeShape { it.copy(corners = if (linked) KeycapEdges.all(value) else cornersWith(it, index, value)) }
                 }
             }
         }
         val names = listOf("上方内缩", "右侧内缩", "下方内缩", "左侧内缩")
         for (index in names.indices) {
-            slider(names[index], current.insets.values()[index], 0, 35) { value ->
+            val values = shapes.map { it.insets.values()[index] }
+            slider(names[index], values.first(), 0, 35, mixed = values.any { it != values.first() }) { value ->
                 changeShape { shape ->
                     val points = shape.insets.values().toMutableList()
                     points[index] = value
@@ -389,11 +469,7 @@ class KeycapEditorActivity : SettingsActivity() {
         }
     }
 
-    private fun setShape(shape: KeycapShape?) {
-        update(target, styles.get(target.id).copy(shape = shape))
-        save()
-        showPanel()
-    }
+    private fun shapeTargets(): Collection<Target> = if (selectingShapes) shapeSelection.values else listOf(target)
 
     private fun cornersWith(shape: KeycapShape, index: Int, value: Int): KeycapEdges {
         val points = shape.corners.values().toMutableList()
@@ -402,7 +478,15 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun changeShape(change: (KeycapShape) -> KeycapShape) {
-        update(target, styles.get(target.id).copy(shape = change(effective(target).shape ?: KeycapShape())))
+        editShapes { change(it ?: KeycapShape()) }
+    }
+
+    private fun editShapes(change: (KeycapShape?) -> KeycapShape?) {
+        val updated = styles.editShapes(shapeTargets().associate { it.id to it.letter }, change)
+        if (updated == styles) return
+        styles = updated
+        dirty = true
+        refreshPreview()
     }
 
     private fun showBackground() {
@@ -648,24 +732,34 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun refreshPreview() {
-        val style = effective(target)
+        val shown = if (selectingShapes) shapeSelection.values.lastOrNull() else target
+        preview.visibility = if (shown == null) View.GONE else View.VISIBLE
+        tiles.forEach { tile ->
+            tile.isSelected = if (selectingShapes) tile.item.id in shapeSelection else tile.item == target
+            tile.invalidate()
+        }
+        if (shown == null) return
+        val style = effective(shown)
         preview.style = style
         preview.surface = surface()
-        preview.sample = if (target.group) { if (target.letter) "A" else "空格" } else target.name
-        preview.nativeFill = nativeFill(target.letter)
+        preview.sample = if (shown.group) { if (shown.letter) "A" else "空格" } else shown.name
+        preview.nativeFill = nativeFill(shown.letter)
         preview.nativeText = defaultText()
-        val sample = tiles.firstOrNull { it.item == target } ?: tiles.firstOrNull {
-            if (target.letter) it.item.letter else it.item.id.endsWith(":32")
+        val sample = tiles.firstOrNull { it.item == shown } ?: tiles.firstOrNull {
+            if (shown.letter) it.item.letter else it.item.id.endsWith(":32")
         }
         preview.aspect = sample?.aspect() ?: 1f
         preview.showPressed = section == Section.BACKGROUND && pressed
-        preview.editCorners = section == Section.SHAPE &&
-            style.shape?.outline in setOf(KeycapOutline.ROUNDED, KeycapOutline.CUT)
+        preview.editCorners = section == Section.SHAPE && shapeTargets().all {
+            when (styles.resolve(it.id, it.letter).shape?.outline) {
+                KeycapOutline.ROUNDED, KeycapOutline.CUT -> true
+                else -> false
+            }
+        }
         preview.editImage = section == Section.BACKGROUND &&
             (if (pressed) style.pressed else style.background)?.fill == KeycapFill.IMAGE
-        preview.contentDescription = "${target.name}键帽预览"
+        preview.contentDescription = "${shown.name}键帽预览"
         preview.invalidate()
-        tiles.forEach { tile -> tile.isSelected = tile.item == target; tile.invalidate() }
     }
 
     private fun update(item: Target, style: KeycapStyle) {
@@ -707,7 +801,9 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun choice(title: String, labels: List<String>, selected: Int, select: (Int) -> Unit) {
-        panel.addView(kit.navRow(title, value = kit.rowValue(labels[selected])) { options(title, labels, selected, select) })
+        panel.addView(kit.navRow(title, value = kit.rowValue(labels.getOrNull(selected) ?: "混合")) {
+            options(title, labels, selected, select)
+        })
     }
 
     private fun options(title: String, labels: List<String>, selected: Int, select: (Int) -> Unit) {
@@ -717,8 +813,9 @@ class KeycapEditorActivity : SettingsActivity() {
         }.setNegativeButton("取消", null).show()
     }
 
-    private fun slider(title: String, value: Int, min: Int, max: Int, change: (Int) -> Unit) {
-        val label = kit.resourceLabel("$title  $value%", R.dimen.settings_description_size, R.color.text_secondary)
+    private fun slider(title: String, value: Int, min: Int, max: Int, mixed: Boolean = false, change: (Int) -> Unit) {
+        val initial = if (mixed) "$title  混合" else "$title  $value%"
+        val label = kit.resourceLabel(initial, R.dimen.settings_description_size, R.color.text_secondary)
         panel.addView(label, spaced())
         panel.addView(kit.seekBar(max - min, value - min, title).apply {
             minimumHeight = kit.dimen(R.dimen.settings_touch_height)
@@ -825,7 +922,7 @@ class KeycapEditorActivity : SettingsActivity() {
             maxLines = 1
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.settings_description_size))
             isFocusable = true
-            setOnClickListener { select(item) }
+            setOnClickListener { selectTile(item) }
         }
 
         fun aspect(): Float = if (width > 0 && height > 0) ((width - edge * 2) / (height - edge * 2))

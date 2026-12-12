@@ -99,6 +99,15 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
     fun with(id: String, style: KeycapStyle) =
         KeycapStyles(if (style.empty) styles - id else styles + (id to style))
 
+    fun editShapes(keys: Map<String, Boolean>, change: (KeycapShape?) -> KeycapShape?): KeycapStyles {
+        val updated = styles.toMutableMap()
+        for ((id, letter) in keys) {
+            val style = get(id).copy(shape = change(resolve(id, letter).shape))
+            if (style.empty) updated.remove(id) else updated[id] = style
+        }
+        return KeycapStyles(updated)
+    }
+
     fun withBackgrounds(backgrounds: Map<String, KeycapBackground>): KeycapStyles {
         val updates = backgrounds.mapValuesTo(LinkedHashMap()) { (id, background) ->
             get(id).copy(background = background)
