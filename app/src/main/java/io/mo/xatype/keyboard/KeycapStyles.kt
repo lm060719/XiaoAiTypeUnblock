@@ -5,7 +5,8 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 internal enum class KeycapOutline(val title: String) {
-    RECTANGLE("直角矩形"), ROUNDED("圆角矩形"), CAPSULE("胶囊"), OVAL("椭圆"), CUT("切角矩形")
+    RECTANGLE("直角矩形"), ROUNDED("圆角矩形"), CAPSULE("胶囊"), OVAL("椭圆"), CUT("切角矩形"),
+    FREEFORM("自由轮廓")
 }
 
 internal data class KeycapEdges(val topLeft: Int, val topRight: Int, val bottomRight: Int, val bottomLeft: Int) {
@@ -23,7 +24,8 @@ internal data class KeycapInsets(val top: Int = 0, val right: Int = 0, val botto
 internal data class KeycapShape(
     val outline: KeycapOutline = KeycapOutline.ROUNDED,
     val corners: KeycapEdges = KeycapEdges.all(28),
-    val insets: KeycapInsets = KeycapInsets()
+    val insets: KeycapInsets = KeycapInsets(),
+    val contour: KeycapContour = KeycapContour.rectangle
 )
 
 internal enum class KeycapFill(val title: String) {
@@ -168,9 +170,13 @@ internal data class KeycapStyles(
         }
         for ((id, style) in styles) {
             val item = JSONObject()
-            style.shape?.let {
-                item.put("shape", JSONObject().put("outline", it.outline.name)
-                    .put("corners", JSONArray(it.corners.values())).put("insets", JSONArray(it.insets.values())))
+            style.shape?.let { shape ->
+                val json = JSONObject().put("outline", shape.outline.name)
+                    .put("corners", JSONArray(shape.corners.values())).put("insets", JSONArray(shape.insets.values()))
+                if (shape.outline == KeycapOutline.FREEFORM || shape.contour != KeycapContour.rectangle) {
+                    json.put("points", JSONArray(shape.contour.coordinates()))
+                }
+                item.put("shape", json)
             }
             style.background?.let { item.put("background", encodeBackground(it)) }
             style.pressed?.let { item.put("pressed", encodeBackground(it)) }
@@ -214,9 +220,15 @@ internal data class KeycapStyles(
                     val shape = item.optJSONObject("shape")?.let {
                         val corners = it.getJSONArray("corners").ints(0..100)
                         val insets = it.getJSONArray("insets").ints(0..35)
-                        KeycapShape(KeycapOutline.valueOf(it.getString("outline")),
+                        val outline = KeycapOutline.valueOf(it.getString("outline"))
+                        val contour = if (outline == KeycapOutline.FREEFORM || it.has("points")) {
+                            val points = it.getJSONArray("points")
+                            require(points.length() <= KeycapContour.MAX_POINTS * 3)
+                            KeycapContour.fromCoordinates(IntArray(points.length()) { i -> points.getInt(i) })
+                        } else KeycapContour.rectangle
+                        KeycapShape(outline,
                             KeycapEdges(corners[0], corners[1], corners[2], corners[3]),
-                            KeycapInsets(insets[0], insets[1], insets[2], insets[3]))
+                            KeycapInsets(insets[0], insets[1], insets[2], insets[3]), contour)
                     }
                     val label = item.optJSONObject("label")?.let {
                         KeycapLabel(KeycapText.valueOf(it.getString("mode")), it.getInt("color"), it.optBoolean("outline"))

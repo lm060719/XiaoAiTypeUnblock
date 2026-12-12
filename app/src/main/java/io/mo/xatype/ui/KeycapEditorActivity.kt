@@ -37,6 +37,7 @@ import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardArtwork
 import io.mo.xatype.keyboard.KeycapBackground
 import io.mo.xatype.keyboard.KeycapCollage
+import io.mo.xatype.keyboard.KeycapContour
 import io.mo.xatype.keyboard.KeycapDrawing
 import io.mo.xatype.keyboard.KeycapEdges
 import io.mo.xatype.keyboard.KeycapFill
@@ -86,6 +87,8 @@ class KeycapEditorActivity : SettingsActivity() {
     private var pickerPressed = false
     private var collageDraft: CollageDraft? = null
     private var collageDialog: AlertDialog? = null
+    private var contourEditor: KeycapContourEditor? = null
+    private var contourDialog: AlertDialog? = null
     private var styles = KeycapStyles()
     private val legacyEdits = mutableMapOf<Boolean, KeycapBackground?>()
     private lateinit var groupButtons: LinearLayout
@@ -246,6 +249,9 @@ class KeycapEditorActivity : SettingsActivity() {
         showKeyboard()
         showPanel()
         collageDraft?.let(::showCollage)
+        savedInstanceState?.getIntArray("contourDraft")?.let { points ->
+            preview.post { if (!isFinishing && !isDestroyed) showContour(KeycapContour.fromCoordinates(points)) }
+        }
 
         importer.result.observe(this) { result ->
             if (result == null) return@observe
@@ -283,6 +289,7 @@ class KeycapEditorActivity : SettingsActivity() {
         outState.putStringArrayList("shapeSelection", ArrayList(shapeSelection.keys))
         outState.putBoolean("pressed", pressed)
         outState.putBoolean("linked", linked)
+        contourEditor?.let { outState.putIntArray("contourDraft", it.contour.coordinates()) }
         outState.putBoolean("restart", needsRestart)
         outState.putString("picker", pickerTarget)
         outState.putBoolean("pickerPressed", pickerPressed)
@@ -300,6 +307,7 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     override fun onDestroy() {
+        contourDialog?.dismiss()
         collageDialog?.setOnDismissListener(null)
         collageDialog?.dismiss()
         super.onDestroy()
@@ -605,6 +613,10 @@ class KeycapEditorActivity : SettingsActivity() {
             KeycapOutline.entries.map(KeycapOutline::title)
         val selected = if (outlines.size == 1) outlines.single()?.let { it.ordinal + 1 } ?: 0 else -1
         choice("轮廓", options, selected) { index ->
+            if (index == KeycapOutline.FREEFORM.ordinal + 1) {
+                showContour()
+                return@choice
+            }
             editShapes { shape ->
                 if (index == 0) null else (shape ?: KeycapShape()).copy(outline = KeycapOutline.entries[index - 1])
             }
@@ -612,6 +624,11 @@ class KeycapEditorActivity : SettingsActivity() {
         }
         val shapes = current.filterNotNull()
         if (shapes.size != current.size) return
+        if (shapes.all { it.outline == KeycapOutline.FREEFORM }) {
+            val contours = shapes.map { it.contour }.distinct()
+            val value = if (contours.size == 1) "${contours.single().points.size} 个点" else "混合"
+            panel.addView(kit.navRow("编辑控制点", value = kit.rowValue(value)) { showContour() })
+        }
         if (shapes.all { it.outline == KeycapOutline.ROUNDED || it.outline == KeycapOutline.CUT }) {
             panel.addView(kit.switchRow("四角联动", linked) { enabled -> linked = enabled; showPanel() }.view)
             val names = listOf("左上", "右上", "右下", "左下")
@@ -635,6 +652,58 @@ class KeycapEditorActivity : SettingsActivity() {
                 }
             }
         }
+    }
+
+    private fun showContour(draft: KeycapContour? = null) {
+        val count = shapeTargets().size
+        if (count == 0) return
+        val editor = KeycapContourEditor(this, images).apply {
+            initialize(preview, draft)
+            contentDescription = "自由轮廓，拖动圆点调整，点加号插入控制点"
+        }
+        val margin = kit.dimen(R.dimen.space_lg)
+        val content = column().apply { setPadding(margin, 0, margin, 0) }
+        val scope = if (count > 1) "以最后选中的键为预览，完成后同步到 $count 个键。\n" else ""
+        content.addView(kit.resourceLabel(scope + "拖动圆点调整轮廓，点边上的 ＋ 加点。边线不能交叉。",
+            R.dimen.settings_description_size, R.color.text_secondary), spaced())
+        content.addView(editor, LinearLayout.LayoutParams(-1, kit.dp(268)))
+        val status = kit.resourceLabel("", R.dimen.settings_description_size, R.color.text_secondary)
+        content.addView(status, spaced())
+        val curve = tab("", false) { editor.replace(editor.contour.toggleSmooth(editor.selected)) }
+        val remove = tab("删点", false) { editor.contour.remove(editor.selected)?.let(editor::replace) }
+        val undo = tab("撤销", false) { editor.undo() }
+        val reset = tab("重置", false) { editor.replace(KeycapContour.rectangle) }
+        content.addView(LinearLayout(this).apply {
+            for (action in listOf(curve, remove, undo, reset)) addView(action, weighted())
+        })
+        fun TextView.available(enabled: Boolean) {
+            isEnabled = enabled
+            alpha = if (enabled) 1f else .4f
+        }
+        editor.onChange = {
+            val points = editor.contour.points
+            val point = points[editor.selected]
+            val kind = if (point.smooth) "曲线" else "尖角"
+            val limit = if (points.size == KeycapContour.MAX_POINTS) " · 已达上限" else ""
+            status.text = getString(R.string.keycap_contour_position, editor.selected + 1, points.size, kind,
+                point.x / 10f, point.y / 10f, limit)
+            curve.text = if (point.smooth) "转尖角" else "转曲线"
+            remove.available(editor.contour.remove(editor.selected) != null)
+            undo.available(editor.canUndo)
+            reset.available(editor.contour != KeycapContour.rectangle)
+        }
+        editor.onChange()
+        contourEditor = editor
+        contourDialog = AlertDialog.Builder(this).setTitle("自由轮廓")
+            .setView(NestedScrollView(this).apply { addView(content) })
+            .setNegativeButton("取消", null)
+            .setPositiveButton("完成") { _, _ ->
+                changeShape { it.copy(outline = KeycapOutline.FREEFORM, contour = editor.contour) }
+                showPanel()
+            }.setOnDismissListener {
+                contourEditor = null
+                contourDialog = null
+            }.show()
     }
 
     private fun shapeTargets(): Collection<Target> = if (selectingShapes) shapeSelection.values else listOf(target)

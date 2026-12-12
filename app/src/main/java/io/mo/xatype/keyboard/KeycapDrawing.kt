@@ -45,6 +45,7 @@ internal class KeycapDrawing {
             KeycapOutline.RECTANGLE -> outline.addRect(bounds, Path.Direction.CW)
             KeycapOutline.CAPSULE -> outline.addRoundRect(bounds, half, half, Path.Direction.CW)
             KeycapOutline.OVAL -> outline.addOval(bounds, Path.Direction.CW)
+            KeycapOutline.FREEFORM -> freeform(shape.contour)
             KeycapOutline.ROUNDED, KeycapOutline.CUT -> {
                 val corners = shape.corners
                 setRadius(0, corners.topLeft, half)
@@ -55,6 +56,30 @@ internal class KeycapDrawing {
                 else cutCorners()
             }
         }
+    }
+
+    fun copyInsetBounds(out: RectF) = out.set(bounds)
+
+    private fun freeform(contour: KeycapContour) {
+        val points = contour.points
+        val sx = bounds.width() / KeycapContour.SCALE
+        val sy = bounds.height() / KeycapContour.SCALE
+        fun x(p: ContourPoint) = bounds.left + p.x * sx
+        fun y(p: ContourPoint) = bounds.top + p.y * sy
+        // Adjacent curves meet at the midpoint with a common tangent.
+        outline.moveTo((x(points.last()) + x(points.first())) / 2, (y(points.last()) + y(points.first())) / 2)
+        for (i in points.indices) {
+            val p = points[i]
+            val next = points[(i + 1) % points.size]
+            val mx = (x(p) + x(next)) / 2
+            val my = (y(p) + y(next)) / 2
+            if (p.smooth) outline.quadTo(x(p), y(p), mx, my)
+            else {
+                outline.lineTo(x(p), y(p))
+                outline.lineTo(mx, my)
+            }
+        }
+        outline.close()
     }
 
     private fun setRadius(index: Int, percent: Int, half: Float) {

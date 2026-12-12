@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="keycap_contour_position">第 %1$d / %2$d 点 · %3$s · X %4$.1f%%  Y %5$.1f%%%6$s</string>
     <string name="keyboard_test_hint">键盘测试</string>
     <string name="keyboard_test_clear">清空</string>
     <string name="restart_to_apply">重启输入法以应用更改</string>

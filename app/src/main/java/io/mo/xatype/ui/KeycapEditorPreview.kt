@@ -16,7 +16,7 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-internal class KeycapEditorPreview(context: Context, private val images: KeycapImages.Cache) : View(context) {
+internal open class KeycapEditorPreview(context: Context, private val images: KeycapImages.Cache) : View(context) {
     var editCorners = false
     var editImage = false
     var changeCorner: (Int, Int) -> Unit = { _, _ -> }
@@ -31,7 +31,8 @@ internal class KeycapEditorPreview(context: Context, private val images: KeycapI
     var showPressed = false
     var aspect = 1f
 
-    private val drawing = KeycapDrawing()
+    protected val drawing = KeycapDrawing()
+    protected open val previewWidth get() = resources.getDimension(R.dimen.keycap_edit_preview_width)
     private val bounds = RectF()
     private val editableBounds = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -54,7 +55,7 @@ internal class KeycapEditorPreview(context: Context, private val images: KeycapI
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
-        val maxWidth = min(width.toFloat(), resources.getDimension(R.dimen.keycap_edit_preview_width)) - gap * 2
+        val maxWidth = min(width.toFloat(), previewWidth) - gap * 2
         val maxHeight = height - gap * 2
         val h = min(maxHeight, maxWidth / aspect)
         val w = h * aspect
