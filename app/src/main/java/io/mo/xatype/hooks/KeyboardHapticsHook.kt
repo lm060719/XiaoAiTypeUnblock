@@ -36,6 +36,8 @@ object KeyboardHapticsHook {
         val binding = KeyboardHapticBinding(Class.forName("com.mi.ime.MiInputMethodService", false, loader))
         hostBinding = binding
         val enabledReader = HostSymbols.method(HostSymbols.KEYBOARD_HAPTIC_ENABLED)
+        val firstKeyLogged = AtomicBoolean()
+        val oneShotResultLogged = AtomicBoolean()
         val playbackFailureLogged = AtomicBoolean()
         var failureLogged = false
         fun sync(context: Context) {
@@ -56,17 +58,33 @@ object KeyboardHapticsHook {
                 return@intercept chain.proceed()
             }
             sync(context)
-            if (enabledReader != null && chain.getArg(0) === binding.keyPressEvent &&
-                ConfigManager.keyboardHapticsMode() == KeyboardHaptics.Mode.ONE_SHOT
-            ) {
+            if (chain.getArg(0) !== binding.keyPressEvent) return@intercept chain.proceed()
+            val mode = ConfigManager.keyboardHapticsMode()
+            val verbose = ConfigManager.isVerboseLogEnabled()
+            if (verbose && firstKeyLogged.compareAndSet(false, true)) {
+                XposedUtils.logDebug(module, "[Haptics] Key press reached dispatcher: mode=$mode")
+            }
+            if (mode == KeyboardHaptics.Mode.ONE_SHOT) {
+                val amplitude = ConfigManager.getHapticAmplitude()
+                val duration = ConfigManager.getHapticDuration()
+                var enabled: Boolean? = null
                 val replaced = runCatching {
-                    enabledReader.invoke(null, KeyboardHaptics.ENABLED_KEY, true) == true &&
-                        KeyboardHaptics.playOneShot(context, ConfigManager.getHapticAmplitude(), ConfigManager.getHapticDuration())
+                    enabled = enabledReader?.invoke(null, KeyboardHaptics.ENABLED_KEY, true) as? Boolean
+                    enabled == true && KeyboardHaptics.playOneShot(context, amplitude, duration)
                 }.getOrElse {
                     if (playbackFailureLogged.compareAndSet(false, true)) {
                         XposedUtils.logError(module, "Custom keyboard vibration unavailable", it)
                     }
                     false
+                }
+                if (verbose && oneShotResultLogged.compareAndSet(false, true)) {
+                    val result = when {
+                        !replaced -> "native fallback"
+                        amplitude == 0 -> "muted"
+                        else -> "submitted"
+                    }
+                    XposedUtils.logDebug(module, "[Haptics] One-shot: nativeEnabled=$enabled " +
+                        "amplitude=$amplitude durationMs=$duration result=$result")
                 }
                 if (replaced) return@intercept null
             }
@@ -94,6 +112,7 @@ object KeyboardHapticsHook {
                     sync(chain.getArg(0) as Context)
                     if (ConfigManager.isNativeVibrationLimitEnabled()) {
                         NativeVibrationSlider.extend(slider)
+                        XposedUtils.logDebug(module) { "[Haptics] Native vibration slider expanded to ${KeyboardHaptics.EXTENDED_MAX}" }
                     }
                 }
             }.onFailure {

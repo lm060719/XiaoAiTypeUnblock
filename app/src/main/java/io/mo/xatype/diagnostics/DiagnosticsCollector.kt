@@ -3,9 +3,11 @@ package io.mo.xatype.diagnostics
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import android.os.Vibrator
 import io.mo.xatype.BuildConfig
 import io.mo.xatype.config.AppearanceProfiles
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.util.ImeRestartScript
 import java.io.File
 import java.io.RandomAccessFile
@@ -25,6 +27,7 @@ object DiagnosticsCollector {
     private const val PREFS_NAME = "input_diagnostic"
     private const val KEY_GROUP = "capture_group"
     private const val KEY_STARTED = "capture_started"
+    private const val KEY_IME_UID = "capture_ime_uid"
     private const val RUNNING_STATUS = "正在采集，请呼出键盘复现外观或输入问题；完成后回到这里停止并导出"
 
     @Volatile private var token = 0L
@@ -47,13 +50,16 @@ object DiagnosticsCollector {
         val app = context.applicationContext
         val session = token
         // Set before reading the group: collect() saves the group first, then checks this.
-        cancelled.set(session)
+        if (cancelled.getAndSet(session) == session) return
         setupProcess?.destroyForcibly()
         Thread({
-            val group = prefs(app).getInt(KEY_GROUP, 0)
+            val prefs = prefs(app)
+            val group = prefs.getInt(KEY_GROUP, 0)
+            val imeUid = prefs.getInt(KEY_IME_UID, -1)
             if (group > 0) runCatching { rootCommand(RootLogcatScript.stop(group), 15, track = false) }
-            prefs(app).edit().clear().commit()
-            DiagnosticLog.finish(session, "采集已停止，可导出日志")
+            val vibrationHistory = if (group > 0 && imeUid >= 0) vibrationHistory(imeUid) else null
+            prefs.edit().clear().commit()
+            DiagnosticLog.finish(session, "采集已停止，可导出日志", vibrationHistory = vibrationHistory)
         }, "input-diagnostic-stop").start()
     }
 
@@ -70,6 +76,7 @@ object DiagnosticsCollector {
         if (group == 0) return
         val file = DiagnosticLog.logFile(app)
         if (!DiagnosticLog.running) token = DiagnosticLog.adopt(file, RUNNING_STATUS)
+        if (cancelled.get() == token) return
         val started = prefs.getLong(KEY_STARTED, 0L)
         val now = System.currentTimeMillis()
         val marked = endMarked(file)
@@ -114,6 +121,12 @@ object DiagnosticsCollector {
                 ConfigManager.KEY_SCREENSHOT_CLIPBOARD,
                 ConfigManager.KEY_VERBOSE_LOG, ConfigManager.KEY_STYLE_ENABLED)
             keys.forEach { append("Config $it=${prefs.getBoolean(it, false)}") }
+            @Suppress("DEPRECATION")
+            val vibrator = app.getSystemService(Vibrator::class.java)
+            append("Haptics mode=${ConfigManager.keyboardHapticsMode(prefs)} " +
+                "amplitude=${prefs.getInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE)} " +
+                "durationMs=${prefs.getInt(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS)} " +
+                "hasVibrator=${vibrator?.hasVibrator()} amplitudeControl=${vibrator?.hasAmplitudeControl()}")
             val systemDark = (app.resources.configuration.uiMode and 48) == 32
             val style = AppearanceProfiles.selected(prefs, systemDark)
             append("Appearance followSystem=${prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)} " +
@@ -130,6 +143,9 @@ object DiagnosticsCollector {
             val identity = rootCommand("id -u", 90).trim()
             check(identity == "0") { "未获得 Root 权限：$identity" }
             append("Root granted")
+            runCatching { rootCommand(nativeVibrationSettingsCommand(user), 5) }
+                .fold({ append("[Haptics] Native settings at start\n$it") },
+                    { append("[Haptics] Native settings unavailable: ${it.message}") })
             append(rootCommand("getprop ro.mi.os.version.code; getprop ro.mi.os.version.name; " +
                 "getprop ro.build.version.incremental; getconf PAGESIZE; " +
                 "settings get global device_provisioned; settings --user $user get secure user_setup_complete; " +
@@ -151,7 +167,8 @@ object DiagnosticsCollector {
             val script = RootLogcatScript.start(DiagnosticLog.logFile(app).absolutePath,
                 "$imeUid,$moduleUid", since, budget, TimeUnit.MILLISECONDS.toSeconds(MAX_MILLIS), previousGroup)
             val group = rootCommand(script, 15).trim().toIntOrNull() ?: error("无法启动 logcat 采集")
-            prefs(app).edit().putInt(KEY_GROUP, group).putLong(KEY_STARTED, System.currentTimeMillis()).commit()
+            prefs(app).edit().putInt(KEY_GROUP, group).putInt(KEY_IME_UID, imeUid)
+                .putLong(KEY_STARTED, System.currentTimeMillis()).commit()
             // stop() may have read an empty group while the capture was starting.
             if (cancelled.get() == session) {
                 runCatching { rootCommand(RootLogcatScript.stop(group), 15, track = false) }
@@ -165,6 +182,24 @@ object DiagnosticsCollector {
                 DiagnosticLog.finish(session, "采集失败：${e.message ?: e.javaClass.simpleName}；可导出错误详情", error = true)
             }
         }
+    }
+
+    private fun nativeVibrationSettingsCommand(user: Int): String {
+        val file = "/data/user_de/$user/${ImeRestartScript.IME_PACKAGE}/shared_prefs/mi_ime_prefs.xml"
+        return "printf 'system_haptic_feedback_enabled='; settings --user $user get system haptic_feedback_enabled; " +
+            "if [ -r '$file' ]; then " +
+            "grep -oE '<(boolean|int|string) name=\"vibration_(enabled|mode|intensity)\"" +
+            "( value=\"[^\"]*\")? ?(/>|>[^<]*</string>)' '$file' || echo 'No saved native vibration settings'; " +
+            "else echo 'Native vibration settings file unavailable'; fi"
+    }
+
+    private fun vibrationHistory(imeUid: Int): String {
+        val command = "dumpsys -t 3 vibrator_manager | " +
+            "grep -F '${ImeRestartScript.IME_PACKAGE} (uid=$imeUid,' | tail -n 12 | head -c 6000"
+        val history = runCatching { rootCommand(command, 5, track = false).trimEnd() }
+            .getOrElse { "Vibration history unavailable: ${it.message}" }
+            .ifEmpty { "No matching IME entries in system vibration history" }
+        return "\n[Haptics] Recent IME vibration requests at stop (may predate capture)\n$history\n"
     }
 
     private fun launch(command: String, track: Boolean): Process {

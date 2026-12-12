@@ -65,7 +65,7 @@ class DiagnosticLogTest {
         assertEquals(saved, log.readText())
     }
 
-    @Test fun handOffLeavesFileToRootAndStopNoteIsAppended() {
+    @Test fun handOffLeavesFileToRootAndVibrationHistoryIsAppendedAtStop() {
         val log = temporary.newFile()
         val token = DiagnosticLog.begin(log)
         try {
@@ -76,8 +76,8 @@ class DiagnosticLogTest {
             assertFalse(DiagnosticLog.append(token, "after hand-off"))
             assertEquals(-1L, DiagnosticLog.handOff(token))
             log.appendText("root line\n")
-            DiagnosticLog.finish(token, "stopped")
-            assertTrue(log.readText().startsWith("header\nroot line\n"))
+            DiagnosticLog.finish(token, "stopped", vibrationHistory = "\n[Haptics] finished\n")
+            assertTrue(log.readText().startsWith("header\nroot line\n\n[Haptics] finished\n"))
             assertTrue(log.readText().endsWith("[collector] stopped\n"))
         } finally { DiagnosticLog.finish(token, "test complete") }
     }

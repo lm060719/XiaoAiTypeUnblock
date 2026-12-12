@@ -13,8 +13,8 @@ import java.util.Locale
  */
 object DiagnosticLog {
     const val MAX_BYTES = 8 * 1024 * 1024
-    /** Kept free after hand-off for the end marker and the stop note. */
-    private const val TRAILER_BYTES = 1024
+    /** Kept free after hand-off for the end marker, stop note and vibration history. */
+    private const val TRAILER_BYTES = 8 * 1024
     /** No session in this process yet; a log from an earlier one may still be on disk. */
     const val IDLE_STATUS = "尚未开始采集"
     @Volatile var status = IDLE_STATUS
@@ -86,14 +86,23 @@ object DiagnosticLog {
     }
 
     /** [note] appends [message] to the log; skip it when the root capture already wrote its end marker. */
-    @Synchronized fun finish(token: Long, message: String, note: Boolean = true, error: Boolean = false) {
+    @Synchronized fun finish(
+        token: Long, message: String, note: Boolean = true, error: Boolean = false, vibrationHistory: String? = null,
+    ) {
         if (token != generation || !running) return
         val current = writer
         if (current != null) {
             if (note) current.write("\n[collector] $message\n")
             current.close()
         } else if (note) {
-            file?.appendText("\n[collector] $message\n")
+            val target = checkNotNull(file)
+            val stopNote = "\n[collector] $message\n"
+            if (vibrationHistory != null &&
+                target.length() + (vibrationHistory + stopNote).toByteArray(Charsets.UTF_8).size <= MAX_BYTES
+            ) {
+                target.appendText(vibrationHistory)
+            }
+            target.appendText(stopNote)
         }
         writer = null
         running = false
