@@ -1,13 +1,15 @@
 package io.mo.xatype.compat
 
 /** Members of the input method (com.xiaomi.type), located by [HostFingerprints]. */
-object HostSymbols : SymbolTable(19, HostFingerprints::resolve) {
+object HostSymbols : SymbolTable(21, HostFingerprints::resolve) {
     const val ONE_HAND_MENU_GRID = "keyboard.oneHandMenuGrid"
     const val ONE_HAND_MENU_CARD = "keyboard.oneHandMenuCard"
     const val ONE_HAND_MENU_PANEL = "keyboard.oneHandMenuPanel"
     const val ONE_HAND_MENU_CHUNK = "keyboard.oneHandMenuChunk"
     const val ONE_HAND_DIMENSIONS = "keyboard.oneHandDimensions"
     const val KEYBOARD_KEY_PREVIEW = "keyboard.keyPreview"
+    const val T9_SIDEBAR_KEY = "keyboard.t9SidebarKey"
+    const val T9_SIDEBAR_PANEL = "keyboard.t9SidebarPanel"
     /** The bubble's background color field where it draws from a cached bitmap (0.2.1358); empty before. */
     const val KEYBOARD_KEY_PREVIEW_FILL = "keyboard.keyPreviewFill"
     /** Kotlin's suspend-function coroutine wrapper and Unit, to call host suspend functions. */
@@ -75,7 +77,7 @@ object HostSymbols : SymbolTable(19, HostFingerprints::resolve) {
         ONE_HAND_DIMENSIONS, ONE_HAND_MENU_GRID, ONE_HAND_MENU_CARD,
         ONE_HAND_MENU_PANEL, ONE_HAND_MENU_CHUNK, KEYBOARD_HAPTIC_INTENSITY, KEYBOARD_HAPTIC_ENABLED,
         ANTI_MISTOUCH_GATE, ANTI_MISTOUCH_CALLERS,
-        KEYBOARD_KEY_PREVIEW, KEYBOARD_KEY_PREVIEW_FILL, KOTLIN_COROUTINES,
+        KEYBOARD_KEY_PREVIEW, KEYBOARD_KEY_PREVIEW_FILL, T9_SIDEBAR_KEY, T9_SIDEBAR_PANEL, KOTLIN_COROUTINES,
         AI_SAFETY_PARSERS, VOICE_MODERATION, ASR_ERROR_MAPPER, ASR_ERROR_CALLBACK,
         OS_VERSION_GATE, HEIGHT_RECT, HEIGHT_CLAMP, HEIGHT_RECT_GETTER, HEIGHT_LAYOUT,
         HEIGHT_DRAG, HEIGHT_DRAG_KIND, MODERN_KEYBOARD,

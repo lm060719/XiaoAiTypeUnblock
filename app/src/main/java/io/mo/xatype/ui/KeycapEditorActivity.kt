@@ -18,21 +18,23 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.appcompat.widget.Toolbar
-import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.widget.NestedScrollView
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import io.mo.xatype.R
 import io.mo.xatype.config.AppearanceProfiles
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.KeyboardArtwork
 import io.mo.xatype.keyboard.KeycapBackground
 import io.mo.xatype.keyboard.KeycapCollage
 import io.mo.xatype.keyboard.KeycapDrawing
@@ -50,6 +52,10 @@ import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.keyboard.KeycapText
 import io.mo.xatype.keyboard.PositionKey
 import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 class KeycapEditorActivity : SettingsActivity() {
@@ -90,6 +96,8 @@ class KeycapEditorActivity : SettingsActivity() {
     private lateinit var layoutValue: TextView
     private lateinit var preview: KeycapEditorPreview
     private lateinit var apply: Button
+    private lateinit var backdropValue: TextView
+    private lateinit var coverValue: TextView
     private val tiles = mutableListOf<Tile>()
 
     private val photo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -105,7 +113,13 @@ class KeycapEditorActivity : SettingsActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceProfiles.initialize(prefs)
-        styles = KeycapStyles.decode(profile.getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty())
+        styles = KeycapStyles.decode(savedInstanceState?.getString("draft") ?:
+            profile.getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty())
+        dirty = savedInstanceState?.containsKey("draft") == true
+        savedInstanceState?.getBooleanArray("legacyEdits")?.forEach { letter ->
+            val id = if (letter) KeycapStyles.LETTERS else KeycapStyles.FUNCTIONS
+            legacyEdits[letter] = styles.get(id).background?.takeIf { it.fill == KeycapFill.SOLID }
+        }
         layout = savedInstanceState?.getString("layout")?.let(KeycapLayout::valueOf) ?: layout
         section = savedInstanceState?.getString("section")?.let(Section::valueOf) ?: section
         target = savedInstanceState?.getString("target")?.let(::findTarget) ?: letters
@@ -129,14 +143,14 @@ class KeycapEditorActivity : SettingsActivity() {
 
         val root = column().apply { setBackgroundColor(kit.color(R.color.background_light)) }
         val toolbar = Toolbar(this).apply {
-            title = "键帽样式"
+            title = "键盘主题"
             subtitle = if (dark) "深色配置" else "浅色配置"
             setTitleTextColor(kit.color(R.color.text_primary))
             setSubtitleTextColor(kit.color(R.color.text_secondary))
             setNavigationIcon(R.drawable.ic_arrow_back)
             navigationIcon?.setTint(kit.color(R.color.text_primary))
             navigationContentDescription = "返回"
-            setNavigationOnClickListener { finish() }
+            setNavigationOnClickListener { closeEditor() }
         }
         root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
         val side = kit.dimen(R.dimen.space_lg)
@@ -144,7 +158,14 @@ class KeycapEditorActivity : SettingsActivity() {
         root.addView(NestedScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
         layoutValue = kit.rowValue(layout.title)
+        backdropValue = kit.rowValue("")
+        coverValue = kit.rowValue("")
         kit.group(body, null, listOf(
+            kit.navRow("整盘底图", R.drawable.ic_nav_palette, value = backdropValue, onClick = ::showArtwork),
+            kit.navRow("主题封面", value = coverValue, onClick = ::showCover),
+            kit.navRow("试打主题", R.drawable.ic_nav_keyboard, onClick = ::showTrial)
+        ), first = true)
+        kit.group(body, "键帽", listOf(
             kit.navRow("键盘布局", R.drawable.ic_nav_keyboard, value = layoutValue) {
                 options("键盘布局", KeycapLayout.entries.map(KeycapLayout::title), layout.ordinal) { index ->
                     val next = KeycapLayout.entries[index]
@@ -163,10 +184,10 @@ class KeycapEditorActivity : SettingsActivity() {
                 options("选择单个按键", keys.map(Target::name) + "输入其他按键",
                     keys.indexOfFirst { it.id == target.id }) { if (it == keys.size) enterKey() else select(keys[it]) }
             },
-            kit.navRow("整图分配", R.drawable.ic_nav_palette, summary = "用一张图片铺满当前布局") {
+            kit.navRow("整图分配", R.drawable.ic_nav_palette, summary = "将图片裁成当前布局的键帽切片") {
                 chooseImage(COLLAGE_TARGET_PREFIX + layout.name, isPressed = false)
             }
-        ), first = true)
+        ))
         groupButtons = LinearLayout(this)
         body.addView(groupButtons, spaced())
         keyboard = kit.card().apply {
@@ -189,7 +210,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 shape.copy(corners = updated)
             } }
             changeCrop = { x, y, zoom -> changeBackground { it.copy(x = x, y = y, zoom = zoom) } }
-            finishGesture = { save(); showPanel() }
+            finishGesture = { showPanel() }
         }
         body.addView(preview, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.keycap_edit_preview_height)))
         panel = column()
@@ -197,13 +218,13 @@ class KeycapEditorActivity : SettingsActivity() {
 
         val footer = column().apply { setPadding(side, kit.dimen(R.dimen.space_sm), side, kit.dimen(R.dimen.space_sm)) }
         apply = Button(this).apply {
-            text = "重启输入法并应用"
+            text = "应用并重启输入法"
             isAllCaps = false
             setTextColor(kit.color(R.color.on_primary))
             kit.primaryButton(this)
             minHeight = kit.dimen(R.dimen.settings_touch_height)
             setOnClickListener {
-                save()
+                if (!commitDraft()) return@setOnClickListener
                 isEnabled = false
                 ImeRestarter.restart(this@KeycapEditorActivity) { success ->
                     if (success) {
@@ -217,7 +238,10 @@ class KeycapEditorActivity : SettingsActivity() {
         footer.addView(apply, LinearLayout.LayoutParams(-1, -2))
         root.addView(footer)
         setContentView(root)
-        SettingsWindow.applyPage(window, root, toolbar, footer, onBack = ::finish)
+        SettingsWindow.applyPage(window, root, toolbar, footer, onBack = ::closeEditor)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = closeEditor()
+        })
         refreshApply()
         showKeyboard()
         showPanel()
@@ -231,6 +255,12 @@ class KeycapEditorActivity : SettingsActivity() {
             val chosen = if (collage == null) findTarget(result.target) else null
             if (result.image != null && collage != null) {
                 showCollage(CollageDraft(collage, result.image, KeycapCollage.Framing()))
+            } else if (result.image != null && result.target == BACKDROP_TARGET) {
+                val background = KeycapBackground(KeycapFill.IMAGE, image = result.image)
+                changeTheme(styles.copy(artwork = styles.artwork?.copy(background = background) ?: KeyboardArtwork(background)))
+                showArtwork()
+            } else if (result.image != null && result.target == COVER_TARGET) {
+                changeTheme(styles.copy(cover = result.image))
             } else if (result.image != null && chosen != null) {
                 applyImage(chosen, result.image, result.pressed)
                 SettingsKit.confirmHaptic(preview)
@@ -242,7 +272,10 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        save()
+        if (dirty) {
+            outState.putString("draft", styles.encode())
+            outState.putBooleanArray("legacyEdits", legacyEdits.keys.toBooleanArray())
+        }
         outState.putString("layout", layout.name)
         outState.putString("section", section.name)
         outState.putString("target", target.id)
@@ -266,15 +299,153 @@ class KeycapEditorActivity : SettingsActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    override fun onPause() {
-        save()
-        super.onPause()
-    }
-
     override fun onDestroy() {
         collageDialog?.setOnDismissListener(null)
         collageDialog?.dismiss()
         super.onDestroy()
+    }
+
+    private fun closeEditor() {
+        if (!dirty) {
+            finish()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("放弃未应用的修改？")
+            .setNegativeButton("继续编辑", null).setPositiveButton("放弃") { _, _ -> finish() }.show()
+    }
+
+    private fun trialView(): KeyboardThemeTrialView {
+        fun previewFill(letter: Boolean): Int {
+            val legacy = effective(if (letter) letters else functions).background?.takeIf { it.fill == KeycapFill.SOLID }
+            return legacy?.let { io.mo.xatype.hooks.BackgroundOpacity.argb(it.color, it.opacity) } ?: nativeFill(letter)
+        }
+        val config = KeyboardThemeTrialView.Configuration(dark, surface(), defaultText(),
+            readColor(ConfigManager.KEY_CANDIDATE_TEXT_COLOR),
+            if (prefs.getBoolean(ConfigManager.KEY_TOOLBAR_HEIGHT_ENABLED, false))
+                prefs.getInt(ConfigManager.KEY_TOOLBAR_HEIGHT, ConfigManager.TOOLBAR_HEIGHT_DEFAULT)
+            else ConfigManager.TOOLBAR_HEIGHT_DEFAULT,
+            readColor(ConfigManager.KEY_KEY_POPUP_BACKGROUND), readColor(ConfigManager.KEY_KEY_POPUP_SELECTED),
+            readColor(ConfigManager.KEY_KEY_POPUP_TEXT), profile.getInt(ConfigManager.KEY_CORNER_RADIUS, 16),
+            previewFill(true), previewFill(false),
+            if (prefs.getBoolean(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, false))
+                prefs.getInt(ConfigManager.KEY_BOTTOM_SPACING, 0) / 4 else 0)
+        var query: Job? = null
+        return KeyboardThemeTrialView(this, images, config, ::layoutRows, { current, key, sidebar ->
+            val item = keyTarget(key, current)
+            if (sidebar) styles.get(item.id) else if (styles.artwork == null) effective(item)
+            else styles.resolve(item.id, item.letter)
+        }) { layout, raw, callback ->
+            query?.cancel()
+            query = lifecycleScope.launch {
+                val app = applicationContext
+                val candidates = withContext(Dispatchers.Default) {
+                    runCatching { ThemeTrialCandidates.load(app).words(layout, raw) }.getOrDefault(emptyList())
+                }
+                callback(candidates)
+            }
+        }.apply {
+            theme = styles
+            layout = this@KeycapEditorActivity.layout
+        }
+    }
+
+    private fun showTrial() {
+        val content = column()
+        val board = trialView()
+        val value = kit.rowValue(board.layout.title)
+        content.addView(kit.navRow("试打布局", value = value) {
+            options("试打布局", KeycapLayout.entries.map(KeycapLayout::title), board.layout.ordinal) { index ->
+                board.layout = KeycapLayout.entries[index]
+                value.text = board.layout.title
+            }
+        })
+        content.addView(board)
+        AlertDialog.Builder(this).setTitle("试打主题").setView(NestedScrollView(this).apply { addView(content) })
+            .setPositiveButton("完成", null).show()
+    }
+
+    private fun showCover() {
+        val explicit = styles.cover
+        val bitmap = images.get(explicit ?: styles.artwork?.background?.image)
+        val dialog = AlertDialog.Builder(this).setTitle("主题封面")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("选择图片") { _, _ -> chooseImage(COVER_TARGET, false) }
+        if (bitmap != null) dialog.setView(ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageBitmap(bitmap)
+            minimumHeight = kit.dimen(R.dimen.keycap_edit_preview_height)
+            maxHeight = minimumHeight
+            adjustViewBounds = true
+            contentDescription = if (explicit == null) "用整盘底图作为封面" else "当前主题封面"
+        })
+        if (explicit != null) dialog.setNeutralButton("清除封面") { _, _ -> changeTheme(styles.copy(cover = null)) }
+        dialog.show()
+    }
+
+    private fun showArtwork() {
+        val artwork = styles.artwork
+        if (artwork == null) {
+            chooseImage(BACKDROP_TARGET, false)
+            return
+        }
+        val content = column().apply {
+            val side = kit.dimen(R.dimen.space_lg)
+            setPadding(side, 0, side, 0)
+        }
+        val board = trialView()
+        content.addView(board)
+        fun update(change: (KeyboardArtwork) -> KeyboardArtwork) {
+            val current = styles.artwork ?: return
+            changeTheme(styles.copy(artwork = change(current)))
+            board.theme = styles
+        }
+        content.addView(kit.switchRow("裁切填满键盘", artwork.background.fillBounds) { enabled ->
+            update { it.copy(background = it.background.copy(fillBounds = enabled)) }
+        }.view)
+        fun slider(label: String, initial: Int, range: IntRange, onChange: (Int) -> Unit) {
+            val title = kit.resourceLabel("$label $initial%", R.dimen.settings_description_size, R.color.text_secondary)
+            content.addView(title, spaced())
+            content.addView(kit.seekBar(range.last - range.first, initial - range.first, label).apply {
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(bar: SeekBar) = SettingsKit.tickHaptic(bar)
+                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val value = progress + range.first
+                        title.text = "$label $value%"
+                        onChange(value)
+                    }
+                })
+            }, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.settings_touch_height)))
+        }
+        slider("未单独设置的键帽不透明度", artwork.keyOpacity, 0..100) { value -> update { it.copy(keyOpacity = value) } }
+        slider("已设置的键帽背景不透明度", artwork.overlayOpacity, 0..100) { value ->
+            update { it.copy(overlayOpacity = value) }
+        }
+        slider("图片不透明度", artwork.background.opacity, 0..100) { value ->
+            update { it.copy(background = it.background.copy(opacity = value)) }
+        }
+        slider("缩放", artwork.background.zoom, 100..400) { value ->
+            update { it.copy(background = it.background.copy(zoom = value)) }
+        }
+        slider("水平位置", artwork.background.x, -100..100) { value ->
+            update { it.copy(background = it.background.copy(x = value)) }
+        }
+        slider("垂直位置", artwork.background.y, -100..100) { value ->
+            update { it.copy(background = it.background.copy(y = value)) }
+        }
+        AlertDialog.Builder(this).setTitle("整盘底图").setView(NestedScrollView(this).apply { addView(content) })
+            .setNegativeButton("更换图片") { _, _ -> chooseImage(BACKDROP_TARGET, false) }
+            .setNeutralButton("移除底图") { _, _ -> changeTheme(styles.copy(artwork = null)) }
+            .setPositiveButton("完成", null).show()
+    }
+
+    private fun changeTheme(value: KeycapStyles) {
+        if (value == styles) return
+        styles = value
+        dirty = true
+        refreshApply()
+        refreshPreview()
     }
 
     private fun layoutRows(current: KeycapLayout = layout) = KeycapKeys.rows(current) {
@@ -322,7 +493,6 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun select(item: Target) {
-        save()
         selectingShapes = false
         shapeSelection.clear()
         target = item
@@ -338,7 +508,6 @@ class KeycapEditorActivity : SettingsActivity() {
             select(shapeSelection.values.lastOrNull() ?: target)
             return
         }
-        save()
         selectingShapes = true
         section = Section.SHAPE
         if (!target.group) shapeSelection[target.id] = target
@@ -351,7 +520,6 @@ class KeycapEditorActivity : SettingsActivity() {
             select(item)
             return
         }
-        save()
         if (shapeSelection.remove(item.id) == null) shapeSelection[item.id] = item
         showPanel()
         SettingsKit.tickHaptic(selection)
@@ -375,13 +543,16 @@ class KeycapEditorActivity : SettingsActivity() {
         keyboard.removeAllViews()
         tiles.clear()
         val rows = layoutRows()
-        val widest = rows.maxOf { row -> row.sumOf { (it?.weight ?: 1f).toDouble() } }.toFloat()
+        val widest = rows.maxOf { KeycapKeys.rowWidth(layout, it) }
         for (row in rows) {
-            val line = LinearLayout(this).apply { gravity = Gravity.CENTER; weightSum = widest }
+            val line = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                weightSum = if (layout.fullWidthRows) KeycapKeys.rowWidth(layout, row) else widest
+            }
             for (key in row) {
                 val view = if (key == null) View(this) else Tile(key, keyTarget(key)).also(tiles::add)
                 val size = kit.dimen(R.dimen.settings_touch_height)
-                line.addView(view, LinearLayout.LayoutParams(0, size, key?.weight ?: 1f))
+                line.addView(view, LinearLayout.LayoutParams(0, size, KeycapKeys.slotWeight(layout, key)))
             }
             keyboard.addView(line)
         }
@@ -396,7 +567,6 @@ class KeycapEditorActivity : SettingsActivity() {
         tabs.removeAllViews()
         for (item in Section.entries) {
             tabs.addView(tab(item.title, item == section) {
-                save()
                 section = item
                 showPanel()
             }, weighted())
@@ -422,7 +592,6 @@ class KeycapEditorActivity : SettingsActivity() {
         panel.addView(kit.navRow(if (target.group) "重置分组默认样式" else "恢复跟随分组") {
             if (target.group) clearLegacy(target.letter)
             update(target, KeycapStyle())
-            save()
             showPanel()
         })
         refreshPreview()
@@ -439,7 +608,6 @@ class KeycapEditorActivity : SettingsActivity() {
             editShapes { shape ->
                 if (index == 0) null else (shape ?: KeycapShape()).copy(outline = KeycapOutline.entries[index - 1])
             }
-            save()
             showPanel()
         }
         val shapes = current.filterNotNull()
@@ -483,10 +651,7 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun editShapes(change: (KeycapShape?) -> KeycapShape?) {
         val updated = styles.editShapes(shapeTargets().associate { it.id to it.letter }, change)
-        if (updated == styles) return
-        styles = updated
-        dirty = true
-        refreshPreview()
+        changeTheme(updated)
     }
 
     private fun showBackground() {
@@ -618,9 +783,7 @@ class KeycapEditorActivity : SettingsActivity() {
                     if (valid.isFailure) {
                         Toast.makeText(this@KeycapEditorActivity, "键帽配置已达到容量上限", Toast.LENGTH_LONG).show()
                     } else {
-                        styles = updated
-                        dirty = true
-                        save()
+                        changeTheme(updated)
                         showPanel()
                         SettingsKit.confirmHaptic(button)
                         dismiss()
@@ -657,13 +820,11 @@ class KeycapEditorActivity : SettingsActivity() {
         val base = (if (isPressed) inherited.pressed ?: inherited.background else inherited.background) ?: KeycapBackground()
         val value = base.copy(fill = KeycapFill.IMAGE, image = image, zoom = 100, x = 0, y = 0, slice = null)
         update(item, if (isPressed) current.copy(pressed = value) else current.copy(background = value))
-        save()
     }
 
     private fun setBackground(value: KeycapBackground?) {
         val current = styles.get(target.id)
         update(target, if (pressed) current.copy(pressed = value) else current.copy(background = value))
-        save()
         showPanel()
     }
 
@@ -690,7 +851,6 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun setLabel(value: KeycapLabel?) {
         update(target, styles.get(target.id).copy(label = value))
-        save()
         showPanel()
     }
 
@@ -709,6 +869,7 @@ class KeycapEditorActivity : SettingsActivity() {
             profile.getInt(legacyOpacity(letter), 100) == 100) return
         legacyEdits[letter] = null
         dirty = true
+        refreshApply()
     }
 
     private fun surface(): Int = if (profile.getInt(ConfigManager.KEY_BG_TYPE, 0) == 1) {
@@ -769,15 +930,18 @@ class KeycapEditorActivity : SettingsActivity() {
         if (item.group && previous.background != style.background) {
             legacyEdits[item.letter] = style.background?.takeIf { it.fill == KeycapFill.SOLID }
         }
-        styles = changed
-        dirty = true
-        refreshPreview()
+        changeTheme(changed)
     }
 
-    private fun save() {
-        if (!dirty) return
-        profile.edit {
-            putString(ConfigManager.KEY_KEYCAP_STYLES, styles.encode())
+    private fun commitDraft(): Boolean {
+        if (!dirty) return true
+        val raw = styles.encode()
+        if (runCatching { KeycapStyles.parse(raw) }.isFailure) {
+            Toast.makeText(this, "主题配置已达到容量上限", Toast.LENGTH_LONG).show()
+            return false
+        }
+        val saved = profile.edit().apply {
+            putString(ConfigManager.KEY_KEYCAP_STYLES, raw)
             for ((letter, background) in legacyEdits) {
                 if (background == null) {
                     remove(legacyColor(letter))
@@ -787,17 +951,27 @@ class KeycapEditorActivity : SettingsActivity() {
                     putInt(legacyOpacity(letter), background.opacity)
                 }
             }
+        }.commit()
+        if (!saved) {
+            Toast.makeText(this, "无法保存主题，请重试", Toast.LENGTH_LONG).show()
+            return false
         }
         legacyEdits.clear()
         dirty = false
         needsRestart = true
         setResult(RESULT_OK)
-        refreshApply()
+        return true
     }
 
     private fun refreshApply() {
-        apply.isEnabled = needsRestart
-        apply.alpha = if (needsRestart) 1f else .55f
+        apply.isEnabled = dirty || needsRestart
+        apply.alpha = if (apply.isEnabled) 1f else .55f
+        backdropValue.text = if (styles.artwork == null) "未设置" else "已设置"
+        coverValue.text = when {
+            styles.cover != null -> "自选图片"
+            styles.artwork != null -> "使用底图"
+            else -> "未设置"
+        }
     }
 
     private fun choice(title: String, labels: List<String>, selected: Int, select: (Int) -> Unit) {
@@ -826,10 +1000,8 @@ class KeycapEditorActivity : SettingsActivity() {
                     val percent = progress + min
                     label.text = "$title  $percent%"
                     change(percent)
-                    if (!bar.isPressed) save()
                 }
                 override fun onStopTrackingTouch(bar: SeekBar) {
-                    save()
                     SettingsKit.tickHaptic(bar)
                 }
             })
@@ -960,7 +1132,7 @@ class KeycapEditorActivity : SettingsActivity() {
             val app = context.applicationContext
             loading = true
             worker.execute {
-                val image = runCatching { KeycapImages.fromUri(app, uri, collageLayout(target) != null) }
+                val image = runCatching { KeycapImages.fromUri(app, uri, target == BACKDROP_TARGET || collageLayout(target) != null) }
                 loading = false
                 result.postValue(Result(target, pressed, image.getOrNull(),
                     image.exceptionOrNull()?.message?.let { "无法导入图片：$it" }))
@@ -972,6 +1144,8 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private companion object {
         const val COLLAGE_TARGET_PREFIX = "collage:"
+        const val BACKDROP_TARGET = "_backdrop"
+        const val COVER_TARGET = "_cover"
 
         fun collageLayout(target: String): KeycapLayout? =
             KeycapLayout.entries.firstOrNull { target == COLLAGE_TARGET_PREFIX + it.name }

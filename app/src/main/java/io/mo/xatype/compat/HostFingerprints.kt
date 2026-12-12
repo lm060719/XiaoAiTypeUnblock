@@ -90,6 +90,20 @@ internal object HostFingerprints {
         collector.put(HostSymbols.KEYBOARD_KEY_PREVIEW, HostSymbols.KEYBOARD_KEY_PREVIEW_FILL) {
             keyPreview(bridge, loader)
         }
+        collector.put(HostSymbols.T9_SIDEBAR_KEY) {
+            // Compose group for a punctuation entry in the scrollable sidebar.
+            val entry = single(bridge.findMethod {
+                matcher { returnType("void"); paramCount(10); usingNumbers(1438900881, 65292, 12290) }
+            }.filter { it.paramTypeNames.take(3) == listOf("int", "char", "float") }, "T9 sidebar key")
+            listOf(listOf(entry.descriptor))
+        }
+        collector.put(HostSymbols.T9_SIDEBAR_PANEL) {
+            val panel = single(bridge.findMethod {
+                matcher { returnType("void"); paramCount(14); usingNumbers(-1614551683) }
+            }.filter { it.paramTypeNames.subList(2, 6) == listOf("float", "float", "java.util.List", "java.util.List") },
+                "T9 sidebar panel")
+            listOf(listOf(panel.descriptor))
+        }
         collector.put(HostSymbols.KOTLIN_COROUTINES) { listOf(coroutines(bridge, loader)) }
         collector.put(HostSymbols.AI_SAFETY_PARSERS) { listOf(aiSafetyParsers(bridge, loader)) }
         collector.put(HostSymbols.VOICE_MODERATION) { listOf(listOf(voiceModeration(bridge))) }

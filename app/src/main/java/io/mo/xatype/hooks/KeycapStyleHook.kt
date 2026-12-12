@@ -17,15 +17,14 @@ import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.config.ConfigManager
-import io.mo.xatype.keyboard.KeycapBackground
 import io.mo.xatype.keyboard.KeycapDrawing
 import io.mo.xatype.keyboard.KeycapFill
-import io.mo.xatype.keyboard.KeycapImages
 import io.mo.xatype.keyboard.KeycapKeys
 import io.mo.xatype.keyboard.KeycapLayout
 import io.mo.xatype.keyboard.KeycapStyle
 import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.keyboard.KeycapText
+import io.mo.xatype.keyboard.KeycapLabel
 import io.mo.xatype.keyboard.ShortcutSwipeHostBridge
 import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
@@ -45,7 +44,8 @@ internal object KeycapStyleHook {
         var reachedPress = false
         var gradient = false
         val replacesBackground get() = style.shape != null || style.pressed != null || style.background != null
-        val hidesNativeShadow get() = style.shape != null || style.background?.fill == KeycapFill.CLEAR
+        val hidesNativeShadow get() = style.shape != null || style.background?.fill == KeycapFill.CLEAR ||
+            (style.background?.nativeOpacity ?: 100) < 100
         val hidesNativeBorder get() = hidesNativeShadow || style.label != null ||
             style.background?.fill in CUSTOM_FILL || style.pressed?.fill in CUSTOM_FILL
     }
@@ -54,10 +54,15 @@ internal object KeycapStyleHook {
         fun amount(callback: Any): Float = (read.invoke(from.get(callback)) as Float).coerceIn(0f, 1f)
     }
 
+    private class SidebarRender(val style: KeycapStyle, val bitmap: Any?, val surface: Int, val text: Int,
+                                val themed: Boolean, val native: Int, val outline: Float) {
+        var attached = false
+    }
+
     private val CUSTOM_FILL = setOf(KeycapFill.SOLID, KeycapFill.IMAGE, KeycapFill.CLEAR)
 
     private class Images(owner: View, private val bridge: ShortcutSwipeHostBridge) {
-        private val assets = KeycapImages.Cache(owner.context.applicationContext, remote = true)
+        private val assets = KeyboardThemeRuntime.assets(owner.context)
         private val states = LruCache<String, Any>(48)
         private val main = Handler(Looper.getMainLooper())
         private val decode = HookLifetime.worker("xatype-keycap-images")
@@ -112,31 +117,45 @@ internal object KeycapStyleHook {
             return bridge.argb(raw ?: field.getLong(value))
         }
         val active = ThreadLocal<Render?>()
+        val sidebar = ThreadLocal<SidebarRender?>()
         val progress = mutableMapOf<Class<*>, Progress?>()
         var images: Images? = null
-        var lastRaw = ""
-        var styles = KeycapStyles()
         var drawFailureReported = false
         var pressUnavailableReported = false
 
+        fun imageCache(composer: Any): Images = images ?: Images(bridge.view(composer), bridge).also { images = it }
+
+        fun sidebarStyle(style: KeycapStyle, styles: KeycapStyles, colors: Any, composer: Any): SidebarRender {
+            val base = KeyboardThemeRuntime.colors().base
+            val native = paletteColor(colors, "keyBackgroundSpecial")
+            val resolved = styles.artwork?.keyStyle(style) ?: style
+            return SidebarRender(resolved, imageCache(composer).state(resolved.background?.image),
+                if (styles.artwork == null) native else base, paletteColor(colors, "keyTextColor"),
+                styles.artwork != null, native, bridge.view(composer).resources.displayMetrics.density)
+        }
+
+        fun renderSidebar(render: SidebarRender, proceed: () -> Any?): Any? {
+            val previous = sidebar.get()
+            sidebar.set(render)
+            return try { proceed() } finally {
+                if (previous == null) sidebar.remove() else sidebar.set(previous)
+            }
+        }
+
         module.hook(renderer).intercept { chain ->
             if (drawFailureReported || !ConfigManager.isStyleEnabled()) return@intercept chain.proceed()
-            val raw = ConfigManager.getKeycapStyles()
-            if (raw.isEmpty()) return@intercept chain.proceed()
-            if (lastRaw != raw) {
-                styles = KeycapStyles.decode(raw)
-                lastRaw = raw
-            }
+            val styles = KeyboardThemeRuntime.styles()
             val source = chain.getArg(0)!!
             val keyKind = (kind.get(source) as Enum<*>).name
             val currentLayout = layout()
             val keyCode = code.getInt(source)
             val id = KeycapKeys.id(currentLayout, keyCode, keyKind) ?: return@intercept chain.proceed()
             val isLetter = keyKind == "CHAR" && KeycapKeys.letter(currentLayout, keyCode, bridge.label(source))
-            val style = styles.resolve(id, isLetter)
+            val resolved = styles.resolve(id, isLetter)
+            val style = styles.artwork?.keyStyle(resolved) ?: resolved
             if (style.empty) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composer)!!)
-            val cache = images ?: Images(owner, bridge).also { images = it }
+            val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
             val enter = keyKind == "ENTER"
             val field = when {
@@ -144,9 +163,11 @@ internal object KeycapStyleHook {
                 isLetter || keyKind == "SPACE" -> "keyBackgroundDefault"
                 else -> "keyBackgroundSpecial"
             }
-            val useNative = style.background?.fill == KeycapFill.NATIVE
+            val useNative = resolved.background?.fill == KeycapFill.NATIVE
             val render = Render(style, owner, cache.state(style.background?.image), cache.state(style.pressed?.image),
-                paletteColor(colors, "keyboardBackground"), paletteColor(colors, field, useNative),
+                if (styles.artwork == null) paletteColor(colors, "keyboardBackground")
+                else KeyboardThemeRuntime.colors().base,
+                paletteColor(colors, field, useNative),
                 if (enter) paletteColor(colors, "keyBackgroundEnterGradientEnd", useNative) else null,
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"))
             val previous = active.get()
@@ -154,6 +175,39 @@ internal object KeycapStyleHook {
             try { chain.proceed() } finally {
                 if (previous == null) active.remove() else active.set(previous)
             }
+        }
+        HostSymbols.method(HostSymbols.T9_SIDEBAR_KEY)?.takeIf {
+            it.parameterTypes[3] == palette && it.parameterTypes[8] == abi.type("s0.p")
+        }?.let { renderer ->
+            module.hook(renderer).intercept { chain ->
+                if (!ConfigManager.isStyleEnabled() || layout() != KeycapLayout.T9) return@intercept chain.proceed()
+                val id = KeycapKeys.t9SidebarId((chain.getArg(1) as Char).code) ?: return@intercept chain.proceed()
+                val styles = KeyboardThemeRuntime.styles()
+                val style = styles.get(id)
+                if (styles.artwork == null && style.background?.fill != KeycapFill.IMAGE) return@intercept chain.proceed()
+                val colors = chain.getArg(3)!!
+                val cell = sidebarStyle(style, styles, colors, chain.getArg(8)!!)
+                renderSidebar(cell) { chain.proceed() }
+            }
+            module.deoptimize(renderer)
+        }
+        HostSymbols.method(HostSymbols.T9_SIDEBAR_PANEL)?.takeIf {
+            it.parameterTypes[0] == bridge.modifier && it.parameterTypes[1] == palette &&
+                it.parameterTypes[12] == abi.type("s0.p")
+        }?.let { panel ->
+            module.hook(panel).intercept { chain ->
+                if (!ConfigManager.isStyleEnabled() || layout() != KeycapLayout.T9 ||
+                    (chain.getArg(5) as List<*>).isEmpty()) return@intercept chain.proceed()
+                val styles = KeyboardThemeRuntime.styles()
+                val background = styles.t9SidebarBackground
+                if (background == null && styles.artwork == null) return@intercept chain.proceed()
+                val colors = chain.getArg(1)!!
+                val style = KeycapStyle(background = background,
+                    label = if (styles.artwork == null) KeycapLabel() else null)
+                val render = sidebarStyle(style, styles, colors, chain.getArg(12)!!)
+                renderSidebar(render) { chain.proceed() }
+            }
+            module.deoptimize(panel)
         }
         module.hook(graphics).intercept { chain ->
             val render = active.get()
@@ -164,6 +218,12 @@ internal object KeycapStyleHook {
         }
         for (background in listOf(solid, brush)) {
             module.hook(background).intercept { chain ->
+                val cell = sidebar.get()
+                if (background == solid && cell != null && !cell.attached) {
+                    cell.attached = true
+                    val modifier = if (cell.themed) chain.getArg(0) else chain.proceed()
+                    return@intercept drawSidebar(bridge, checkNotNull(modifier), cell)
+                }
                 val render = active.get()
                 if (render == null || !render.reachedCap || render.reachedPress || !render.replacesBackground)
                     return@intercept chain.proceed()
@@ -214,9 +274,7 @@ internal object KeycapStyleHook {
                             if (pressed == null) {
                                 // The original callback can draw a complete opaque fill even at rest.
                                 // Use its animation state with a tint over the chosen material.
-                                val highlight = if (KeyboardContrast.isDark(color)) Color.BLACK else Color.WHITE
-                                drawing.fill(canvas, KeycapBackground(KeycapFill.SOLID, highlight, opacity = 18),
-                                    null, render.nativeColor, amount)
+                                if (amount > 0f) drawing.pressHighlight(canvas, color, amount)
                             } else {
                                 drawing.fill(canvas, pressed, pressedBitmap, render.nativeColor, amount)
                             }
@@ -244,6 +302,30 @@ internal object KeycapStyleHook {
         suppressNativeElevation(module, loader, active)
         for (method in listOf(renderer, graphics, solid, brush, drawBehind)) module.deoptimize(method)
         XposedUtils.log(module, "Per-key appearance installed")
+    }
+
+    private fun drawSidebar(bridge: ShortcutSwipeHostBridge, modifier: Any, cell: SidebarRender): Any {
+        val drawing = KeycapDrawing()
+        val bounds = RectF()
+        val expanded = RectF()
+        val paint = Paint()
+        return bridge.drawing(modifier) { scope ->
+            val bitmap = cell.bitmap?.let(bridge::stateValue) as? Bitmap
+            bridge.drawBounds(scope, bounds)
+            if ((bitmap != null || cell.themed) && !bounds.isEmpty) {
+                val canvas = bridge.hostCanvas(scope)
+                drawing.geometry(bounds, cell.style.shape, 0f)
+                drawing.fill(canvas, cell.style.background, bitmap, cell.native)
+                if (cell.style.label?.mode != KeycapText.DEFAULT || cell.style.label.outline) {
+                    val color = drawing.labelColor(cell.style, bitmap, cell.native, cell.surface, cell.text)
+                    drawForeground(bridge, scope, canvas, paint, bounds, expanded, color,
+                        cell.style.label?.mode != KeycapText.DEFAULT,
+                        if (cell.style.label?.outline == true) cell.outline else 0f)
+                    return@drawing
+                }
+            }
+            bridge.drawContent(scope)
+        }
     }
 
     private fun suppressNativeElevation(module: XposedInterface, loader: ClassLoader, active: ThreadLocal<Render?>) {

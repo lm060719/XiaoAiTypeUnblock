@@ -27,6 +27,7 @@ import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.ModernKeyboardProfile
 import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.KeyboardArtworkColors
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 import java.util.IdentityHashMap
@@ -195,15 +196,14 @@ object KeyboardStyleV209Hook
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
                 service?.let(ConfigManager::syncFromProvider)
 
-                val preserve =
-                    ConfigManager.isStyleEnabled() &&
-                        ConfigManager.getBgType() == 0
+                val preserve = ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0 &&
+                    KeyboardThemeRuntime.artwork() == null
 
                 // 0.2.1363 posts f()/p()/q(false) 48 ms after onWindowHidden.
                 // The ThreadLocal below expires before that callback runs. Retain
                 // only the attached, compositor-owned main material across calls.
                 hiddenGlassRetention.release()
-                if (service != null && usesCompositorGlass()) {
+                if (service != null && usesKeyboardCompositorGlass()) {
                     val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
                     val material = helper?.let {
                         XposedUtils.getObjectField(it, profile.helperMaterialField) as? View
@@ -247,7 +247,7 @@ object KeyboardStyleV209Hook
     private fun preserveHiddenGlass(helper: Any): Boolean {
         if (preserveDynamicGlassCleanup.get() == true) return true
         val material = XposedUtils.getObjectField(helper, profile.helperMaterialField) as? View
-        return hiddenGlassRetention.shouldPreserve(helper, material, usesCompositorGlass(),
+        return hiddenGlassRetention.shouldPreserve(helper, material, usesKeyboardCompositorGlass(),
             material?.isAttachedToWindow == true, compositorGlass.owns(material))
     }
 
@@ -336,7 +336,7 @@ object KeyboardStyleV209Hook
                         android.inputmethodservice.InputMethodService
                     val helper = service?.let { XposedUtils.getObjectField(it, "hyperMaterialHelper") }
                     val material = helper?.let { XposedUtils.getObjectField(it, profile.helperMaterialField) as? View }
-                    if (Build.VERSION.SDK_INT >= 31 && usesCompositorGlass() && ownsKeyboardGlass(material)) {
+                    if (Build.VERSION.SDK_INT >= 31 && usesKeyboardCompositorGlass() && ownsKeyboardGlass(material)) {
                         (XposedUtils.getObjectField(renderer, profile.rendererViewField) as? View)?.setRenderEffect(null)
                         XposedUtils.setObjectField(renderer, profile.rendererEffectField, null)
                         null
@@ -530,7 +530,9 @@ object KeyboardStyleV209Hook
             module.hook(method).intercept { chain ->
                 val firstCandidateColor = if (method == candidateItem && chain.getArg(1) == 0 &&
                     ConfigManager.isStyleEnabled()) {
-                    parseOptionalColor(ConfigManager.getCandidateTextColor())?.let(::composeColor)
+                    val custom = parseOptionalColor(ConfigManager.getCandidateTextColor())
+                    custom?.let { if (KeyboardThemeRuntime.artwork() == null) it else KeyboardThemeRuntime.colors().surfaceInk(it) }
+                        ?.let(::composeColor)
                 } else null
                 val scope = synchronized(originalPaletteColors) {
                     val nativeKeyText = firstCandidateColor?.let {
@@ -610,6 +612,7 @@ object KeyboardStyleV209Hook
     {
         val backgroundType = ConfigManager.getBgType()
         val transparent = composeColor(Color.TRANSPARENT)
+        val artworkColors = KeyboardThemeRuntime.artwork()?.let { KeyboardThemeRuntime.colors() }
         // Read before anything below overwrites them; restorePalette() just reset these.
         val nativeLetter = argbColor(readLongField(palette, profile.palette("keyBackgroundDefault")))
         val nativeSpecial = argbColor(readLongField(palette, profile.palette("keyBackgroundSpecial")))
@@ -866,6 +869,25 @@ object KeyboardStyleV209Hook
                 writeLongField(appsPanel, profile.appsPanel("cardBackground"), value)
                 profile.appsPanelOrNull("tooltipBackground")?.let { writeLongField(appsPanel, it, value) }
             }
+        }
+        if (artworkColors != null) patchArtworkPalette(palette, artworkColors, customText)
+    }
+
+    private fun patchArtworkPalette(palette: Any, colors: KeyboardArtworkColors, customText: Int?) {
+        val text = composeColor(colors.surfaceInk(customText))
+        val keyText = readLongField(palette, profile.palette("keyTextColor"))
+        if (keyText != null) surfaceTexts[palette] = SurfaceText(keyText, text)
+        for (name in listOf("toolbarIconColor", "toolbarIconColorCollapse", "bottomBarIconColor",
+            "navBackIconColor", "candidateExpandIconColor", "modeSelectorTitleColor", "modeSelectorUnselectedIconColor",
+            "modeSelectorUnselectedTextColor")) {
+            writeLongField(palette, profile.palette(name), text)
+        }
+        for (name in listOf("candidateSelectedBackground", "candidatePressedBackground")) {
+            writeLongField(palette, profile.palette(name), composeColor(colors.candidateChip))
+        }
+        val keyInk = if (keyText == null) colors.ink else (argbColor(keyText) ?: colors.ink) or 0xff000000.toInt()
+        for (name in listOf("keyHintColor", "keyTextColorSecondary")) {
+            writeLongField(palette, profile.palette(name), composeColor(keyInk))
         }
     }
 
@@ -1786,6 +1808,8 @@ object KeyboardStyleV209Hook
         ConfigManager.getOpacity(), ConfigManager.getBlurRadius()
     )
 
+    private fun usesKeyboardCompositorGlass() = KeyboardThemeRuntime.artwork() == null && usesCompositorGlass()
+
     private fun ownsKeyboardGlass(material: Any?): Boolean =
         compositorGlass.owns(material) || floatingGlass.owns(material)
 
@@ -1826,7 +1850,7 @@ object KeyboardStyleV209Hook
         material: View,
         syncWithDraw: Boolean = false
     ) {
-        if (!usesCompositorGlass()) {
+        if (!usesKeyboardCompositorGlass()) {
             removeKeyboardGlass()
             return
         }
@@ -1919,7 +1943,9 @@ object KeyboardStyleV209Hook
         try
         {
             val window = service.window?.window ?: return
-            val color = if (hasUndockedKeyboard(service)) Color.TRANSPARENT else when (ConfigManager.getBgType())
+            val artwork = KeyboardThemeRuntime.artwork()
+            val color = if (hasUndockedKeyboard(service)) Color.TRANSPARENT
+            else if (artwork != null) KeyboardThemeRuntime.colors().base else when (ConfigManager.getBgType())
             {
                 0 -> nativeBackgroundColor(service, ConfigManager.getOpacity())
                 1 -> ReadabilityScrim.apply(
@@ -1939,7 +1965,7 @@ object KeyboardStyleV209Hook
             window.setNavigationBarColor(color)
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= 30 && usesCompositorGlass()) {
+            if (Build.VERSION.SDK_INT >= 30 && usesKeyboardCompositorGlass()) {
                 window.clearNavigationBarBackgroundAppearance()
             }
         }
@@ -1949,7 +1975,7 @@ object KeyboardStyleV209Hook
     }
 
     private fun ownsCustomBackground(view: View): Boolean =
-        ConfigManager.isStyleEnabled() && ConfigManager.getBgType() != 0 &&
+        ConfigManager.isStyleEnabled() && (ConfigManager.getBgType() != 0 || KeyboardThemeRuntime.artwork() != null) &&
             synchronized(customBackgroundMaterials) { customBackgroundMaterials.containsKey(view) }
 
     private fun hasUndockedKeyboard(service: android.inputmethodservice.InputMethodService): Boolean {
@@ -2000,11 +2026,19 @@ object KeyboardStyleV209Hook
         {
             if (isPopupMaterial(service, material)) watchPopupMaterial(module, service, helper, material)
             applyWindowStyle(service)
+            val artwork = KeyboardThemeRuntime.artwork()
             synchronized(customBackgroundMaterials) {
-                if (ConfigManager.getBgType() == 0) customBackgroundMaterials.remove(material)
+                if (ConfigManager.getBgType() == 0 && artwork == null) customBackgroundMaterials.remove(material)
                 else customBackgroundMaterials[material] = true
             }
-            when (ConfigManager.getBgType())
+            if (artwork != null) {
+                if (!KeyboardThemeRuntime.owns(material)) {
+                    removeKeyboardGlass()
+                    invokeHelper(helper, profile.materialCleanupMethod)
+                }
+                KeyboardThemeRuntime.apply(material, artwork, ConfigManager.isDarkAppearance())
+                material.alpha = 1f
+            } else when (ConfigManager.getBgType())
             {
                 0 ->
                 {
@@ -2167,6 +2201,7 @@ object KeyboardStyleV209Hook
         material: View
     ) {
         ReadabilityScrim.overlay(material, roundBottom = isPopupMaterial(service, material),
+            includeTint = { KeyboardThemeRuntime.artwork() == null },
             glassBase = { nativeBackgroundColor(service, ConfigManager.getOpacity(), includeScrim = false) })
     }
 

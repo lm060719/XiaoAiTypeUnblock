@@ -1,6 +1,11 @@
 package io.mo.xatype.config
 
 import android.content.SharedPreferences
+import io.mo.xatype.keyboard.KeyboardArtwork
+import io.mo.xatype.keyboard.KeycapBackground
+import io.mo.xatype.keyboard.KeycapFill
+import io.mo.xatype.keyboard.KeycapImageSlice
+import io.mo.xatype.keyboard.KeycapStyles
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.lang.reflect.Proxy
@@ -9,6 +14,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppearanceSchemeFileTest {
+    @Test fun themeAssetsAndPerLayoutCropsSurviveSavedSchemeAndPortableRoundTrip() {
+        val backdrop = "a".repeat(64)
+        val cover = "b".repeat(64)
+        val tiles = "c".repeat(64)
+        val artwork = KeyboardArtwork(KeycapBackground(KeycapFill.IMAGE, image = backdrop, zoom = 170, x = 42),
+            keyOpacity = 34, overlayOpacity = 50)
+        val qwerty = KeycapBackground(KeycapFill.IMAGE, image = tiles, slice = KeycapImageSlice(0, 0, 600, 2500))
+        val t9 = qwerty.copy(slice = KeycapImageSlice(2400, 0, 5800, 2500))
+        val light = KeycapStyles(artwork = artwork, cover = cover).withBackgrounds(mapOf("QWERTY:97" to qwerty, "T9:50" to t9))
+        val dark = KeycapStyles(artwork = artwork.copy(keyOpacity = 0))
+        val source = preferences()
+        AppearanceProfiles.initialize(source)
+        AppearanceProfiles.forProfile(source, false).edit().putString(ConfigManager.KEY_KEYCAP_STYLES, light.encode()).apply()
+        AppearanceProfiles.forProfile(source, true).edit().putString(ConfigManager.KEY_KEYCAP_STYLES, dark.encode()).apply()
+        assertTrue(AppearancePresetStore.save(source, "主题"))
+        val document = read(AppearanceSchemeFile.encode(AppearancePresetStore.saved(source).single()))
+
+        assertEquals(setOf(backdrop, cover, tiles), AppearanceSchemeFile.imageIds(document.snapshot))
+        assertEquals(cover, AppearanceSchemeFile.coverImage(document.snapshot, systemDark = false))
+        val target = preferences()
+        AppearanceProfiles.initialize(target)
+        val scheme = checkNotNull(AppearancePresetStore.importScheme(target, document))
+        assertTrue(AppearancePresetStore.applySaved(target, scheme.id))
+        assertEquals(light, KeycapStyles.parse(AppearanceProfiles.forProfile(target, false)
+            .getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty()))
+        assertEquals(dark, KeycapStyles.parse(AppearanceProfiles.forProfile(target, true)
+            .getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty()))
+    }
+
     @Test fun savedSchemeRoundTripPreservesBothProfilesWithoutChangingLiveSettingsOnImport() {
         val source = preferences()
         AppearanceProfiles.initialize(source)

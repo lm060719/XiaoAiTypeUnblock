@@ -4,32 +4,48 @@ package io.mo.xatype.keyboard
 internal object KeycapCollage {
     const val ASPECT_RATIO = 1.48f
     private const val HORIZONTAL_HALF_GAP = .045f
+    private const val FULL_WIDTH_HALF_GAP = .0065f
     private const val VERTICAL_HALF_GAP = .06f
 
     data class Cell(val id: String, val key: PositionKey, val left: Float, val top: Float,
-                    val right: Float, val bottom: Float)
+                    val right: Float, val bottom: Float, val sidebar: Boolean = false)
 
     data class Framing(val fullImage: Boolean = true, val zoom: Int = 100, val x: Int = 0, val y: Int = 0)
 
     fun cells(layout: KeycapLayout, rows: List<List<PositionKey?>>): List<Cell> {
-        val widths = rows.map { row -> row.sumOf { (it?.weight ?: 1f).toDouble() }.toFloat() }
+        val widths = rows.map { KeycapKeys.rowWidth(layout, it) }
         val width = widths.maxOrNull() ?: return emptyList()
         if (width <= 0f) return emptyList()
+        val gap = if (layout.fullWidthRows) FULL_WIDTH_HALF_GAP else HORIZONTAL_HALF_GAP / width
         val identifiers = mutableSetOf<String>()
-        return buildList {
+        val grid = buildList {
             rows.forEachIndexed { rowIndex, row ->
-                var x = (width - widths[rowIndex]) / 2
+                val rowWidth = widths[rowIndex]
+                val scale = if (layout.fullWidthRows) rowWidth else width
+                var x = (scale - rowWidth) / 2
                 for (key in row) {
                     val start = x
-                    x += key?.weight ?: 1f
+                    x += KeycapKeys.slotWeight(layout, key)
                     if (key == null) continue
                     val id = KeycapKeys.id(layout, key.id, "") ?: continue
                     if (identifiers.add(id)) add(Cell(id, key,
-                        (start + HORIZONTAL_HALF_GAP) / width, (rowIndex + VERTICAL_HALF_GAP) / rows.size,
-                        (x - HORIZONTAL_HALF_GAP) / width, (rowIndex + 1 - VERTICAL_HALF_GAP) / rows.size))
+                        start / scale + gap, (rowIndex + VERTICAL_HALF_GAP) / rows.size,
+                        x / scale - gap, (rowIndex + 1 - VERTICAL_HALF_GAP) / rows.size))
                 }
             }
         }
+        if (layout != KeycapLayout.T9 || rows.size != 4 || rows.first().isEmpty()) return grid
+        // Four stacked symbols share the space beside the top three rows.
+        val left = gap
+        val right = KeycapKeys.slotWeight(layout, rows.first().first()) / widths.first() - gap
+        val top = VERTICAL_HALF_GAP / rows.size
+        val bottom = (3 - VERTICAL_HALF_GAP) / rows.size
+        val height = (bottom - top) / KeycapKeys.t9Sidebar.size
+        val sidebar = KeycapKeys.t9Sidebar.mapIndexed { index, key ->
+            Cell(checkNotNull(KeycapKeys.t9SidebarId(key.id)), key, left, top + index * height,
+                right, top + (index + 1) * height, sidebar = true)
+        }
+        return sidebar + grid
     }
 
     fun backgrounds(cells: List<Cell>, id: String, bitmapWidth: Int, bitmapHeight: Int,

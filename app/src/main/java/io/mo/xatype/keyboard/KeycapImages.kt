@@ -120,7 +120,7 @@ internal object KeycapImages {
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
-    class Cache(private val context: Context, private val remote: Boolean = false) {
+    class Cache(private val context: Context, private val remote: Boolean = false, private val thumbnail: Boolean = false) {
         private val bitmaps = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
             override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
         }
@@ -131,7 +131,15 @@ internal object KeycapImages {
                 if (remote) {
                     val uri = LogContentProvider.keycapUri(id)
                     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                } else BitmapFactory.decodeFile(file(context, id).path)
+                } else {
+                    val path = file(context, id).path
+                    BitmapFactory.decodeFile(path, if (thumbnail) BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
+                        BitmapFactory.decodeFile(path, this)
+                        inJustDecodeBounds = false
+                        inSampleSize = Integer.highestOneBit((max(outWidth, outHeight) / KEY_DIMENSION).coerceAtLeast(1))
+                    } else null)
+                }
             }.getOrNull()?.also { bitmaps.put(id, it) }
         }
     }

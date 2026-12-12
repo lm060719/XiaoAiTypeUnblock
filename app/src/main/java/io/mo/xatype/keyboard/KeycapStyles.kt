@@ -60,8 +60,12 @@ internal data class KeycapBackground(
     val zoom: Int = 100,
     val x: Int = 0,
     val y: Int = 0,
-    val slice: KeycapImageSlice? = null
-)
+    val slice: KeycapImageSlice? = null,
+    // Resolved only when a keyboard backdrop supplies an opacity for native keys.
+    val nativeOpacity: Int = 100
+) {
+    val drawingOpacity get() = if (fill == KeycapFill.NATIVE) nativeOpacity else opacity
+}
 
 internal enum class KeycapText(val title: String) {
     DEFAULT("跟随键盘"), AUTO("自动对比"), CUSTOM("自定义")
@@ -86,8 +90,32 @@ internal data class KeycapStyle(
     fun imageIds() = listOfNotNull(background?.image, pressed?.image).toSet()
 }
 
-internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = emptyMap()) {
+internal data class KeycapStyles(
+    private val styles: Map<String, KeycapStyle> = emptyMap(),
+    val artwork: KeyboardArtwork? = null,
+    val cover: String? = null
+) {
     fun get(id: String): KeycapStyle = styles[id] ?: KeycapStyle()
+
+    /** The candidate sidebar has its own row count, so it uses the unbroken column crop. */
+    val t9SidebarBackground: KeycapBackground? by lazy { joinT9SidebarSlices() }
+
+    private fun joinT9SidebarSlices(): KeycapBackground? {
+        val backgrounds = KeycapKeys.t9Sidebar.map { key ->
+            styles[KeycapKeys.t9SidebarId(key.id)]?.background ?: return null
+        }
+        val first = backgrounds.first()
+        val start = first.slice ?: return null
+        if (first.fill != KeycapFill.IMAGE || first.image == null) return null
+        var bottom = start.bottom
+        for (background in backgrounds.drop(1)) {
+            val slice = background.slice ?: return null
+            if (background.copy(slice = start) != first || slice.left != start.left ||
+                slice.right != start.right || slice.top != bottom) return null
+            bottom = slice.bottom
+        }
+        return first.copy(slice = start.copy(bottom = bottom))
+    }
 
     fun resolve(id: String, letter: Boolean): KeycapStyle {
         val defaults = get(if (letter) LETTERS else FUNCTIONS)
@@ -97,7 +125,7 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
     }
 
     fun with(id: String, style: KeycapStyle) =
-        KeycapStyles(if (style.empty) styles - id else styles + (id to style))
+        copy(styles = if (style.empty) styles - id else styles + (id to style))
 
     fun editShapes(keys: Map<String, Boolean>, change: (KeycapShape?) -> KeycapShape?): KeycapStyles {
         val updated = styles.toMutableMap()
@@ -105,7 +133,7 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
             val style = get(id).copy(shape = change(resolve(id, letter).shape))
             if (style.empty) updated.remove(id) else updated[id] = style
         }
-        return KeycapStyles(updated)
+        return copy(styles = updated)
     }
 
     fun withBackgrounds(backgrounds: Map<String, KeycapBackground>): KeycapStyles {
@@ -116,17 +144,28 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
             val existing = styles[variant] ?: continue
             backgrounds[slot]?.let { updates[variant] = existing.copy(background = it) }
         }
-        return KeycapStyles(styles + updates)
+        return copy(styles = styles + updates)
     }
 
-    fun imageIds(): Set<String> = styles.values.flatMap(KeycapStyle::imageIds).toSet()
+    fun imageIds(): Set<String> = styles.values.flatMapTo(linkedSetOf(), KeycapStyle::imageIds).apply {
+        artwork?.background?.image?.let(::add)
+        cover?.let(::add)
+    }
 
     fun configuredKeys(layout: KeycapLayout): Set<String> =
         styles.keys.filterTo(linkedSetOf()) { it.startsWith("${layout.name}:") }
 
     fun encode(): String {
-        if (styles.isEmpty()) return ""
+        if (styles.isEmpty() && artwork == null && cover == null) return ""
         val root = JSONObject()
+        if (artwork != null || cover != null) {
+            val theme = JSONObject().put("cover", cover)
+            artwork?.let {
+                theme.put("backdrop", encodeBackground(it.background)).put("keyOpacity", it.keyOpacity)
+                    .put("overlayOpacity", it.overlayOpacity)
+            }
+            root.put(THEME, theme)
+        }
         for ((id, style) in styles) {
             val item = JSONObject()
             style.shape?.let {
@@ -146,6 +185,7 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
         const val LETTERS = "letters"
         const val FUNCTIONS = "functions"
         const val MAX_BYTES = 96 * 1024
+        private const val THEME = "_keyboard"
         private val idPattern = Regex("[a-zA-Z0-9_:-]{1,64}")
         private val imagePattern = Regex("[a-f0-9]{64}")
 
@@ -157,9 +197,18 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
             if (raw.isEmpty()) return KeycapStyles()
             require(raw.length <= MAX_BYTES) { "键帽设置过大" }
             val root = JSONObject(raw)
-            require(root.length() <= 320) { "键帽设置过多" }
+            require(root.length() - (if (root.has(THEME)) 1 else 0) <= 320) { "键帽设置过多" }
+            val theme = if (root.has(THEME)) root.getJSONObject(THEME) else null
+            val artwork = theme?.takeIf { it.has("backdrop") }?.let {
+                KeyboardArtwork(background(it.getJSONObject("backdrop")), it.inRange("keyOpacity", 0, 0..100),
+                    it.inRange("overlayOpacity", 100, 0..100))
+            }
+            val cover = theme?.takeIf { it.has("cover") }?.getString("cover")?.also {
+                require(isImageId(it)) { "主题封面标识无效" }
+            }
             val entries = buildMap {
                 for (id in root.keys()) {
+                    if (id == THEME) continue
                     require(idPattern.matches(id)) { "键帽标识无效" }
                     val item = root.getJSONObject(id)
                     val shape = item.optJSONObject("shape")?.let {
@@ -177,7 +226,7 @@ internal data class KeycapStyles(private val styles: Map<String, KeycapStyle> = 
                     if (!style.empty) put(id, style)
                 }
             }
-            return KeycapStyles(entries)
+            return KeycapStyles(entries, artwork, cover)
         }
 
         private fun JSONArray.ints(range: IntRange): List<Int> {

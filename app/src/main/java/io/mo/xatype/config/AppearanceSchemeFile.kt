@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream
 
 /** A single portable scheme, independent of device IDs and unrelated module settings. */
 object AppearanceSchemeFile {
-    const val MAX_FILE_BYTES = 256 * 1024
+    const val MAX_FILE_BYTES = 1024 * 1024
     private const val MAX_ARCHIVE_IMAGE_BYTES = 128 * 1024 * 1024
     private const val SCHEME_ENTRY = "appearance.json"
     private const val FORMAT = "io.mo.xatype.appearance-scheme"
@@ -67,6 +67,15 @@ object AppearanceSchemeFile {
         KeycapStyles.parse(snapshot.optJSONObject(name)?.optString(ConfigManager.KEY_KEYCAP_STYLES).orEmpty()).imageIds()
     }.toSet()
 
+    internal fun coverImage(snapshot: JSONObject, systemDark: Boolean): String? {
+        val dark = AppearanceProfiles.usesDark(snapshot.optBoolean("followSystem"), snapshot.optBoolean("manualDark"), systemDark)
+        for (name in if (dark) listOf("dark", "light") else listOf("light", "dark")) {
+            val styles = KeycapStyles.decode(snapshot.optJSONObject(name)?.optString(ConfigManager.KEY_KEYCAP_STYLES).orEmpty())
+            (styles.cover ?: styles.artwork?.background?.image)?.let { return it }
+        }
+        return null
+    }
+
     fun write(context: Context, output: OutputStream, scheme: AppearancePresetStore.Scheme) {
         val config = encode(scheme).toByteArray(Charsets.UTF_8)
         val ids = imageIds(scheme.snapshot)
@@ -75,7 +84,7 @@ object AppearanceSchemeFile {
             return
         }
         val files = ids.associateWith { id ->
-            KeycapImages.file(context, id).also { require(it.isFile) { "外观配置引用的键帽图片已丢失" } }
+            KeycapImages.file(context, id).also { require(it.isFile) { "外观配置引用的主题图片已丢失" } }
         }
         require(files.values.sumOf { it.length() } <= MAX_ARCHIVE_IMAGE_BYTES) { "外观配置的图片总量过大" }
         ZipOutputStream(output).use { zip ->
@@ -98,7 +107,7 @@ object AppearanceSchemeFile {
         stream.reset()
         if (!zipped) {
             val document = read(stream)
-            require(imageIds(document.snapshot).isEmpty()) { "带键帽图片的外观配置需要 ZIP 文件" }
+            require(imageIds(document.snapshot).isEmpty()) { "带主题图片的外观配置需要 ZIP 文件" }
             return document
         }
         return ZipInputStream(stream).use { zip ->
@@ -109,13 +118,13 @@ object AppearanceSchemeFile {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val id = entry.name.removePrefix("keycaps/").removeSuffix(".png")
-                require(entry.name == "keycaps/$id.png" && remaining.remove(id)) { "压缩包含无效或重复的键帽图片" }
+                require(entry.name == "keycaps/$id.png" && remaining.remove(id)) { "压缩包含无效或重复的主题图片" }
                 val bytes = KeycapImages.readAsset(zip)
                 total += bytes.size
                 require(total <= MAX_ARCHIVE_IMAGE_BYTES) { "外观配置的图片总量过大" }
                 KeycapImages.store(context, bytes, id)
             }
-            require(remaining.isEmpty()) { "压缩包缺少键帽图片" }
+            require(remaining.isEmpty()) { "压缩包缺少主题图片" }
             document
         }
     }

@@ -10,7 +10,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
-import androidx.core.graphics.ColorUtils
 import io.mo.xatype.hooks.KeyboardContrast
 import kotlin.math.max
 import kotlin.math.min
@@ -102,11 +101,11 @@ internal class KeycapDrawing {
             return
         }
         val color = if (background?.fill == KeycapFill.SOLID) background.color else native
-        val opacity = if (background?.fill == KeycapFill.SOLID) background.opacity else 100
+        val opacity = background?.drawingOpacity ?: 100
         if (nativeGradient != null && background?.fill != KeycapFill.SOLID) {
             paint.color = Color.WHITE
             paint.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
-                withAlpha(native, 100, amount), withAlpha(nativeGradient, 100, amount), Shader.TileMode.CLAMP)
+                withAlpha(native, opacity, amount), withAlpha(nativeGradient, opacity, amount), Shader.TileMode.CLAMP)
             canvas.drawPath(outline, paint)
             paint.shader = null
             return
@@ -129,13 +128,17 @@ internal class KeycapDrawing {
                     KeycapFill.IMAGE -> if (bitmap != null) sampleImage(background, bitmap, surface) else native
                     else -> native
                 }
-                val opacity = if (background?.fill == KeycapFill.IMAGE || background?.fill == KeycapFill.SOLID)
-                    background.opacity else 100
+                val opacity = background?.drawingOpacity ?: 100
                 val composed = KeyboardContrast.opaqueOver(withAlpha(sample, opacity, 1f), surface)
-                if (ColorUtils.calculateContrast(Color.WHITE, composed) > ColorUtils.calculateContrast(Color.BLACK, composed))
-                    Color.WHITE else Color.BLACK
+                KeyboardArtworkColors.contrastText(composed)
             }
         }
+    }
+
+    fun pressHighlight(canvas: Canvas, ink: Int, amount: Float) {
+        val color = if (KeyboardContrast.isDark(ink)) Color.BLACK else Color.WHITE
+        paint.color = withAlpha(color, PRESS_OPACITY, amount)
+        canvas.drawPath(outline, paint)
     }
 
     private fun sampleImage(background: KeycapBackground, bitmap: Bitmap, surface: Int): Int {
@@ -203,4 +206,8 @@ internal class KeycapDrawing {
 
     private fun withAlpha(color: Int, percent: Int, amount: Float): Int =
         (color and 0x00ffffff) or ((Color.alpha(color) * percent / 100f * amount).roundToInt() shl 24)
+
+    private companion object {
+        const val PRESS_OPACITY = 18
+    }
 }

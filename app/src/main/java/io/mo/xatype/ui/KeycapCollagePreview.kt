@@ -73,7 +73,7 @@ internal class KeycapCollagePreview(
             val settings = keyStyle(cell).copy(background = background)
             keyBounds.set(board.left + board.width() * cell.left, board.top + board.height() * cell.top,
                 board.left + board.width() * cell.right, board.top + board.height() * cell.bottom)
-            drawing.geometry(keyBounds, settings.shape, radius)
+            drawing.geometry(keyBounds, settings.shape, if (cell.sidebar) 0f else radius)
             drawing.fill(canvas, background, image, surface)
             text.textSize = min(labelSize, keyBounds.width() / cell.key.label.length.coerceAtLeast(1) * 1.35f)
             text.alpha = 255

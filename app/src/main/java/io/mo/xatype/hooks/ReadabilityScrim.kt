@@ -87,13 +87,14 @@ internal object ReadabilityScrim {
      * background type. The material sits below the key layer, so labels still
      * draw above both.
      */
-    fun overlay(material: View, roundBottom: Boolean = false, glassBase: (() -> Int)? = null) {
+    fun overlay(material: View, roundBottom: Boolean = false, includeTint: () -> Boolean = { true },
+                glassBase: (() -> Int)? = null) {
         fun apply() {
             if (HookLifetime.retired) return
             // The modern host clears background after applying native material. Keep
             // both glass tints here so that clear cannot discard the opacity setting.
             // Legacy hosts draw the native tint on a separate container instead.
-            val scrim = if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) {
+            val scrim = if (includeTint() && ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) {
                 glassColor(glassBase?.invoke() ?: Color.TRANSPARENT, current(material.context))
                     .takeIf { it ushr 24 != 0 }
             } else null

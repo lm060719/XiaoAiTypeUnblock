@@ -7,6 +7,7 @@ object AppearanceProfiles {
     const val FOLLOW_SYSTEM = "pref_style_follow_system"
     const val MANUAL_DARK = "pref_style_manual_dark"
     const val EXTRA_DARK = "appearance_dark"
+    internal const val ACTIVE_DARK = "appearance_active_dark"
     private const val MIGRATED = "pref_style_profiles_initialized"
 
     /** Per-profile keys and defaults come from [ConfigSchema]'s PROFILE entries. */
@@ -19,6 +20,9 @@ object AppearanceProfiles {
 
     fun usesDark(followSystem: Boolean, manualDark: Boolean, systemDark: Boolean): Boolean =
         if (followSystem) systemDark else manualDark
+
+    fun usesDark(prefs: SharedPreferences, systemDark: Boolean): Boolean =
+        usesDark(prefs.getBoolean(FOLLOW_SYSTEM, false), prefs.getBoolean(MANUAL_DARK, false), systemDark)
 
     fun key(key: String, dark: Boolean): String =
         if (key in defaults) "${if (dark) "dark" else "light"}_$key" else key
@@ -54,8 +58,7 @@ object AppearanceProfiles {
     fun selected(prefs: SharedPreferences, systemDark: Boolean): SharedPreferences {
         // Remote preferences are read-only and may be read before first migration.
         if (!prefs.getBoolean(MIGRATED, false)) return prefs
-        return forProfile(prefs, usesDark(prefs.getBoolean(FOLLOW_SYSTEM, false),
-            prefs.getBoolean(MANUAL_DARK, false), systemDark))
+        return forProfile(prefs, usesDark(prefs, systemDark))
     }
 
     fun forProfile(prefs: SharedPreferences, dark: Boolean): SharedPreferences =

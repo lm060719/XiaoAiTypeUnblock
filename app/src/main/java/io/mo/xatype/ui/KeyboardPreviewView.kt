@@ -20,6 +20,8 @@ import io.mo.xatype.hooks.BackgroundOpacity
 import io.mo.xatype.hooks.GlassRim
 import io.mo.xatype.hooks.KeyboardContrast
 import io.mo.xatype.hooks.ReadabilityScrim
+import io.mo.xatype.keyboard.KeyboardArtworkColors
+import io.mo.xatype.keyboard.KeyboardArtworkDrawing
 import io.mo.xatype.keyboard.KeycapDrawing
 import io.mo.xatype.keyboard.KeycapImages
 import io.mo.xatype.keyboard.KeycapKeys
@@ -78,6 +80,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keycapDrawing = KeycapDrawing()
+    private val artworkDrawing = KeyboardArtworkDrawing()
     private val keycapImages = KeycapImages.Cache(context)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -86,6 +89,10 @@ class KeyboardPreviewView @JvmOverloads constructor(
     private val grayFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
     private val rimPainter = GlassRim.Painter()
     private val accent = 0xff0066ff.toInt()
+
+    private companion object {
+        const val CANDIDATE_BAR_DP = 34f
+    }
 
     init {
         // BlurMaskFilter needs software rendering before Android 9.
@@ -116,6 +123,8 @@ class KeyboardPreviewView @JvmOverloads constructor(
     private val nativeCard get() = if (style.dark) 0xff2c2c2e.toInt() else 0xffffffff.toInt()
 
     private val custom get() = style.enabled && !style.official
+    private val artwork get() = keycapStyles.artwork?.takeIf { custom }
+    private val artworkColors get() = KeyboardArtworkColors.forDark(style.dark)
 
     private fun surfaceColor(): Int {
         if (!custom) return nativeSurface
@@ -134,6 +143,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
 
     /** Text on the keyboard background: candidates, toolbar and panel titles. */
     private fun labelColor(): Int {
+        if (artwork != null) return artworkColors.surfaceInk(style.textColor)
         if (custom) style.textColor?.let { return it or (0xff shl 24) }
         return if (surfaceDark) Color.WHITE else 0xe6000000.toInt()
     }
@@ -169,7 +179,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
 
         canvas.save()
         canvas.clipPath(path)
-        val glass = !custom || style.bgType == 0
+        val glass = artwork == null && (!custom || style.bgType == 0)
         if (glass) drawBackdrop(canvas, w, h, blurred = true)
         drawSurface(canvas, w, h, top, glass)
         // Like the keyboard material's foreground: above the surface, below the keys.
@@ -230,6 +240,12 @@ class KeyboardPreviewView @JvmOverloads constructor(
     }
 
     private fun drawSurface(canvas: Canvas, w: Float, h: Float, top: Float, glass: Boolean) {
+        artwork?.let { artwork ->
+            rect.set(0f, top, w, h)
+            artworkDrawing.draw(canvas, rect, artwork, keycapImages.get(artwork.background.image), artworkColors,
+                dp(CANDIDATE_BAR_DP), dp(KeyboardArtworkDrawing.FOOTER_DP), dp(KeyboardArtworkDrawing.FADE_DP))
+            return
+        }
         val scrim = scrimColor()
         var surface = surfaceColor()
         // Use the same single composition as the live glass material.
@@ -260,7 +276,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
     private fun drawKeyAndLabel(canvas: Canvas, label: String, code: Int, l: Float, t: Float, r: Float, b: Float,
                                 color: Int, region: Focus, labelSize: Float, defaultLabel: Int, letter: Boolean = false) {
         val id = KeycapKeys.id(KeycapLayout.QWERTY, code, "")!!
-        val keyStyle = if (custom) keycapStyles.resolve(id, letter) else null
+        val keyStyle = if (custom) keycapStyles.resolve(id, letter).let { artwork?.keyStyle(it) ?: it } else null
         if (keyStyle == null || keyStyle.empty || !lit(region)) {
             drawKey(canvas, l, t, r, b, color, region)
             drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize, color = defaultLabel)
@@ -272,7 +288,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
         val image = keycapImages.get(background?.image)
         keycapDrawing.geometry(rect, keyStyle.shape, dp(6f))
         keycapDrawing.fill(canvas, background, image, color)
-        val surface = KeyboardContrast.opaqueOver(surfaceColor(), nativeSurface)
+        val surface = if (artwork == null) KeyboardContrast.opaqueOver(surfaceColor(), nativeSurface) else artworkColors.base
         val keyLabel = labelShade(Focus.TEXT, keycapDrawing.labelColor(keyStyle, image, color, surface, keyLabelColor()))
         drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize, color = keyLabel,
             outline = keyStyle.label?.outline == true)
@@ -299,7 +315,9 @@ class KeyboardPreviewView @JvmOverloads constructor(
         words.forEachIndexed { index, word ->
             val ww = text.measureText(word)
             val first = index == 0
-            val customColor = style.candidateTextColor?.takeIf { custom && first }
+            val customColor = style.candidateTextColor?.takeIf { custom && first }?.let {
+                if (artwork == null) it else artworkColors.surfaceInk(it)
+            }
             drawLabel(canvas, word, x + ww / 2, cy, dp(14f), bold = first,
                 color = labelShade(Focus.TEXT, customColor ?: labelColor()))
             x += ww + dp(20f)
@@ -313,7 +331,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
     }
 
     private fun drawKeyboard(canvas: Canvas, w: Float, h: Float, top: Float) {
-        val barH = dp(34f)
+        val barH = dp(CANDIDATE_BAR_DP)
         drawCandidates(canvas, w, top, barH)
 
         val pad = dp(4f)
@@ -382,9 +400,11 @@ class KeyboardPreviewView @JvmOverloads constructor(
         val y = top + dp(35f)
         val padding = dp(6f)
         val itemWidth = (popupWidth - padding * 2) / 3
-        val background = if (custom) style.keyPopupBackground ?: nativeCard else nativeCard
-        val selected = if (custom) style.keyPopupSelected ?: style.functionKey ?: nativeFunction else nativeFunction
-        val label = if (custom) style.keyPopupText ?: keyLabelColor() else keyLabelColor()
+        val (background, selected, label) = if (artwork != null) KeyboardArtworkColors.popupColors(artworkColors,
+            style.keyPopupBackground, style.keyPopupSelected, style.keyPopupText) else Triple(
+            if (custom) style.keyPopupBackground ?: nativeCard else nativeCard,
+            if (custom) style.keyPopupSelected ?: style.functionKey ?: nativeFunction else nativeFunction,
+            if (custom) style.keyPopupText ?: keyLabelColor() else keyLabelColor())
         fill.color = background
         rect.set(left, y, left + popupWidth, y + popupHeight)
         canvas.drawRoundRect(rect, dp(12f), dp(12f), fill)

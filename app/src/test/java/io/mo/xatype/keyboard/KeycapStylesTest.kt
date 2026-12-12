@@ -6,6 +6,25 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun artworkCapOpacityAppliesOnlyWhenTheKeyHasNoExplicitFill() {
+        val image = KeycapBackground(KeycapFill.IMAGE, image = "a".repeat(64))
+        val style = KeycapStyle(background = image, pressed = KeycapBackground(KeycapFill.SOLID),
+            label = KeycapLabel(KeycapText.CUSTOM))
+        val artwork = KeyboardArtwork(image)
+        assertEquals(style, artwork.keyStyle(style))
+        assertEquals(KeycapFill.CLEAR, artwork.keyStyle(KeycapStyle()).background?.fill)
+        val faded = artwork.copy(keyOpacity = 35).keyStyle(KeycapStyle())
+        assertEquals(KeycapFill.NATIVE, faded.background?.fill)
+        assertEquals(35, faded.background?.drawingOpacity)
+        assertEquals(KeycapLabel(KeycapText.AUTO, outline = true), faded.label)
+        assertEquals(60, artwork.copy(overlayOpacity = 60).keyStyle(style).background?.opacity)
+        val hidden = artwork.copy(overlayOpacity = 0).keyStyle(style)
+        assertEquals(KeycapFill.CLEAR, hidden.background?.fill)
+        assertEquals(null, hidden.pressed)
+        assertEquals(image, style.background)
+    }
+
+    @Test
     fun editingSelectedShapesUsesEachKeysOwnEffectiveGeometryAndKeepsOtherProperties() {
         val q = "QWERTY:113"
         val w = "QWERTY:119"
@@ -116,6 +135,87 @@ class KeycapStylesTest {
             label = KeycapLabel(KeycapText.CUSTOM))
         val replaced = KeycapStyles().with(separator, customSeparator).withBackgrounds(backgrounds)
         assertEquals(customSeparator.copy(background = backgrounds[shift]), replaced.get(separator))
+    }
+
+    @Test
+    fun groupedCollagesSpanTheBoardWithTheirOwnControlWidths() {
+        for (layout in listOf(KeycapLayout.KEYBOARD18, KeycapLayout.KEYBOARD14)) {
+            val cells = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { null })
+            val rows = cells.groupBy { it.top }.values.toList()
+            val bottom = rows.last()
+            for (row in rows.dropLast(1)) {
+                assertEquals(bottom.first().left, row.first().left, .0001f)
+                assertEquals(bottom.last().right, row.last().right, .0001f)
+            }
+            val controls = rows[2]
+            val first = controls.first()
+            val last = controls.last()
+            assertEquals(first.right - first.left, last.right - last.left, .0001f)
+            if (layout == KeycapLayout.KEYBOARD14) {
+                val letter = controls[1]
+                assertTrue(first.right - first.left < letter.right - letter.left)
+                assertTrue(letter.left - first.right > controls[2].left - letter.right)
+            }
+        }
+    }
+
+    @Test
+    fun numpadCollagesReserveThePunctuationColumnAndUseTheFiveKeyBottomRow() {
+        for (layout in listOf(KeycapLayout.T9, KeycapLayout.STROKE)) {
+            val cells = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { null })
+            val rows = cells.filterNot { it.sidebar }.groupBy { it.top }.values.toList()
+            assertEquals(listOf(4, 4, 4, 5), rows.map { it.size })
+            val bottom = rows.last()
+            assertEquals(listOf(PositionKeyCode.SYMBOLS, PositionKeyCode.NUMBERS, PositionKeyCode.SPACE,
+                PositionKeyCode.LANGUAGE, PositionKeyCode.ENTER), bottom.map { it.key.id })
+            for (row in rows.dropLast(1)) {
+                assertTrue(row.first().left > bottom.first().right)
+                assertEquals(bottom.last().left, row.last().left, .0001f)
+                assertEquals(bottom.last().right, row.last().right, .0001f)
+            }
+            val slices = KeycapCollage.backgrounds(cells, "a".repeat(64), 1440, 960, KeycapCollage.Framing())
+            val delete = checkNotNull(slices.getValue("${layout.name}:${PositionKeyCode.DELETE}").slice)
+            val enter = checkNotNull(slices.getValue("${layout.name}:${PositionKeyCode.ENTER}").slice)
+            assertEquals(enter.left, delete.left)
+            assertEquals(enter.right, delete.right)
+        }
+    }
+
+    @Test
+    fun t9CollageFillsTheSidebarWithFourContinuousPunctuationSlices() {
+        val layout = KeycapLayout.T9
+        val cells = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { null })
+        val sidebar = cells.filter { it.sidebar }
+        assertEquals(listOf("，", "。", "？", "！"), sidebar.map { it.key.label })
+        val main = cells.filterNot { it.sidebar }
+        val symbol = main.single { it.key.id == PositionKeyCode.SYMBOLS }
+        val zero = main.single { it.key.id == '0'.code }
+        assertEquals(main.first().top, sidebar.first().top, .0001f)
+        assertEquals(zero.bottom, sidebar.last().bottom, .0001f)
+        assertEquals(symbol.left, sidebar.first().left, .0001f)
+        assertEquals(symbol.right, sidebar.first().right, .0001f)
+
+        val image = "a".repeat(64)
+        val backgrounds = KeycapCollage.backgrounds(cells, image, 1440, 960,
+            KeycapCollage.Framing(fullImage = false, zoom = 175, x = 15))
+        val slices = sidebar.map {
+            assertEquals(KeycapKeys.t9SidebarId(it.key.id), it.id)
+            checkNotNull(backgrounds.getValue(it.id).slice)
+        }
+        assertEquals(21, backgrounds.size)
+        assertEquals(4, slices.distinct().size)
+        slices.zipWithNext().forEach { (upper, lower) -> assertEquals(upper.bottom, lower.top) }
+        assertEquals(null, KeycapKeys.t9SidebarId('、'.code))
+
+        val saved = KeycapStyles.parse(KeycapStyles().withBackgrounds(backgrounds).encode())
+        val fullColumn = checkNotNull(saved.t9SidebarBackground)
+        assertEquals(image, fullColumn.image)
+        assertEquals(slices.first().copy(bottom = slices.last().bottom), fullColumn.slice)
+        val comma = sidebar.first().id
+        assertEquals(null, saved.with(comma, KeycapStyle()).t9SidebarBackground)
+        assertEquals(null, saved.with(comma, KeycapStyle(background = fullColumn)).t9SidebarBackground)
+        assertEquals(null, saved.with(comma, KeycapStyle(background = backgrounds.getValue(comma)
+            .copy(image = "b".repeat(64)))).t9SidebarBackground)
     }
 
     @Test

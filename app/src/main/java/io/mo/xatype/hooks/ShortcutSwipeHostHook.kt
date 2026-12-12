@@ -135,7 +135,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             letterBounds = key.letterBounds,
                             landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
                             density = dm.density,
-                            minimumTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_COMPACT_LABEL_SIZE_SP, dm))
+                            minimumTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_COMPACT_LABEL_SIZE_SP, dm),
+                            outline = KeyboardThemeRuntime.artwork() != null)
                     } catch (failure: Throwable) {
                         if (!labelFailureReported) {
                             labelFailureReported = true

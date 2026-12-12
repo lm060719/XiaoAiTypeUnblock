@@ -1,6 +1,7 @@
 package io.mo.xatype.keyboard
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -136,7 +137,7 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
      */
     fun drawLabel(scope: Any, text: String, color: Int, textSizePx: Float, offsetX: Float, bottomInset: Float,
                   referenceHeight: Float, keyBounds: RectF?, letterBounds: RectF?, landscape: Boolean, density: Float,
-                  minimumTextSizePx: Float) {
+                  minimumTextSizePx: Float, outline: Boolean = false) {
         content.invoke(scope)
         if (text.isEmpty() || textSizePx <= 0f) return
         val size = drawSize.invoke(scope) as Long
@@ -168,8 +169,15 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
             ShortcutLabelPosition.portraitPlacement(width, height, center, labelPaint.measureText(text) / 2f,
                 labelPaint.ascent(), offsetX * scale, bottomInset * scale)
         }
-        labelPaint.color = color
         val canvas = nativeCanvas.get(canvasGetter.invoke(context.invoke(scope))) as Canvas
+        if (outline) {
+            labelPaint.color = if (io.mo.xatype.hooks.KeyboardContrast.isDark(color)) Color.WHITE else Color.BLACK
+            labelPaint.style = Paint.Style.STROKE
+            labelPaint.strokeWidth = 1.5f * density
+            canvas.drawText(text, position.x, position.baseline, labelPaint)
+            labelPaint.style = Paint.Style.FILL
+        }
+        labelPaint.color = if (outline) color or 0xff000000.toInt() else color
         canvas.drawText(text, position.x, position.baseline, labelPaint)
     }
 

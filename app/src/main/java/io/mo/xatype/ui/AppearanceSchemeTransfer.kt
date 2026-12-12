@@ -5,8 +5,11 @@ import android.net.Uri
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.core.content.FileProvider
 import io.mo.xatype.config.AppearancePresetStore
 import io.mo.xatype.config.AppearanceSchemeFile
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.Executors
 
 /** Keeps document I/O and its pending result alive while the activity is recreated. */
@@ -14,6 +17,7 @@ class AppearanceSchemeTransfer : ViewModel() {
     sealed class Result {
         data class Imported(val document: AppearanceSchemeFile.Document) : Result()
         object Exported : Result()
+        data class Shared(val uri: Uri, val mimeType: String) : Result()
         data class Failed(val action: String, val message: String) : Result()
     }
 
@@ -42,6 +46,27 @@ class AppearanceSchemeTransfer : ViewModel() {
         }
     }
 
+    fun shareFile(context: Context, scheme: AppearancePresetStore.Scheme) {
+        val app = context.applicationContext
+        submit("分享") {
+            val images = AppearanceSchemeFile.imageIds(scheme.snapshot).isNotEmpty()
+            val root = File(app.cacheDir, "appearance-share")
+            val expired = System.currentTimeMillis() - SHARE_RETENTION_MS
+            root.listFiles()?.filter { it.lastModified() < expired }?.forEach { it.deleteRecursively() }
+            val folder = File(root, UUID.randomUUID().toString())
+            check(folder.mkdirs()) { "无法创建分享文件" }
+            val file = File(folder, AppearanceSchemeFile.fileName(scheme.name, images))
+            try {
+                file.outputStream().use { AppearanceSchemeFile.write(app, it, scheme) }
+                Result.Shared(FileProvider.getUriForFile(app, "${app.packageName}.diagnostics.files", file),
+                    if (images) "application/zip" else "application/json")
+            } catch (failure: Exception) {
+                folder.deleteRecursively()
+                throw failure
+            }
+        }
+    }
+
     fun consumeResult() {
         outcome.value = null
         busy = false
@@ -58,5 +83,9 @@ class AppearanceSchemeTransfer : ViewModel() {
 
     override fun onCleared() {
         worker.shutdownNow()
+    }
+
+    private companion object {
+        const val SHARE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000L
     }
 }

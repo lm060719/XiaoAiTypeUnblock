@@ -167,7 +167,8 @@ object ConfigManager {
             val extras = Bundle().apply { putBoolean(AppearanceProfiles.EXTRA_DARK, dark) }
             val bundle = context.contentResolver.call(PROVIDER_URI, METHOD_GET_CONFIG, null, extras)
                 ?: error("provider returned no settings")
-            values = ConfigSchema.fromBundle(bundle)
+            values = ConfigSchema.fromBundle(bundle) +
+                (AppearanceProfiles.ACTIVE_DARK to bundle.getBoolean(AppearanceProfiles.ACTIVE_DARK, dark))
             syncedDark = dark
             syncedGeneration = generation
             if (failureLogged) {
@@ -325,6 +326,7 @@ object ConfigManager {
     fun getClipboardCardColor() = string(KEY_CLIPBOARD_CARD_COLOR)
     fun getLetterKeycapColor() = string(KEY_LETTER_KEYCAP_COLOR)
     fun getKeycapStyles() = string(KEY_KEYCAP_STYLES)
+    internal fun isDarkAppearance() = bool(AppearanceProfiles.ACTIVE_DARK)
     fun getKeyPopupBackground() = string(KEY_KEY_POPUP_BACKGROUND)
     fun getKeyPopupSelected() = string(KEY_KEY_POPUP_SELECTED)
     fun getKeyPopupText() = string(KEY_KEY_POPUP_TEXT)

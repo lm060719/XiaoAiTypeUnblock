@@ -22,6 +22,7 @@ import android.view.ViewOutlineProvider
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -42,6 +43,7 @@ import io.mo.xatype.config.AppearanceSchemeFile
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.hooks.BackgroundOpacity
 import io.mo.xatype.hooks.GlassRim
+import io.mo.xatype.keyboard.KeycapImages
 import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.ui.KeyboardPreviewView.Focus
 
@@ -90,6 +92,8 @@ class AppearancePage(
     private val rows = mutableListOf<Row>()
     private var panelChanged = false
     private val schemeTransfer = ViewModelProvider(activity)[AppearanceSchemeTransfer::class.java]
+    private val schemeImages by lazy { KeycapImages.Cache(activity, thumbnail = true) }
+    private var applyingScheme = false
     private var pickingSchemeImport = savedInstanceState?.getBoolean(STATE_IMPORT_PICKER) ?: false
     private var pendingSchemeExport = savedInstanceState?.getString(STATE_EXPORT_CONTENT)
     private val openKeycapEditor = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -179,6 +183,15 @@ class AppearancePage(
                     AppearanceSchemeTransfer.Result.Exported -> {
                         SettingsKit.confirmHaptic(panelContent)
                         Toast.makeText(this, "配置已导出", Toast.LENGTH_SHORT).show()
+                    }
+                    is AppearanceSchemeTransfer.Result.Shared -> {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = result.mimeType
+                            putExtra(Intent.EXTRA_STREAM, result.uri)
+                            clipData = android.content.ClipData.newRawUri("外观配置", result.uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        activity.startActivity(Intent.createChooser(send, "分享外观配置"))
                     }
                     is AppearanceSchemeTransfer.Result.Failed -> Toast.makeText(this,
                         "${result.action}失败：${result.message}", Toast.LENGTH_LONG).show()
@@ -310,8 +323,8 @@ class AppearancePage(
             }, ::buildScrimPanel)
         ))
 
-        kit.group(root, "键帽", listOf(
-            kit.navRow("键帽样式", R.drawable.ic_nav_keyboard, summary = "形状、背景图片、配色与字标") {
+        kit.group(root, "主题", listOf(
+            kit.navRow("键盘主题", R.drawable.ic_nav_keyboard, summary = "整盘底图、键帽、封面与试打") {
                 if (officialAppearance()) {
                     Toast.makeText(this, "请先切换到可编辑的外观预设", Toast.LENGTH_SHORT).show()
                 } else if (!styleSwitch.isChecked) {
@@ -448,30 +461,26 @@ class AppearancePage(
             panel.addView(kit.divider().apply {
                 (layoutParams as LinearLayout.LayoutParams).topMargin = kit.dimen(R.dimen.space_lg)
             })
-            panel.addView(kit.navRow(scheme.name) {
-                AlertDialog.Builder(activity)
-                    .setTitle("加载「" + scheme.name + "」")
-                    .setMessage("这将覆盖当前未保存的浅色、深色外观及跟随系统设置，是否继续？")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("加载") { _, _ ->
-                        if (AppearancePresetStore.applySaved(prefs, scheme.id))
-                        {
-                            val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                                Configuration.UI_MODE_NIGHT_YES
-                            editingDark = AppearanceProfiles.usesDark(
-                                prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false),
-                                prefs.getBoolean(AppearanceProfiles.MANUAL_DARK, false),
-                                systemDark)
-                            panelChanged = true
-                            refresh()
-                            Toast.makeText(this, "配置已加载，重启输入法后生效", Toast.LENGTH_SHORT).show()
+            val cover = schemeImages.get(AppearanceSchemeFile.coverImage(scheme.snapshot, systemDark()))
+            panel.addView(kit.navRow(scheme.name, value = kit.rowValue("应用")) { applyScheme(scheme.id) }.apply {
+                contentDescription = "应用${scheme.name}"
+                if (cover != null) {
+                    val size = kit.dimen(R.dimen.settings_touch_height)
+                    val thumbnail = ImageView(this@AppearancePage).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = GradientDrawable().apply {
+                            setColor(kit.color(R.color.background_light))
+                            cornerRadius = kit.dimen(R.dimen.radius_sm).toFloat()
                         }
-                        else
-                        {
-                            Toast.makeText(this, "读取配置失败", Toast.LENGTH_SHORT).show()
-                        }
-                    }.show()
-            }.apply { contentDescription = "加载${scheme.name}" })
+                        clipToOutline = true
+                        setImageBitmap(cover)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                    addView(thumbnail, 0, LinearLayout.LayoutParams(size, size).apply {
+                        marginEnd = kit.dimen(R.dimen.space_sm)
+                    })
+                }
+            })
             val actions = SchemeActionRow(this)
             actions.addView(SchemeActionButton(this, "覆盖保存", R.drawable.ic_scheme_save, SchemeActionButton.Tone.PRIMARY) {
                 AlertDialog.Builder(activity)
@@ -497,7 +506,11 @@ class AppearancePage(
             fileActions.addView(SchemeActionButton(this, "导出", R.drawable.ic_scheme_export) {
                 exportScheme(scheme)
             }.apply { contentDescription = "导出${scheme.name}" })
-            fileActions.addView(SchemeActionButton(this, "删除", R.drawable.ic_scheme_delete, SchemeActionButton.Tone.DESTRUCTIVE) {
+            fileActions.addView(SchemeActionButton(this, "分享", R.drawable.ic_share) {
+                if (!schemeTransferPending()) schemeTransfer.shareFile(this, scheme)
+            }.apply { contentDescription = "分享${scheme.name}" })
+            panel.addView(fileActions)
+            val delete = SchemeActionButton(this, "删除", R.drawable.ic_scheme_delete, SchemeActionButton.Tone.DESTRUCTIVE) {
                 AlertDialog.Builder(activity)
                     .setTitle("删除「" + scheme.name + "」")
                     .setMessage("只删除这一套存档，不会改变当前键盘外观。删除后不能恢复。")
@@ -510,8 +523,27 @@ class AppearancePage(
                         }
                         else Toast.makeText(this, "删除配置失败", Toast.LENGTH_SHORT).show()
                     }.show()
-            }.apply { contentDescription = "删除${scheme.name}" })
-            panel.addView(fileActions)
+            }.apply { contentDescription = "删除${scheme.name}" }
+            panel.addView(SchemeActionRow(this).apply { addView(delete) })
+        }
+    }
+
+    private fun systemDark() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+
+    private fun applyScheme(id: String) {
+        if (applyingScheme) return
+        if (!AppearancePresetStore.applySaved(prefs, id)) {
+            Toast.makeText(this, "读取配置失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        editingDark = AppearanceProfiles.usesDark(prefs, systemDark())
+        panelChanged = true
+        refresh()
+        applyingScheme = true
+        ImeRestarter.restart(activity) { success ->
+            applyingScheme = false
+            if (success) panelChanged = false
         }
     }
 
@@ -546,7 +578,7 @@ class AppearancePage(
                 showSchemes(panelContent)
             }
             SettingsKit.confirmHaptic(panelContent)
-            Toast.makeText(this, "已导入「${scheme.name}」，点击配置名称即可加载", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "已导入「${scheme.name}」，点击配置名称即可应用", Toast.LENGTH_LONG).show()
         }
     }
 

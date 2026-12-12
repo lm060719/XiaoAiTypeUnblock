@@ -6,6 +6,7 @@ import io.github.libxposed.api.XposedModule
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.KeyboardArtworkColors
 import io.mo.xatype.util.XposedUtils
 import java.lang.reflect.Modifier
 
@@ -35,10 +36,9 @@ internal object KeyPopupColorHook {
             module.hook(method).intercept { chain ->
                 val enabled = ConfigManager.isStyleEnabled()
                 val source = chain.getArg(2)!!
-                val replacement = palettes.apply(source,
-                    if (enabled) color(ConfigManager.getKeyPopupBackground()) else null,
-                    if (enabled) color(ConfigManager.getKeyPopupSelected()) else null,
-                    if (enabled) color(ConfigManager.getKeyPopupText()) else null)
+                val colors = if (enabled) popupColors() else Triple(null, null, null)
+                val replacement = palettes.apply(source, colors.first?.let(::color), colors.second?.let(::color),
+                    colors.third?.let(::color))
                 if (replacement === source) chain.proceed() else {
                     val args = chain.args.toTypedArray()
                     args[2] = replacement
@@ -64,8 +64,7 @@ internal object KeyPopupColorHook {
             check(if (fill == null) paints.size == 2 else paints.size == 1 && fill.type == Int::class.javaPrimitiveType)
             module.hook(method).intercept { chain ->
                 if (!ConfigManager.isStyleEnabled()) return@intercept chain.proceed()
-                val background = argb(ConfigManager.getKeyPopupBackground())
-                val text = argb(ConfigManager.getKeyPopupText())
+                val (background, _, text) = popupColors()
                 if (background == null && text == null) return@intercept chain.proceed()
                 val values = paints.map { it.get(chain.thisObject) as Paint }
                 val label = values.singleOrNull { it.textAlign == Paint.Align.CENTER }
@@ -105,7 +104,16 @@ internal object KeyPopupColorHook {
         }
     }
 
-    private fun color(value: String): Long? = argb(value)?.let { (it.toLong() and 0xffffffffL) shl 32 }
+    private fun popupColors(): Triple<Int?, Int?, Int?> {
+        val background = argb(ConfigManager.getKeyPopupBackground())
+        val selected = argb(ConfigManager.getKeyPopupSelected())
+        val text = argb(ConfigManager.getKeyPopupText())
+        return if (KeyboardThemeRuntime.artwork() != null)
+            KeyboardArtworkColors.popupColors(KeyboardThemeRuntime.colors(), background, selected, text)
+        else Triple(background, selected, text)
+    }
+
+    private fun color(value: Int): Long = (value.toLong() and 0xffffffffL) shl 32
     private fun argb(value: String): Int? = value.trim().takeIf { it.isNotEmpty() }?.let {
         runCatching { Color.parseColor(if (it.startsWith('#')) it else "#$it") }.getOrNull()
     }
