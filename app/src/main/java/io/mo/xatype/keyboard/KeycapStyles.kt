@@ -53,6 +53,14 @@ internal data class KeycapImageSlice(val left: Int, val top: Int, val right: Int
     }
 }
 
+internal enum class Finish(val title: String) {
+    FLAT("平面"), LINEAR("纵向渐变"), SIDE("横向渐变"), RADIAL("径向渐变"), METAL("银隅"), GLASS("翠泠"), SOFT("朦胧")
+}
+
+internal enum class PressEffect(val title: String) {
+    DEFAULT("默认"), RIPPLE("涟漪"), LIGHT("发光"), SPARK("星芒")
+}
+
 internal data class KeycapBackground(
     val fill: KeycapFill = KeycapFill.NATIVE,
     val color: Int = 0xffdddddd.toInt(),
@@ -64,7 +72,15 @@ internal data class KeycapBackground(
     val y: Int = 0,
     val slice: KeycapImageSlice? = null,
     // Resolved only when a keyboard backdrop supplies an opacity for native keys.
-    val nativeOpacity: Int = 100
+    val nativeOpacity: Int = 100,
+    val finish: Finish = Finish.FLAT,
+    val end: Int = 0xffabbfd4.toInt(),
+    val border: Int = 0,
+    val edge: Int = -1,
+    val light: Int = 0,
+    val depth: Int = 0,
+    val patch: Int = 0,
+    val effect: PressEffect = PressEffect.DEFAULT
 ) {
     val drawingOpacity get() = if (fill == KeycapFill.NATIVE) nativeOpacity else opacity
 }
@@ -73,7 +89,15 @@ internal enum class KeycapText(val title: String) {
     DEFAULT("跟随键盘"), AUTO("自动对比"), CUSTOM("自定义")
 }
 
-internal data class KeycapLabel(val mode: KeycapText = KeycapText.DEFAULT, val color: Int = -1, val outline: Boolean = false)
+internal data class KeycapLabel(val mode: KeycapText = KeycapText.DEFAULT, val color: Int = -1, val outline: Boolean = false,
+    val hidden: Boolean = false, val text: String = "", val hint: String = "",
+    val font: Int = 0, val size: Int = 100, val x: Int = 0, val y: Int = 0,
+    val hintSize: Int = 55, val hintX: Int = 30, val hintY: Int = -30,
+    val icon: String? = null, val bold: Boolean = false, val hintColor: Int? = null
+) {
+    val custom get() = hidden || text.isNotEmpty() || hint.isNotEmpty() || icon != null ||
+        font != 0 || bold || size != 100 || x != 0 || y != 0
+}
 
 /** Null properties inherit independently. A native fill is an explicit value. */
 internal data class KeycapStyle(
@@ -89,13 +113,20 @@ internal data class KeycapStyle(
         pressed ?: default.pressed, label ?: default.label
     )
 
-    fun imageIds() = listOfNotNull(background?.image, pressed?.image).toSet()
+    fun imageIds() = listOfNotNull(background?.image, pressed?.image, label?.icon).toSet()
+}
+
+internal enum class BarColor(val title: String) {
+    BAR("工具栏背景"), ICON("工具栏图标"), TOP("键盘顶部背景"), WORD("候选文字"),
+    FIRST("首选文字"), SELECTED("候选选中背景"), PRESSED("候选按压背景")
 }
 
 internal data class KeycapStyles(
     private val styles: Map<String, KeycapStyle> = emptyMap(),
     val artwork: KeyboardArtwork? = null,
-    val cover: String? = null
+    val cover: String? = null,
+    val stickers: List<KeySticker> = emptyList(),
+    val barColors: Map<BarColor, Int> = emptyMap()
 ) {
     fun get(id: String): KeycapStyle = styles[id] ?: KeycapStyle()
 
@@ -152,16 +183,21 @@ internal data class KeycapStyles(
     fun imageIds(): Set<String> = styles.values.flatMapTo(linkedSetOf(), KeycapStyle::imageIds).apply {
         artwork?.background?.image?.let(::add)
         cover?.let(::add)
+        stickers.mapTo(this) { it.image }
     }
 
     fun configuredKeys(layout: KeycapLayout): Set<String> =
         styles.keys.filterTo(linkedSetOf()) { it.startsWith("${layout.name}:") }
 
     fun encode(): String {
-        if (styles.isEmpty() && artwork == null && cover == null) return ""
+        if (styles.isEmpty() && artwork == null && cover == null && stickers.isEmpty() && barColors.isEmpty()) return ""
         val root = JSONObject()
-        if (artwork != null || cover != null) {
+        if (artwork != null || cover != null || stickers.isNotEmpty() || barColors.isNotEmpty()) {
             val theme = JSONObject().put("cover", cover)
+            if (barColors.isNotEmpty()) theme.put("bar", JSONObject().apply {
+                barColors.forEach { (key, color) -> put(key.name, color) }
+            })
+            if (stickers.isNotEmpty()) theme.put("stickers", JSONArray(stickers.map { it.json() }))
             artwork?.let {
                 theme.put("backdrop", encodeBackground(it.background)).put("keyOpacity", it.keyOpacity)
                     .put("overlayOpacity", it.overlayOpacity)
@@ -181,7 +217,14 @@ internal data class KeycapStyles(
             style.background?.let { item.put("background", encodeBackground(it)) }
             style.pressed?.let { item.put("pressed", encodeBackground(it)) }
             style.label?.let { item.put("label", JSONObject().put("mode", it.mode.name)
-                .put("color", it.color).put("outline", it.outline)) }
+                .put("color", it.color).put("outline", it.outline).apply {
+                    if (it != KeycapLabel(it.mode, it.color, it.outline)) {
+                        put("hidden", it.hidden).put("text", it.text).put("hint", it.hint).put("font", it.font)
+                        put("size", it.size).put("x", it.x).put("y", it.y).put("hintSize", it.hintSize)
+                        put("hintX", it.hintX).put("hintY", it.hintY).put("icon", it.icon).put("bold", it.bold)
+                        put("hintColor", it.hintColor)
+                    }
+                }) }
             root.put(id, item)
         }
         return root.toString()
@@ -231,14 +274,26 @@ internal data class KeycapStyles(
                             KeycapInsets(insets[0], insets[1], insets[2], insets[3]), contour)
                     }
                     val label = item.optJSONObject("label")?.let {
-                        KeycapLabel(KeycapText.valueOf(it.getString("mode")), it.getInt("color"), it.optBoolean("outline"))
+                        KeycapLabel(KeycapText.valueOf(it.getString("mode")), it.getInt("color"), it.optBoolean("outline"),
+                            it.optBoolean("hidden"), it.optString("text").also { s -> require(s.length <= 24) },
+                            it.optString("hint").also { s -> require(s.length <= 24) }, it.inRange("font", 0, 0..3),
+                            it.inRange("size", 100, 30..200), it.inRange("x", 0, -50..50), it.inRange("y", 0, -50..50),
+                            it.inRange("hintSize", 55, 20..120), it.inRange("hintX", 30, -50..50), it.inRange("hintY", -30, -50..50),
+                            it.optString("icon").takeIf(::isImageId), it.optBoolean("bold"),
+                            if (it.has("hintColor")) it.getInt("hintColor") else null)
                     }
                     val style = KeycapStyle(shape, item.optJSONObject("background")?.let(::background),
                         item.optJSONObject("pressed")?.let(::background), label)
                     if (!style.empty) put(id, style)
                 }
             }
-            return KeycapStyles(entries, artwork, cover)
+            val stickers = theme?.optJSONArray("stickers")?.let { list ->
+                require(list.length() <= KeySticker.LIMIT)
+                List(list.length()) { KeySticker.parse(list.getJSONObject(it)) }
+            }.orEmpty()
+            val bar = theme?.optJSONObject("bar")
+            val colors = BarColor.entries.filter { bar?.has(it.name) == true }.associateWith { bar!!.getInt(it.name) }
+            return KeycapStyles(entries, artwork, cover, stickers, colors)
         }
 
         private fun JSONArray.ints(range: IntRange): List<Int> {
@@ -250,6 +305,16 @@ internal data class KeycapStyles(
             .put("fill", value.fill.name).put("color", value.color).put("image", value.image)
             .put("opacity", value.opacity).put("fillBounds", value.fillBounds)
             .put("zoom", value.zoom).put("x", value.x).put("y", value.y)
+            .apply {
+                if (value.finish != Finish.FLAT) put("finish", value.finish.name)
+                if (value.end != 0xffabbfd4.toInt()) put("end", value.end)
+                if (value.border != 0) put("border", value.border)
+                if (value.edge != -1) put("edge", value.edge)
+                if (value.light != 0) put("light", value.light)
+                if (value.depth != 0) put("depth", value.depth)
+                if (value.patch != 0) put("patch", value.patch)
+                if (value.effect != PressEffect.DEFAULT) put("effect", value.effect.name)
+            }
             .apply { value.slice?.let { put("slice", JSONArray(it.values())) } }
 
         private fun background(value: JSONObject): KeycapBackground {
@@ -264,7 +329,11 @@ internal data class KeycapStyles(
             return KeycapBackground(fill, value.optInt("color", -1), image,
                 value.inRange("opacity", 100, 0..100), value.optBoolean("fillBounds", true),
                 value.inRange("zoom", 100, 100..400), value.inRange("x", 0, -100..100),
-                value.inRange("y", 0, -100..100), slice)
+                value.inRange("y", 0, -100..100), slice,
+                finish = Finish.valueOf(value.optString("finish", "FLAT")), end = value.optInt("end", 0xffabbfd4.toInt()),
+                border = value.inRange("border", 0, 0..10), edge = value.optInt("edge", -1),
+                light = value.inRange("light", 0, 0..100), depth = value.inRange("depth", 0, 0..100),
+                patch = value.inRange("patch", 0, 0..45), effect = PressEffect.valueOf(value.optString("effect", "DEFAULT")))
         }
 
         private fun JSONObject.inRange(key: String, default: Int, range: IntRange) =

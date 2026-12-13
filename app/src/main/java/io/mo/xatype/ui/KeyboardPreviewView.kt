@@ -1,5 +1,7 @@
 package io.mo.xatype.ui
 
+import io.mo.xatype.keyboard.drawKeyLegend
+import io.mo.xatype.keyboard.BarColor
 import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -80,6 +82,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keycapDrawing = KeycapDrawing()
+    private val stickers = io.mo.xatype.keyboard.StickerDrawing()
     private val artworkDrawing = KeyboardArtworkDrawing()
     private val keycapImages = KeycapImages.Cache(context)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -193,6 +196,10 @@ class KeyboardPreviewView @JvmOverloads constructor(
             Focus.CLIPBOARD_CARD -> drawClipboard(canvas, w, h, top)
             else -> drawKeyboard(canvas, w, h, top)
         }
+        if (custom && keycapStyles.stickers.isNotEmpty()) {
+            rect.set(0f, top, w, h)
+            stickers.draw(canvas, rect, keycapStyles.stickers, keycapImages::get)
+        }
         if (focus == Focus.KEY_POPUP) drawKeyPopup(canvas, w, h, top)
         canvas.restore()
 
@@ -290,6 +297,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
         keycapDrawing.fill(canvas, background, image, color)
         val surface = if (artwork == null) KeyboardContrast.opaqueOver(surfaceColor(), nativeSurface) else artworkColors.base
         val keyLabel = labelShade(Focus.TEXT, keycapDrawing.labelColor(keyStyle, image, color, surface, keyLabelColor()))
+        if (drawKeyLegend(canvas, rect, keyStyle.label, label, keyLabel, keycapImages.get(keyStyle.label?.icon))) return
         drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize, color = keyLabel,
             outline = keyStyle.label?.outline == true)
     }
@@ -309,20 +317,25 @@ class KeyboardPreviewView @JvmOverloads constructor(
     /** Candidate words on the left, toolbar icons drawn as simple glyphs on the right. */
     private fun drawCandidates(canvas: Canvas, w: Float, top: Float, barH: Float) {
         val cy = top + barH / 2
+        val bar = if (custom) keycapStyles.barColors else emptyMap()
+        bar[BarColor.TOP]?.let {
+            fill.color = it
+            canvas.drawRect(0f, top, w, top + barH, fill)
+        }
         val words = listOf("你好", "我们", "今天", "怎么样")
         var x = dp(14f)
         text.textSize = dp(14f)
         words.forEachIndexed { index, word ->
             val ww = text.measureText(word)
             val first = index == 0
-            val customColor = style.candidateTextColor?.takeIf { custom && first }?.let {
+            val customColor = bar[BarColor.FIRST]?.takeIf { first } ?: style.candidateTextColor?.takeIf { custom && first }?.let {
                 if (artwork == null) it else artworkColors.surfaceInk(it)
             }
             drawLabel(canvas, word, x + ww / 2, cy, dp(14f), bold = first,
-                color = labelShade(Focus.TEXT, customColor ?: labelColor()))
+                color = labelShade(Focus.TEXT, customColor ?: bar[BarColor.WORD] ?: labelColor()))
             x += ww + dp(20f)
         }
-        stroke.color = labelShade(Focus.TEXT)
+        stroke.color = bar[BarColor.ICON] ?: labelShade(Focus.TEXT)
         stroke.strokeWidth = dp(1.6f)
         val s = dp(5f)
         val ax = w - dp(22f)

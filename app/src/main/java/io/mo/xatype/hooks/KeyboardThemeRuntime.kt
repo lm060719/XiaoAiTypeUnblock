@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.keyboard.KeySticker
+import io.mo.xatype.keyboard.StickerDrawing
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
@@ -65,6 +67,66 @@ internal object KeyboardThemeRuntime {
                 }
             }
         }
+    }
+
+    private val overlays = java.util.WeakHashMap<View, java.lang.ref.WeakReference<Stickers>>()
+
+    fun updateStickers(view: View, layers: List<KeySticker>) {
+        val previous = overlays[view]?.get()
+        if (previous != null && previous.layers == layers && previous.root === view.rootView) return
+        previous?.remove()
+        if (layers.isEmpty() || !view.isAttachedToWindow) return
+        val next = Stickers(view, view.rootView, layers)
+        overlays[view] = java.lang.ref.WeakReference(next)
+        view.addOnAttachStateChangeListener(next)
+        view.addOnLayoutChangeListener(next)
+        next.position()
+        next.root.overlay.add(next)
+        val images = assets(view.context)
+        val main = Handler(Looper.getMainLooper())
+        decode {
+            val data = layers.map { it.image }.distinct().associateWith { images.get(it) }
+            main.post {
+                if (!HookLifetime.retired && overlays[view]?.get() === next) {
+                    next.images = data
+                    next.invalidateSelf()
+                }
+            }
+        }
+    }
+
+    // A Drawable on the IME window does not participate in touch dispatch.
+    private class Stickers(val view: View, val root: View, val layers: List<KeySticker>) :
+        Drawable(), View.OnAttachStateChangeListener, View.OnLayoutChangeListener {
+        private val area = RectF()
+        private val drawing = StickerDrawing()
+        var images = emptyMap<String, Bitmap?>()
+        fun position() {
+            val point = IntArray(2)
+            view.getLocationInWindow(point)
+            setBounds(point[0], point[1], point[0] + view.width, point[1] + view.height)
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (HookLifetime.retired || !view.isShown || !ConfigManager.isStyleEnabled()) return
+            area.set(bounds)
+            drawing.draw(canvas, area, layers, images::get)
+        }
+
+        fun remove() {
+            overlays.remove(view)
+            root.overlay.remove(this)
+            view.removeOnAttachStateChangeListener(this)
+            view.removeOnLayoutChangeListener(this)
+        }
+
+        override fun onViewDetachedFromWindow(v: View) = remove()
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) = position()
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     private class Background(val artwork: KeyboardArtwork, val dark: Boolean, val header: Int,

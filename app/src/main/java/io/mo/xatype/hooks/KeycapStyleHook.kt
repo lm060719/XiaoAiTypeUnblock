@@ -1,5 +1,6 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.keyboard.drawKeyLegend
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -38,7 +39,7 @@ internal object KeycapStyleHook {
 
     private class Render(
         val style: KeycapStyle, val owner: View, val normal: Any?, val pressed: Any?,
-        val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int
+        val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
         var reachedCap = false
         var reachedPress = false
@@ -55,7 +56,7 @@ internal object KeycapStyleHook {
     }
 
     private class SidebarRender(val style: KeycapStyle, val bitmap: Any?, val surface: Int, val text: Int,
-                                val themed: Boolean, val native: Int, val outline: Float) {
+                                val themed: Boolean, val native: Int, val outline: Float, val caption: String, val icon: Any?) {
         var attached = false
     }
 
@@ -125,13 +126,14 @@ internal object KeycapStyleHook {
 
         fun imageCache(composer: Any): Images = images ?: Images(bridge.view(composer), bridge).also { images = it }
 
-        fun sidebarStyle(style: KeycapStyle, styles: KeycapStyles, colors: Any, composer: Any): SidebarRender {
+        fun sidebarStyle(style: KeycapStyle, styles: KeycapStyles, colors: Any, composer: Any, caption: String = ""): SidebarRender {
             val base = KeyboardThemeRuntime.colors().base
             val native = paletteColor(colors, "keyBackgroundSpecial")
             val resolved = styles.artwork?.keyStyle(style) ?: style
             return SidebarRender(resolved, imageCache(composer).state(resolved.background?.image),
                 if (styles.artwork == null) native else base, paletteColor(colors, "keyTextColor"),
-                styles.artwork != null, native, bridge.view(composer).resources.displayMetrics.density)
+                styles.artwork != null || !style.empty, native, bridge.view(composer).resources.displayMetrics.density,
+                caption, imageCache(composer).state(resolved.label?.icon))
         }
 
         fun renderSidebar(render: SidebarRender, proceed: () -> Any?): Any? {
@@ -169,7 +171,8 @@ internal object KeycapStyleHook {
                 else KeyboardThemeRuntime.colors().base,
                 paletteColor(colors, field, useNative),
                 if (enter) paletteColor(colors, "keyBackgroundEnterGradientEnd", useNative) else null,
-                paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"))
+                paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
+                if (keyKind == "CHAR") bridge.label(source) else "", cache.state(style.label?.icon))
             val previous = active.get()
             active.set(render)
             try { chain.proceed() } finally {
@@ -184,9 +187,9 @@ internal object KeycapStyleHook {
                 val id = KeycapKeys.t9SidebarId((chain.getArg(1) as Char).code) ?: return@intercept chain.proceed()
                 val styles = KeyboardThemeRuntime.styles()
                 val style = styles.get(id)
-                if (styles.artwork == null && style.background?.fill != KeycapFill.IMAGE) return@intercept chain.proceed()
+                if (styles.artwork == null && style.empty) return@intercept chain.proceed()
                 val colors = chain.getArg(3)!!
-                val cell = sidebarStyle(style, styles, colors, chain.getArg(8)!!)
+                val cell = sidebarStyle(style, styles, colors, chain.getArg(8)!!, chain.getArg(1).toString())
                 renderSidebar(cell) { chain.proceed() }
             }
             module.deoptimize(renderer)
@@ -283,7 +286,11 @@ internal object KeycapStyleHook {
                         val background = effective.background?.fill
                         val tint = label?.mode == KeycapText.AUTO || label?.mode == KeycapText.CUSTOM ||
                             label == null && (background == KeycapFill.SOLID || background == KeycapFill.IMAGE)
-                        if (tint || label?.outline == true) {
+                        drawing.feedback(canvas, render.style.background, amount, color)
+                        if (drawKeyLegend(canvas, bounds, label, render.caption, color,
+                                render.icon?.let(bridge::stateValue) as? Bitmap)) {
+                            tinted = true
+                        } else if (tint || label?.outline == true) {
                             drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, color, tint,
                                 if (label?.outline == true) render.owner.resources.displayMetrics.density else 0f)
                             tinted = true
@@ -316,8 +323,10 @@ internal object KeycapStyleHook {
                 val canvas = bridge.hostCanvas(scope)
                 drawing.geometry(bounds, cell.style.shape, 0f)
                 drawing.fill(canvas, cell.style.background, bitmap, cell.native)
-                if (cell.style.label?.mode != KeycapText.DEFAULT || cell.style.label.outline) {
+                if (cell.style.label?.mode != KeycapText.DEFAULT || cell.style.label.outline || cell.style.label.custom) {
                     val color = drawing.labelColor(cell.style, bitmap, cell.native, cell.surface, cell.text)
+                    if (drawKeyLegend(canvas, bounds, cell.style.label, cell.caption, color,
+                            cell.icon?.let(bridge::stateValue) as? Bitmap)) return@drawing
                     drawForeground(bridge, scope, canvas, paint, bounds, expanded, color,
                         cell.style.label?.mode != KeycapText.DEFAULT,
                         if (cell.style.label?.outline == true) cell.outline else 0f)

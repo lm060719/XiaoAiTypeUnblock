@@ -6,6 +6,22 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun materialLabelsAndStickersSurviveThemeTransfer() {
+        val icon = "a".repeat(64)
+        val sticker = KeySticker("b".repeat(64), angle = -35, flipX = true)
+        val style = KeycapStyle(background = KeycapBackground(KeycapFill.SOLID, finish = Finish.GLASS,
+            light = 85, depth = 32, edge = -123, border = 3, effect = PressEffect.SPARK),
+            pressed = KeycapBackground(KeycapFill.IMAGE, image = icon, patch = 22),
+            label = KeycapLabel(text = "ABC", hint = "2", hintColor = -256, hintY = -40, icon = icon, bold = true))
+        val theme = KeycapStyles(stickers = listOf(sticker, sticker.copy(x = 10)),
+            barColors = mapOf(BarColor.WORD to -1, BarColor.TOP to -3000)).with("T9:2", style)
+        assertEquals(theme, KeycapStyles.parse(theme.encode()))
+        assertEquals(setOf(icon, sticker.image), theme.imageIds())
+        assertTrue(runCatching { KeycapStyles.parse(theme.copy(stickers = List(9) { sticker }).encode()) }.isFailure)
+        assertTrue(runCatching { KeycapStyles.parse(theme.encode().replace("\"light\":85", "\"light\":101")) }.isFailure)
+    }
+
+    @Test
     fun artworkCapOpacityAppliesOnlyWhenTheKeyHasNoExplicitFill() {
         val image = KeycapBackground(KeycapFill.IMAGE, image = "a".repeat(64))
         val style = KeycapStyle(background = image, pressed = KeycapBackground(KeycapFill.SOLID),

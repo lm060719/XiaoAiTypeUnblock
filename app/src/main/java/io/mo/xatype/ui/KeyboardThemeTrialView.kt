@@ -1,5 +1,7 @@
 package io.mo.xatype.ui
 
+import io.mo.xatype.keyboard.drawKeyLegend
+import io.mo.xatype.keyboard.BarColor
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -69,8 +71,19 @@ internal class KeyboardThemeTrialView(
         ellipsize = TextUtils.TruncateAt.START
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
+    var stickerTouch: ((View, android.view.MotionEvent) -> Boolean)? = null
+
     private val frame = object : LinearLayout(context) {
         init { orientation = VERTICAL; setWillNotDraw(false) }
+        private val stickers = io.mo.xatype.keyboard.StickerDrawing()
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+            stickerTouch?.invoke(this, event) ?: super.dispatchTouchEvent(event)
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            bounds.set(0f, 0f, width.toFloat(), height.toFloat())
+            stickers.draw(canvas, bounds, theme.stickers, images::get)
+        }
         override fun onDraw(canvas: Canvas) {
             val artwork = theme.artwork
             if (artwork == null) canvas.drawColor(configuration.surface) else {
@@ -83,7 +96,12 @@ internal class KeyboardThemeTrialView(
 
     var theme = KeycapStyles()
         set(value) {
+            val onlyLayers = field.stickers != value.stickers && field.copy(stickers = value.stickers) == value
             field = value
+            if (onlyLayers) {
+                frame.invalidate()
+                return
+            }
             grid.refreshKeys()
             frame.invalidate()
             showBar()
@@ -160,6 +178,9 @@ internal class KeyboardThemeTrialView(
     private fun showBar() {
         output.text = (committed + readableComposition).ifEmpty { "试打内容" }
         bar.removeAllViews()
+        val colorsByRole = theme.barColors
+        bar.setBackgroundColor((if (composition.isEmpty()) colorsByRole[BarColor.BAR] else null)
+            ?: colorsByRole[BarColor.TOP] ?: Color.TRANSPARENT)
         if (composition.isEmpty()) {
             bar.addView(barItem(if (english) "英文" else visibleLayout.title).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -173,8 +194,16 @@ internal class KeyboardThemeTrialView(
         val candidates = words.ifEmpty { listOf(readableComposition) }
         for ((index, value) in candidates.withIndex()) {
             bar.addView(barItem(value) { flush(value); update() }.apply {
-                if (index == 0) setTextColor(if (theme.artwork == null) configuration.firstCandidate ?: surfaceText
-                    else colors.surfaceInk(configuration.firstCandidate ?: surfaceText))
+                val first = colorsByRole[BarColor.FIRST] ?: configuration.firstCandidate?.let {
+                    if (theme.artwork == null) it else colors.surfaceInk(it)
+                }
+                setTextColor(if (index == 0 && first != null) first else colorsByRole[BarColor.WORD] ?: surfaceText)
+                val selected = colorsByRole[BarColor.SELECTED]
+                val pressed = colorsByRole[BarColor.PRESSED]
+                if (selected != null || pressed != null) background = android.graphics.drawable.StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed), android.graphics.drawable.ColorDrawable(pressed ?: colors.candidateChip))
+                    addState(intArrayOf(), android.graphics.drawable.ColorDrawable(if (index == 0) selected ?: Color.TRANSPARENT else Color.TRANSPARENT))
+                }
             }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
     }
@@ -184,7 +213,7 @@ internal class KeyboardThemeTrialView(
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(surfaceText)
+            setTextColor(theme.barColors[BarColor.ICON] ?: surfaceText)
             if (action != null) {
                 background = kit.selectableBackground()
                 setOnClickListener { action() }
@@ -364,7 +393,9 @@ internal class KeyboardThemeTrialView(
             val color = drawing.labelColor(style, bitmap, native, surface, configuration.text)
             drawing.geometry(area, style.shape, if (cell.sidebar) 0f else kit.dimen(R.dimen.radius_sm).toFloat())
             drawing.fill(canvas, style.background, bitmap, native)
+            if (isPressed) drawing.feedback(canvas, resolved.background, 1f, color)
             if (isPressed && fill == null) drawing.pressHighlight(canvas, color, 1f)
+            if (drawKeyLegend(canvas, area, style.label, text.toString(), color, images.get(style.label?.icon))) return
             val ink = paint
             val label = TextUtils.ellipsize(text, ink, width.toFloat(), TextUtils.TruncateAt.END).toString()
             ink.textAlign = Paint.Align.CENTER

@@ -1,5 +1,6 @@
 package io.mo.xatype.ui
 
+import io.mo.xatype.keyboard.drawKeyLegend
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -68,18 +69,20 @@ internal open class KeycapEditorPreview(context: Context, private val images: Ke
         drawing.fill(canvas, background, bitmap, nativeFill)
         val effective = style.copy(background = background)
         val textColor = drawing.labelColor(effective, bitmap, nativeFill, surface, nativeText)
-        paint.textSize = resources.getDimension(R.dimen.settings_chord_preview_size)
-        paint.color = textColor
-        val baseline = bounds.centerY() - (paint.ascent() + paint.descent()) / 2
-        if (style.label?.outline == true) {
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = grip / 2
-            paint.color = if (io.mo.xatype.hooks.KeyboardContrast.isDark(textColor)) Color.WHITE else Color.BLACK
-            canvas.drawText(sample, bounds.centerX(), baseline, paint)
-            paint.style = Paint.Style.FILL
+        if (!drawKeyLegend(canvas, bounds, style.label, sample, textColor, images.get(style.label?.icon))) {
+            paint.textSize = resources.getDimension(R.dimen.settings_chord_preview_size)
             paint.color = textColor
+            val baseline = bounds.centerY() - (paint.ascent() + paint.descent()) / 2
+            if (style.label?.outline == true) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = grip / 2
+                paint.color = if (io.mo.xatype.hooks.KeyboardContrast.isDark(textColor)) Color.WHITE else Color.BLACK
+                canvas.drawText(sample, bounds.centerX(), baseline, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = textColor
+            }
+            canvas.drawText(sample, bounds.centerX(), baseline, paint)
         }
-        canvas.drawText(sample, bounds.centerX(), baseline, paint)
 
         if (editCorners) {
             drawing.outline.computeBounds(editableBounds, true)

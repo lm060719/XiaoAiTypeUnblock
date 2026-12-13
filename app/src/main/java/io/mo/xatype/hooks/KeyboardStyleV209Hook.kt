@@ -1,5 +1,6 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.keyboard.BarColor
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -531,7 +532,9 @@ object KeyboardStyleV209Hook
                 val firstCandidateColor = if (method == candidateItem && chain.getArg(1) == 0 &&
                     ConfigManager.isStyleEnabled()) {
                     val custom = parseOptionalColor(ConfigManager.getCandidateTextColor())
-                    custom?.let { if (KeyboardThemeRuntime.artwork() == null) it else KeyboardThemeRuntime.colors().surfaceInk(it) }
+                    (KeyboardThemeRuntime.styles().barColors[BarColor.FIRST] ?: custom?.let {
+                        if (KeyboardThemeRuntime.artwork() == null) it else KeyboardThemeRuntime.colors().surfaceInk(it)
+                    })
                         ?.let(::composeColor)
                 } else null
                 val scope = synchronized(originalPaletteColors) {
@@ -871,6 +874,22 @@ object KeyboardStyleV209Hook
             }
         }
         if (artworkColors != null) patchArtworkPalette(palette, artworkColors, customText)
+        val bar = KeyboardThemeRuntime.styles().barColors
+        if (bar.isEmpty()) return
+        fun applyColor(key: BarColor, vararg names: String) {
+            val color = bar[key]?.let(::composeColor) ?: return
+            for (name in names) writeLongField(palette, profile.palette(name), color)
+        }
+        applyColor(BarColor.BAR, "toolbarBackground")
+        applyColor(BarColor.TOP, "keyboardBackgroundTop")
+        applyColor(BarColor.ICON, "toolbarIconColor", "toolbarIconColorCollapse", "candidateExpandIconColor")
+        applyColor(BarColor.SELECTED, "candidateSelectedBackground")
+        applyColor(BarColor.PRESSED, "candidatePressedBackground")
+        bar[BarColor.WORD]?.let { color ->
+            readLongField(palette, profile.palette("keyTextColor"))?.let { original ->
+                surfaceTexts[palette] = SurfaceText(original, composeColor(color))
+            }
+        }
     }
 
     private fun patchArtworkPalette(palette: Any, colors: KeyboardArtworkColors, customText: Int?) {
@@ -2017,6 +2036,7 @@ object KeyboardStyleV209Hook
         }
         if (ConfigManager.isOfficialAppearance()) {
             if (XposedUtils.getObjectField(helper, profile.helperMaterialField) === material) {
+                KeyboardThemeRuntime.updateStickers(material, emptyList())
                 OfficialAppearance.apply(material, isPopupMaterial(service, material))
             }
             return
@@ -2027,6 +2047,7 @@ object KeyboardStyleV209Hook
             if (isPopupMaterial(service, material)) watchPopupMaterial(module, service, helper, material)
             applyWindowStyle(service)
             val artwork = KeyboardThemeRuntime.artwork()
+            KeyboardThemeRuntime.updateStickers(material, KeyboardThemeRuntime.styles().stickers)
             synchronized(customBackgroundMaterials) {
                 if (ConfigManager.getBgType() == 0 && artwork == null) customBackgroundMaterials.remove(material)
                 else customBackgroundMaterials[material] = true

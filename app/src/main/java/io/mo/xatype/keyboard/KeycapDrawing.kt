@@ -103,7 +103,31 @@ internal class KeycapDrawing {
         outline.close()
     }
 
+    private val surface by lazy(LazyThreadSafetyMode.NONE) { KeycapSurface() }
+
+    fun feedback(canvas: Canvas, bg: KeycapBackground?, amount: Float, ink: Int) {
+        if (bg != null && bg.effect != PressEffect.DEFAULT && amount > 0f && !bounds.isEmpty)
+            surface.feedback(canvas, bounds, outline, bg.effect, amount, ink)
+    }
+
     fun fill(canvas: Canvas, background: KeycapBackground?, bitmap: Bitmap?, native: Int, amount: Float = 1f,
+             nativeGradient: Int? = null) {
+        if (amount <= 0f || bounds.isEmpty || background?.fill == KeycapFill.CLEAR) return
+        val alpha = amount * (background?.drawingOpacity ?: 100) / 100f
+        if (background?.fill == KeycapFill.SOLID && background.finish != Finish.FLAT) {
+            paint.shader = surface.gradient(bounds, background)
+            paint.alpha = (alpha * 255).roundToInt()
+            canvas.drawPath(outline, paint)
+            paint.shader = null
+        } else if (background?.fill == KeycapFill.IMAGE && bitmap != null && background.patch > 0 &&
+            background.slice == null && min(bitmap.width, bitmap.height) >= 3) {
+            surface.patch(canvas, bounds, outline, bitmap, background.patch, alpha)
+        } else baseFill(canvas, background, bitmap, native, amount, nativeGradient)
+        if (background != null && background.border + background.light + background.depth > 0)
+            surface.edges(canvas, bounds, outline, background, alpha)
+    }
+
+    private fun baseFill(canvas: Canvas, background: KeycapBackground?, bitmap: Bitmap?, native: Int, amount: Float = 1f,
              nativeGradient: Int? = null) {
         if (amount <= 0f || background?.fill == KeycapFill.CLEAR) return
         if (background?.fill == KeycapFill.IMAGE && bitmap != null) {
