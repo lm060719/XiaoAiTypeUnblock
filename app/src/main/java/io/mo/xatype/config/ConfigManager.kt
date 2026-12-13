@@ -118,7 +118,7 @@ object ConfigManager {
     private const val CHANGE_DEBOUNCE_MS = 120L
 
     @Volatile private var module: XposedInterface? = null
-    /** Latest values from the provider; null until the first sync succeeds. */
+    /** Latest local snapshot, overlaid with settings received from the provider. */
     @Volatile private var values: Map<String, Any?>? = null
     /** Dark-mode state [values] were resolved for. */
     @Volatile private var syncedDark: Boolean? = null
@@ -131,9 +131,35 @@ object ConfigManager {
     @Volatile private var decodedShortcutMaps: Map<ShortcutKeyboard, Pair<String?, Map<String, String>>> = emptyMap()
     @Volatile private var decodedPersonalDictionary: Pair<String?, PersonalDictionary>? = null
     private var stopObserver: (() -> Unit)? = null
+    @Volatile private var themes: ImeThemes? = null
+    @Volatile private var restored = false
+    @Volatile private var verified = false
+    @Volatile private var retryAfter = Long.MAX_VALUE
+    private val cacheWorker by lazy { HookLifetime.worker("xatype-config-sync") }
+    private val stateWriter by lazy { HookLifetime.worker("xatype-local-state") }
+    @Volatile private var pendingSide: ImeRuntimeCache.Side? = null
+    private val pendingSync = java.util.concurrent.atomic.AtomicBoolean()
+    private val fetchLock = Any()
+
+    @Volatile private var imeProcess = false
 
     @Synchronized
-    fun init(module: XposedInterface) {
+    private fun restoreCache(context: Context) {
+        if (restored) return
+        val cache = runCatching { ImeRuntimeCache.forIme(context) }.getOrNull() ?: return
+        if (!context.getSystemService(android.os.UserManager::class.java).isUserUnlocked) return
+        val settings = cache.settings()
+        pendingSide = cache.pendingSide()
+        val base = current() + settings.orEmpty()
+        values = pendingSide?.applyTo(base) ?: base
+        themes = ImeThemeCache(cache.themeDirectory).restore()
+        android.util.Log.i("XiaoAiTypeUnblock", "Private settings restored: ${settings != null}, theme: ${themes != null}")
+        restored = true
+    }
+
+    @Synchronized
+    fun init(module: XposedInterface, ime: Boolean) {
+        if (ime) imeProcess = true
         if (this.module == null) HookLifetime.onWorkerCleanup(::stopObserving)
         this.module = module
     }
@@ -150,37 +176,122 @@ object ConfigManager {
     fun syncFromProvider(context: Context, force: Boolean = false) {
         if (HookLifetime.retired) return
         val dark = isSystemDark(context)
-        if (!observerAttempted) registerObserver(context)
+        // The clipboard plug-in may supply a package or device-protected context.
+        val app = context.applicationContext ?: context
+        if (!observerAttempted) registerObserver(app)
+        if (!restored && imeProcess) restoreCache(app)
         if (!force && values != null && syncedDark == dark && observing &&
-            syncedGeneration == changeGeneration) return
-        fetch(context, dark)
+            syncedGeneration == changeGeneration && android.os.SystemClock.elapsedRealtime() < retryAfter) return
+        if (!force && imeProcess) {
+            // A suspended provider must not hold the keyboard UI thread on cold start.
+            synchronized(this) {
+                val local = themes
+                if (local != null && syncedDark != dark) {
+                    values = current() + local[dark]
+                    syncedDark = dark
+                }
+            }
+            if (pendingSync.compareAndSet(false, true)) {
+                cacheWorker {
+                    try { fetch(app, isSystemDark(app)) } finally { pendingSync.set(false) }
+                }
+            }
+            return
+        }
+        fetch(app, dark)
     }
 
     private fun isSystemDark(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
-    @Synchronized
-    private fun fetch(context: Context, dark: Boolean) {
+    private fun fetch(context: Context, dark: Boolean) = synchronized(fetchLock) {
         val generation = changeGeneration
         try {
-            val extras = Bundle().apply { putBoolean(AppearanceProfiles.EXTRA_DARK, dark) }
+            val ime = imeProcess
+            val side = if (ime) pendingSide else null
+            if (side != null) {
+                val update = Bundle().apply {
+                    putInt(KEY_ONE_HAND_SIDE, side.side)
+                    putInt(KEY_ONE_HAND_LAST_SIDE, side.last)
+                }
+                checkNotNull(context.contentResolver.call(PROVIDER_URI,
+                    io.mo.xatype.provider.LogContentProvider.METHOD_SET_ONE_HAND, null, update))
+            }
+            val extras = Bundle().apply {
+                putBoolean(AppearanceProfiles.EXTRA_DARK, dark)
+                if (ime) putBoolean(AppearanceProfiles.OTHER_PROFILE, true)
+            }
             val bundle = context.contentResolver.call(PROVIDER_URI, METHOD_GET_CONFIG, null, extras)
                 ?: error("provider returned no settings")
-            values = ConfigSchema.fromBundle(bundle) +
+            check(bundle.containsKey(KEY_STYLE_ENABLED) && (!ime || bundle.containsKey(KEY_KEYCAP_STYLES)))
+            val incoming = ConfigSchema.fromBundle(bundle) +
                 (AppearanceProfiles.ACTIVE_DARK to bundle.getBoolean(AppearanceProfiles.ACTIVE_DARK, dark))
-            syncedDark = dark
-            syncedGeneration = generation
+            if (ime && !HookLifetime.retired) {
+                val shape = bundle.getBundle(ImeKeyboardCache.SHAPE)
+                val grouped = bundle.getBundle(ImeKeyboardCache.GROUPED)
+                if (shape != null && grouped != null) {
+                    io.mo.xatype.hooks.KeyboardSelectionHook.acceptSettings(shape, grouped)
+                    runCatching {
+                        ImeKeyboardCache.forIme(context).savePicker(shape, grouped)
+                        ImeKeyboardCache.scheduleShape(context, shape)
+                    }.onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Picker cache write failed", it) }
+                }
+                runCatching {
+                    val cache = ImeRuntimeCache.forIme(context)
+                    cache.saveSettings(incoming)
+                    if (side != null && incoming[KEY_ONE_HAND_SIDE] == side.side) synchronized(this) {
+                        if (pendingSide === side) {
+                            pendingSide = null
+                            stateWriter { if (pendingSide == null) cache.clearSide() }
+                        }
+                    }
+                }.onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Settings cache write failed", it) }
+            }
+            synchronized(this) {
+                val active = themes?.let { incoming + it[dark] } ?: incoming
+                values = pendingSide?.applyTo(active) ?: active
+                syncedDark = dark
+                syncedGeneration = generation
+                retryAfter = if (pendingSide != null) android.os.SystemClock.elapsedRealtime() + 5_000L else Long.MAX_VALUE
+            }
+            if (ime && bundle.containsKey(KEY_KEYCAP_STYLES)) {
+                val active = ImeThemes.profile(incoming)
+                val other = bundle.getBundle(AppearanceProfiles.OTHER_PROFILE)?.let {
+                    val profile = ConfigSchema.fromBundle(it).filterKeys(ConfigSchema.profileDefaults::containsKey)
+                    ImeThemes.profile(incoming + profile + (AppearanceProfiles.ACTIVE_DARK to !dark))
+                } ?: active
+                val next = if (dark) ImeThemes(other, active) else ImeThemes(active, other)
+                if (next != themes || !verified) updateThemes(context.applicationContext ?: context, next, generation)
+            }
             if (failureLogged) {
                 failureLogged = false
                 module?.let { XposedUtils.log(it, "[Config] Settings sync recovered") }
             }
         } catch (t: Throwable) {
+            if (imeProcess) retryAfter = android.os.SystemClock.elapsedRealtime() + 5_000L
             if (!failureLogged) {
                 failureLogged = true
                 val using = if (values == null) "defaults (all features off)" else "last synced values"
                 module?.let { XposedUtils.logWarn(it, "[Config] Settings sync failed, using $using: $t") }
             }
+        }
+    }
+
+    private fun updateThemes(app: Context, next: ImeThemes, generation: Long) = cacheWorker {
+        if (generation != changeGeneration || HookLifetime.retired) return@cacheWorker
+        try {
+            ImeThemeCache.sync(app, next) { generation == changeGeneration && !HookLifetime.retired }
+            synchronized(this) {
+                if (generation == changeGeneration && !HookLifetime.retired) {
+                    themes = next
+                    verified = true
+                    values = current() + next[syncedDark ?: isSystemDark(app)]
+                }
+            }
+        } catch (failure: Exception) {
+            module?.let { XposedUtils.logWarn(it, "[Theme] Could not update private cache: $failure") }
+            if (generation == changeGeneration) retryAfter = android.os.SystemClock.elapsedRealtime() + 5_000L
         }
     }
 
@@ -254,10 +365,19 @@ object ConfigManager {
     }
     fun setOneHandSide(context: Context, side: Int) {
         require(side in 0..2)
-        val extras = Bundle().apply { putInt(KEY_ONE_HAND_SIDE, side) }
-        checkNotNull(context.contentResolver.call(PROVIDER_URI,
-            io.mo.xatype.provider.LogContentProvider.METHOD_SET_ONE_HAND, null, extras))
-        syncFromProvider(context, force = true)
+        val app = context.applicationContext ?: context
+        val change = ImeRuntimeCache.Side(side, io.mo.xatype.hooks.OneHandPolicy.rememberedSide(side, getOneHandLastSide()))
+        synchronized(this) {
+            pendingSide = change
+            values = change.applyTo(current())
+        }
+        // Persist independently of the worker that may already be waiting on the provider.
+        stateWriter {
+            if (pendingSide !== change) return@stateWriter
+            runCatching { ImeRuntimeCache.forIme(app).queueSide(change) }
+                .onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Cannot persist one-hand mode", it) }
+            cacheWorker { if (pendingSide === change) fetch(app, isSystemDark(app)) }
+        }
     }
     fun getOneHandWidth() = int(KEY_ONE_HAND_WIDTH)
     fun isKeyboardShortcutsEnabled() = bool(KEY_KEYBOARD_SHORTCUTS)

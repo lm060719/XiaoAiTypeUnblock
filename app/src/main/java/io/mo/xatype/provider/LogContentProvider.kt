@@ -13,6 +13,9 @@ import io.mo.xatype.compat.AdaptationStatus
 import io.mo.xatype.config.AppearanceProfiles
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.config.ConfigSchema
+import io.mo.xatype.config.ImeKeyboardCache
+import io.mo.xatype.keyboard18.Keyboard18Store
+import io.mo.xatype.shape.ShapeStore
 import io.mo.xatype.keyboard.KeycapImages
 import io.mo.xatype.keyboard.KeycapStyles
 import org.json.JSONArray
@@ -38,6 +41,7 @@ class LogContentProvider : ContentProvider() {
 
     /** Held here because SharedPreferences only keeps weak references to listeners. */
     private var settingsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var keyboardListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     override fun onCreate(): Boolean {
         val ctx = context ?: return true
@@ -48,6 +52,13 @@ class LogContentProvider : ContentProvider() {
         ctx.getSharedPreferences(ConfigManager.PREFS_NAME, Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(listener)
         settingsListener = listener
+        val keyboards = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == ShapeStore.REVISION || key == Keyboard18Store.REVISION || key == null)
+                ctx.contentResolver.notifyChange(ConfigManager.CONFIG_URI, null)
+        }
+        ShapeStore.prefs(ctx).registerOnSharedPreferenceChangeListener(keyboards)
+        Keyboard18Store.prefs(ctx).registerOnSharedPreferenceChangeListener(keyboards)
+        keyboardListener = keyboards
         return true
     }
 
@@ -60,7 +71,10 @@ class LogContentProvider : ContentProvider() {
                 ProviderAccess.require(context, ProviderAccess.IME_ONLY)
                 val side = requireNotNull(extras).getInt(ConfigManager.KEY_ONE_HAND_SIDE, -1)
                 require(side in 0..2)
-                check(ConfigManager.editOneHandSide(ConfigManager.getLocalPrefs(checkNotNull(context)), side).commit())
+                val editor = ConfigManager.editOneHandSide(ConfigManager.getLocalPrefs(checkNotNull(context)), side)
+                val last = extras.getInt(ConfigManager.KEY_ONE_HAND_LAST_SIDE, 0)
+                if (side == 0 && last in 1..2) editor.putInt(ConfigManager.KEY_ONE_HAND_LAST_SIDE, last)
+                check(editor.commit())
                 Bundle()
             }
             else -> super.call(method, arg, extras)
@@ -82,6 +96,17 @@ class LogContentProvider : ContentProvider() {
                 !ProviderAccess.isAllowed(ctx, android.os.Binder.getCallingUid(), ProviderAccess.IME_ONLY)) {
                 remove(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES)
                 remove(ConfigManager.KEY_KEYCAP_STYLES)
+            } else if (extras?.getBoolean(AppearanceProfiles.OTHER_PROFILE) == true) {
+                putBundle(ImeKeyboardCache.SHAPE, ShapeStore.pickerSnapshot(ctx))
+                putBundle(ImeKeyboardCache.GROUPED, Keyboard18Store.snapshot(ctx))
+                if (AppearanceProfiles.usesDark(local, systemDark) == AppearanceProfiles.usesDark(local, !systemDark))
+                    return@apply
+                val other = ConfigSchema.read(local, AppearanceProfiles.selected(local, !systemDark))
+                putBundle(AppearanceProfiles.OTHER_PROFILE, Bundle().apply {
+                    for (entry in ConfigSchema.entries) {
+                        if (entry.scope == ConfigSchema.Scope.PROFILE) entry.put(this, other[entry.key])
+                    }
+                })
             }
         }
     }

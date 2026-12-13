@@ -10,7 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.AtomicFile
 import android.util.LruCache
-import io.mo.xatype.provider.LogContentProvider
+import io.mo.xatype.config.ImeThemeCache
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -129,8 +129,7 @@ internal object KeycapImages {
             if (id == null || !KeycapStyles.isImageId(id)) return null
             return bitmaps.get(id) ?: runCatching {
                 if (remote) {
-                    val uri = LogContentProvider.keycapUri(id)
-                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    ImeThemeCache.openKeycap(context, id)?.use { BitmapFactory.decodeStream(it) }
                 } else {
                     val path = file(context, id).path
                     BitmapFactory.decodeFile(path, if (thumbnail) BitmapFactory.Options().apply {

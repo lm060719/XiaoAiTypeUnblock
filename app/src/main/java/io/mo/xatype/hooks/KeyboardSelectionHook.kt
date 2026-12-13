@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
+import android.os.Looper
 import android.util.TypedValue
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostCoroutines
@@ -14,12 +15,15 @@ import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.KeyboardPickerBridge
 import io.mo.xatype.keyboard18.Keyboard18Store
-import io.mo.xatype.provider.Keyboard18ContentProvider
-import io.mo.xatype.provider.ShapeContentProvider
+import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.config.ImeKeyboardCache
 import io.mo.xatype.shape.ShapeStore
 import io.mo.xatype.util.XposedUtils
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Add choices to the host's own picker. The host still owns rendering and switching. */
 object KeyboardSelectionHook {
@@ -29,23 +33,45 @@ object KeyboardSelectionHook {
                                   val legacyShape: Boolean, val legacy18: Boolean, val keyboard14: Boolean,
                                   val groupedSettings: Bundle)
     @Volatile private var visibility: Visibility? = null
+    private val restored = AtomicBoolean()
+    private val firstRead = CountDownLatch(1)
+    private val waited = AtomicBoolean()
     @Volatile private var context: Context? = null
     @Volatile private var ready = false
     private var selectionRequest: Any? = null
     private var engineSwitcher: EngineSwitcher? = null
 
     @Synchronized
-    private fun visibility(ctx: Context): Visibility {
-        visibility?.let { return it }
-        val shape = checkNotNull(ctx.contentResolver.call(ShapeContentProvider.CONTENT_URI, "visibility", null, null))
-        val keyboard18 = checkNotNull(ctx.contentResolver.call(Keyboard18ContentProvider.CONTENT_URI, "snapshot", null, null))
+    internal fun acceptSettings(shape: Bundle, keyboard18: Bundle) {
+        // Pin the scheme for the lifetime of any active grouped engine.
+        if (!ready || visibility != null) return
         val engineReady = HostSymbols.has(HostSymbols.KEYBOARD_ENGINE) && HostSymbols.KEYBOARD_ENGINE !in HostSymbols.missing
         val layoutReady = HostSymbols.has(HostSymbols.KEYBOARD_LAYOUT) && HostSymbols.KEYBOARD_LAYOUT !in HostSymbols.missing
-        return Visibility(shape.getBoolean(ShapeStore.SHOW_IN_PICKER) && engineReady,
+        visibility = Visibility(shape.getBoolean(ShapeStore.SHOW_IN_PICKER) && engineReady,
             keyboard18.getBoolean(Keyboard18Store.SHOW_IN_PICKER) && engineReady && layoutReady,
             shape.getBoolean(ShapeStore.ENABLED), keyboard18.getBoolean(Keyboard18Store.ENABLED),
             keyboard18.getBoolean(Keyboard18Store.SHOW14_IN_PICKER) && engineReady && layoutReady,
-            keyboard18).also { visibility = it }
+            keyboard18)
+        firstRead.countDown()
+    }
+
+    // Do not hold a monitor across Binder calls. A frozen module must not block native pinyin.
+    private fun resolveVisibility(ctx: Context, saved: String?): Visibility? {
+        visibility?.let { return it }
+        val app = ctx.applicationContext ?: ctx
+        if (!restored.get() && app.getSystemService(android.os.UserManager::class.java).isUserUnlocked &&
+            restored.compareAndSet(false, true)) {
+            runCatching { ImeKeyboardCache.forIme(app).readPicker() }.getOrNull()
+                ?.let { (shape, grouped) -> acceptSettings(shape, grouped) }
+        }
+        ConfigManager.syncFromProvider(app)
+        visibility?.let { return it }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            firstRead.await(2, TimeUnit.SECONDS)
+        } else if (saved != KeyboardChoice.PINYIN.id && waited.compareAndSet(false, true)) {
+            firstRead.await(60, TimeUnit.MILLISECONDS)
+        }
+        return visibility
     }
 
     // Visibility and double-pinyin settings take effect together on IME restart.
@@ -55,9 +81,9 @@ object KeyboardSelectionHook {
         if (!ready) return KeyboardChoice.PINYIN
         context = ctx.applicationContext ?: ctx
         return runCatching {
-            val visible = visibility(ctx)
             val sp = ctx.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val saved = sp.getString(SELECTED, null)
+            val visible = resolveVisibility(ctx, saved) ?: return KeyboardChoice.PINYIN
             KeyboardChoice.resolve(saved, visible.shape, visible.keyboard18, visible.legacyShape, visible.legacy18,
                 visible.keyboard14).also {
                 // Store migration/fallback so a hidden choice cannot unexpectedly reactivate later.
@@ -247,7 +273,7 @@ object KeyboardSelectionHook {
             "toString" -> "XatypeKeyboardSelection"
             "g" -> {
                 val id = args!![0] as String
-                val visible = visibility(context)
+                val visible = checkNotNull(visibility)
                 val choice = KeyboardChoice.resolve(id, visible.shape, visible.keyboard18, show14 = visible.keyboard14)
                 val request = Any()
                 selectionRequest = request

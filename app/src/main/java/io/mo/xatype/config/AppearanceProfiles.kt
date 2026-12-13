@@ -8,6 +8,7 @@ object AppearanceProfiles {
     const val MANUAL_DARK = "pref_style_manual_dark"
     const val EXTRA_DARK = "appearance_dark"
     internal const val ACTIVE_DARK = "appearance_active_dark"
+    internal const val OTHER_PROFILE = "appearance_other_profile"
     private const val MIGRATED = "pref_style_profiles_initialized"
 
     /** Per-profile keys and defaults come from [ConfigSchema]'s PROFILE entries. */

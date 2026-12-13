@@ -10,7 +10,7 @@ import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.installMacroGuard
 import io.mo.xatype.provider.ShapeContentProvider
 import io.mo.xatype.shape.ShapeDictionary
-import io.mo.xatype.shape.ShapeDictionaryCodec
+import io.mo.xatype.config.ImeKeyboardCache
 import io.mo.xatype.shape.ShapeEngine
 import io.mo.xatype.shape.ShapeHostBridge
 import io.mo.xatype.shape.ShapeHostKeyAdapter
@@ -70,13 +70,8 @@ object ShapeInputHook {
     @Synchronized
     private fun load(context: Context): Loaded? {
         loaded?.let { return it }
-        val settings = context.contentResolver.call(ShapeContentProvider.CONTENT_URI, "prepare", null, null) ?: return null
+        val (settings, dictionary) = ImeKeyboardCache.forIme(context).readShape() ?: return null
         if (!settings.getBoolean(ShapeStore.SHOW_IN_PICKER)) return null
-        val dictionary = checkNotNull(context.contentResolver.openInputStream(ShapeContentProvider.DICTIONARY_URI))
-            .use(ShapeDictionaryCodec::read)
-        // An import must not pair a new table with settings captured before the import.
-        val latest = context.contentResolver.call(ShapeContentProvider.CONTENT_URI, "snapshot", null, null)
-        check(latest?.getLong(ShapeStore.REVISION) == settings.getLong(ShapeStore.REVISION)) { "码表已更新，请重启输入法" }
         return Loaded(settings, dictionary).also { loaded = it }
     }
 

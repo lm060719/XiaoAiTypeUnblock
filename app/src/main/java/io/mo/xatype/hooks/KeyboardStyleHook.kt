@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
-import android.net.Uri
+import io.mo.xatype.config.ImeThemeCache
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -2056,8 +2056,7 @@ object KeyboardStyleHook {
         }
 
         try {
-            val uri = Uri.parse("content://io.mo.xatype.logprovider/bg_image.png")
-            service.contentResolver.openInputStream(uri)?.use { stream ->
+            ImeThemeCache.openBackground(service, currentVersion)?.use { stream ->
                 val bmp = BitmapFactory.decodeStream(stream)
                 if (bmp != null) {
                     cachedBitmap?.recycle()

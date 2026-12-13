@@ -33,6 +33,7 @@ object ShapeStore {
 
     /** Picker visibility must remain readable even if a user-imported table is damaged. */
     fun pickerSnapshot(context: Context): Bundle = prefs(context).let { sp -> Bundle().apply {
+        putLong(REVISION, sp.getLong(REVISION, 0))
         putBoolean(ENABLED, sp.getBoolean(ENABLED, false))
         putBoolean(SHOW_IN_PICKER, sp.getBoolean(SHOW_IN_PICKER, sp.getBoolean(ENABLED, true)))
     } }

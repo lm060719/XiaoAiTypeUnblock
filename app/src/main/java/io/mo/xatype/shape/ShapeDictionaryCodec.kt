@@ -38,8 +38,11 @@ object ShapeDictionaryCodec {
         return Header(name, count, max)
     }
 
-    fun read(input: InputStream): ShapeDictionary {
-        val source = DataInputStream(input.readBytesLimited(ShapeDictionary.MAX_FILE_BYTES).inputStream())
+    fun read(input: InputStream): ShapeDictionary = decode(input.readBytesLimited(ShapeDictionary.MAX_FILE_BYTES))
+
+    internal fun decode(bytes: ByteArray): ShapeDictionary {
+        require(bytes.size <= ShapeDictionary.MAX_FILE_BYTES)
+        val source = DataInputStream(bytes.inputStream())
         val header = header(source)
         val entries = ArrayList<ShapeEntry>(header.entries)
         repeat(header.entries) {
