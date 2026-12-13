@@ -161,12 +161,16 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
         }
         module.deoptimize(renderer)
         module.hook(text).intercept { chain ->
-            val key = rendering.get()?.takeIf { it.action != null } ?: return@intercept chain.proceed()
-            val action = key.action!!
-            val label = (chain.getArg(0) as String).filterNot(Char::isWhitespace)
-            if (!label.equals(bridge.label(key.source).filterNot(Char::isWhitespace), ignoreCase = true))
-                return@intercept chain.proceed()
+            val raw = chain.getArg(0) as String
+            val stacked = chain.getArg(1)?.let { KeycapStyleHook.positionText(bridge, raw, it) }
+            val key = rendering.get()?.takeIf { it.action != null &&
+                raw.filterNot(Char::isWhitespace).equals(bridge.label(it.source).filterNot(Char::isWhitespace), ignoreCase = true) }
+            if (key == null && stacked == null) return@intercept chain.proceed()
             val args = chain.args.toTypedArray()
+            if (stacked != null) args[1] = stacked
+            args[16] = markDifferent(args[16] as Int, TEXT_MODIFIER_SHIFT)
+            if (key == null) return@intercept chain.proceed(args)
+            val action = key.action!!
             val color = bridge.argb(args[2] as Long)
             key.labelColor = color
             // Native staggered rows extend the edge keys' hit regions beyond their keycaps.
@@ -185,7 +189,6 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                     bridge.drawContent(scope)
                 }
             }
-            args[16] = markDifferent(args[16] as Int, TEXT_MODIFIER_SHIFT)
             chain.proceed(args)
         }
         module.deoptimize(text)

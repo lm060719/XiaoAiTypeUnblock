@@ -32,12 +32,12 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     private val applied = mutableListOf<AppliedLayout>()
 
     @Synchronized
-    fun reorder(incoming: Any, settings: (KeyboardPositions) -> String?): Any {
+    fun reorder(incoming: Any, wechat: Boolean = false, settings: (KeyboardPositions) -> String?): Any {
         applied.removeAll { it.layout.get() == null }
         // The host can restore a previous layout after leaving a temporary number/symbol panel.
         val original = applied.firstOrNull { it.layout.get() === incoming }?.original ?: incoming
         val slots = IdentityHashMap<Any, Any>()
-        val updated = rebuild(original, settings, slots)
+        val updated = rebuild(original, wechat, settings, slots)
         if (updated == incoming) return incoming
         if (updated !== original) applied += AppliedLayout(WeakReference(updated), original, slots)
         return updated
@@ -47,7 +47,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     fun originalSlot(key: Any): Any = applied.firstNotNullOfOrNull { it.slots[key] } ?: key
 
     @Suppress("UNCHECKED_CAST")
-    private fun rebuild(original: Any, settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
+    private fun rebuild(original: Any, wechat: Boolean, settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
         val id = layoutFields[0].get(original)
         if (id != "qwerty" && id != "t9" && id != "stroke") return original
         val rows = layoutFields[2].get(original) as List<Any>
@@ -65,8 +65,11 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             }
         }
         val moves = profile.movedKeys(settings(profile))
-        if (moves.isEmpty()) return original
-        val byId = allKeys.groupBy { identity(it, profile) }
+        val bottom = if (wechat && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
+            wechatBottom(keyRows.last(), layoutFields[5].get(original) as? Float) else null
+        if (moves.isEmpty() && bottom == null) return original
+        val effective = if (bottom == null) keyRows else keyRows.dropLast(1) + listOf(bottom)
+        val byId = effective.flatten().groupBy { identity(it, profile) }
         // Some variants omit or duplicate a key. Apply each cycle only if all of its slots exist.
         val applicable = moves.filterKeys { start ->
             var slot = start
@@ -76,19 +79,35 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             } while (slot != start)
             true
         }
-        if (applicable.isEmpty()) return original
+        if (applicable.isEmpty() && bottom == null) return original
         val newRows = rows.mapIndexed { index, originalRow ->
-            val items = keyRows[index]
+            val items = effective[index]
             val replacements = items.map { slot ->
                 val source = applicable[identity(slot, profile)] ?: return@map slot
                 keys.keyInSlot(byId.getValue(source).single(), slot).also { slots[it] = slot }
             }
-            if (items.indices.all { items[it] === replacements[it] }) originalRow
+            if (items === keyRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
             else rowConstructor.newInstance(rowHeight.get(originalRow), replacements, null)
         }
         val args = layoutFields.map { it.get(original) }.toTypedArray()
         args[2] = newRows
         return layoutConstructor.newInstance(*args)
+    }
+
+    private fun wechatBottom(row: List<Any>, spacing: Float?): List<Any>? {
+        val codes = row.map { identity(it, KeyboardPositions.QWERTY) }
+        if (codes != KeyboardPositions.QWERTY.rows.last().map { it?.id }) return null
+        val widths = row.map(keys::width)
+        if (widths.any { it != null } && widths.any { it == null }) return null
+        // One fewer separator. Preserve fixed-width rows and the host’s weighted sizing.
+        val available = if (widths.first() == null) null else widths.filterNotNull().sum() + (spacing ?: 0f)
+        val weights = listOf(1.5f, 1f, 1f, 3.4f, 1.1f, 2f)
+        val sources = listOf(row[1], keys.emojiKey(row[2]), row[2], row[3], row[5], row[6])
+        return sources.mapIndexed { index, key ->
+            val weight = weights[index]
+            keys.bottomKey(key, weight, available?.let { it * weight / weights.sum() },
+                if (index == 2) keys.label(row[4]) else null)
+        }
     }
 
     private fun identity(key: Any, profile: KeyboardPositions): Int? {

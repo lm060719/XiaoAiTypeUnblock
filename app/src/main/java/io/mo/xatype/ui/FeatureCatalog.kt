@@ -52,6 +52,9 @@ internal object FeatureCatalog {
 
     val keyboardHandwriting = Feature(ConfigManager.KEY_KEYBOARD_HANDWRITING, "键盘区域手写")
 
+    val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式",
+        Detail("底排改为 123、表情、逗号、空格、中英和回车。点按逗号，上滑输入句号。数字和符号提示移到字母正上方。"))
+
     val keyboardHeight = Feature(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, "解除键盘高度上限")
 
 

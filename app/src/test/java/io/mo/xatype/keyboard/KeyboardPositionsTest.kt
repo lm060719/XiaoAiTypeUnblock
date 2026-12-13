@@ -161,6 +161,28 @@ class KeyboardPositionsTest {
         assertSame(period, reordered.c.single().a.last())
     }
 
+    @Test fun wechatBottomPreservesWidthAndActions() {
+        for ((comma, period) in listOf('，' to '。', ',' to '.')) {
+            val row = listOf(key(-9, "符号", f.FUNCTION), key(-15, "123", f.SWITCH),
+                key(comma.code, comma.toString(), popup = listOf("、")), key(32, " ", f.SPACE),
+                key(period.code, period.toString()), key(-10, "中英", f.SWITCH),
+                key(-6, "发送", f.ENTER, action = 4))
+            val original = layout("qwerty", listOf(e(1f, row, null)))
+            assertSame(original, layouts.reorder(original) { null })
+            val updated = layouts.reorder(original, true) { null } as g
+            val keys = updated.c.last().a
+            assertEquals(listOf(-15, WechatQwerty.EMOJI, comma.code, 32, -10, -6), keys.map { it.a })
+            assertEquals(period.toString(), keys[2].h)
+            assertEquals(period.toString(), keys[2].g)
+            assertEquals(listOf(period.toString(), "、"), keys[2].i)
+            assertEquals(4, keys.last().r)
+            assertEquals(228f, keys.map { it.d!! }.sum(), 0.01f)
+            assertSame(original, layouts.reorder(updated) { null })
+            val t9 = layout("t9", original.c)
+            assertSame(t9, layouts.reorder(t9, true) { null })
+        }
+    }
+
     private fun swap(original: g, profile: KeyboardPositions, first: Int, last: Int): g {
         val order = profile.defaultOrder.map { when (it) { first -> last; last -> first; else -> it } }
         return layouts.reorder(original) { if (it == profile) order.joinToString(",") else null } as g

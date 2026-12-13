@@ -27,7 +27,7 @@ internal object KeyboardPositionsHook {
             val incoming = chain.getArg(0) ?: return@intercept chain.proceed()
             val layout = runCatching {
                 ConfigManager.syncFromProvider(context.get(chain.thisObject) as Context)
-                layouts.reorder(incoming, ConfigManager::getKeyboardPositions)
+                layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), ConfigManager::getKeyboardPositions)
             }.onFailure { XposedUtils.logError(module, "Could not apply custom key positions", it) }
                 .getOrDefault(incoming)
             if (layout === incoming) chain.proceed() else chain.proceed(arrayOf(layout))

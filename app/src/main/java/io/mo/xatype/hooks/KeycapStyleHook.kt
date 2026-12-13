@@ -1,5 +1,6 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.keyboard.WechatQwerty
 import io.mo.xatype.keyboard.drawKeyLegend
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -37,10 +38,45 @@ import java.lang.reflect.Modifier
 internal object KeycapStyleHook {
     private const val CLIP_SHAPE_DEFAULTS = 124927
 
+    private val active = ThreadLocal<Render?>()
+
+    // Translate the host text nodes so their font, hint visibility and swipe animation survive.
+    internal fun positionText(bridge: ShortcutSwipeHostBridge, text: String, modifier: Any): Any? {
+        val render = active.get() ?: return null
+        val legend = render.legend ?: return null
+        val offset = when {
+            text.equals(render.caption, ignoreCase = true) -> WechatQwerty.LETTER_Y
+            text.isNotBlank() && text == legend.hint -> WechatQwerty.HINT_Y
+            else -> return null
+        }
+        var bounds: RectF? = null
+        val positioned = bridge.positioned(modifier) { bounds = bridge.bounds(it) }
+        return bridge.drawing(positioned) { scope ->
+            val cap = legend.cap
+            val node = bounds
+            if (cap == null || node == null) {
+                bridge.drawContent(scope)
+            } else {
+                val canvas = bridge.hostCanvas(scope)
+                val save = canvas.save()
+                try {
+                    canvas.translate(cap.centerX() - node.centerX(),
+                        cap.centerY() + cap.height() * offset / 100f - node.centerY())
+                    bridge.drawContent(scope)
+                } finally { canvas.restoreToCount(save) }
+            }
+        }
+    }
+
+    private class Legend(val hint: String) {
+        var cap: RectF? = null
+    }
+
     private class Render(
         val style: KeycapStyle, val owner: View, val normal: Any?, val pressed: Any?,
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
+        var legend: Legend? = null
         var reachedCap = false
         var reachedPress = false
         var gradient = false
@@ -117,7 +153,8 @@ internal object KeycapStyleHook {
             val raw = if (original) KeyboardStyleV209Hook.originalKeycapColor(value, field.name) else null
             return bridge.argb(raw ?: field.getLong(value))
         }
-        val active = ThreadLocal<Render?>()
+        val hint = key.abiField(abi, "g").apply { isAccessible = true }
+        val nativeStyles = KeycapStyles()
         val sidebar = ThreadLocal<SidebarRender?>()
         val progress = mutableMapOf<Class<*>, Progress?>()
         var images: Images? = null
@@ -145,17 +182,25 @@ internal object KeycapStyleHook {
         }
 
         module.hook(renderer).intercept { chain ->
-            if (drawFailureReported || !ConfigManager.isStyleEnabled()) return@intercept chain.proceed()
-            val styles = KeyboardThemeRuntime.styles()
+            val themed = ConfigManager.isStyleEnabled()
+            val wechat = ConfigManager.isWechatQwertyEnabled()
+            if (drawFailureReported || (!themed && !wechat)) return@intercept chain.proceed()
+            val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val source = chain.getArg(0)!!
             val keyKind = (kind.get(source) as Enum<*>).name
             val currentLayout = layout()
             val keyCode = code.getInt(source)
             val id = KeycapKeys.id(currentLayout, keyCode, keyKind) ?: return@intercept chain.proceed()
-            val isLetter = keyKind == "CHAR" && KeycapKeys.letter(currentLayout, keyCode, bridge.label(source))
+            val caption = if (keyKind == "CHAR") bridge.label(source) else ""
+            val stack = wechat && WechatQwerty.applies(currentLayout, keyKind, caption)
+            if (!themed && !stack) return@intercept chain.proceed()
+            val isLetter = keyKind == "CHAR" && KeycapKeys.letter(currentLayout, keyCode, caption)
             val resolved = styles.resolve(id, isLetter)
-            val style = styles.artwork?.keyStyle(resolved) ?: resolved
-            if (style.empty) return@intercept chain.proceed()
+            val base = styles.artwork?.keyStyle(resolved) ?: resolved
+            val style = if (stack) WechatQwerty.arrange(base) else base
+            val legend = if (stack && style.label?.custom != true)
+                (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let(::Legend) else null
+            if (style.empty && legend == null) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composer)!!)
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
@@ -172,7 +217,8 @@ internal object KeycapStyleHook {
                 paletteColor(colors, field, useNative),
                 if (enter) paletteColor(colors, "keyBackgroundEnterGradientEnd", useNative) else null,
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
-                if (keyKind == "CHAR") bridge.label(source) else "", cache.state(style.label?.icon))
+                caption, cache.state(style.label?.icon))
+            render.legend = legend
             val previous = active.get()
             active.set(render)
             try { chain.proceed() } finally {
@@ -217,7 +263,9 @@ internal object KeycapStyleHook {
             if (render == null || render.reachedCap || chain.getArg(6) != CLIP_SHAPE_DEFAULTS)
                 return@intercept chain.proceed()
             render.reachedCap = true
-            if (render.style.shape == null) chain.proceed() else chain.getArg(0)
+            val modifier = if (render.style.shape == null) chain.proceed() else chain.getArg(0)
+            val legend = render.legend ?: return@intercept modifier
+            bridge.positioned(checkNotNull(modifier)) { legend.cap = bridge.bounds(it) }
         }
         for (background in listOf(solid, brush)) {
             module.hook(background).intercept { chain ->
@@ -243,6 +291,7 @@ internal object KeycapStyleHook {
             if (render == null || !render.reachedCap || render.reachedPress)
                 return@intercept chain.proceed()
             render.reachedPress = true
+            if (render.style.empty) return@intercept chain.proceed()
             val original = chain.getArg(1)!!
             val pressed = render.style.pressed?.takeUnless { it.fill == KeycapFill.NATIVE }
             val pressedProgress = if (render.replacesBackground) progress.getOrPutNullable(original) else null

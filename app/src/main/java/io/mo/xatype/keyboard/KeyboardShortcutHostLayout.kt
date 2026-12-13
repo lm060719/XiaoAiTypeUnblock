@@ -27,6 +27,30 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
     internal fun code(instance: Any) = fields[0].getInt(instance)
     internal fun kind(instance: Any) = (fields[5].get(instance) as Enum<*>).name
 
+    internal fun emojiKey(template: Any): Any {
+        val args = fields.map { it.get(template) }.toTypedArray()
+        args[0] = WechatQwerty.EMOJI
+        args[1] = "☺︎"
+        args[6] = null
+        args[7] = null
+        args[8] = null
+        return constructor.newInstance(*args)
+    }
+
+    internal fun width(source: Any) = fields[3].get(source) as? Float
+
+    internal fun bottomKey(source: Any, weight: Float, width: Float?, period: String?): Any {
+        val args = fields.map { it.get(source) }.toTypedArray()
+        args[2] = weight
+        args[3] = width
+        if (period != null) {
+            args[6] = period
+            args[7] = period
+            args[8] = (listOf(period) + (args[8] as? List<*>).orEmpty()).distinct()
+        }
+        return constructor.newInstance(*args)
+    }
+
     /** Move the primary key and its long-press menu. The slot supplies geometry and swipe-up hints. */
     internal fun keyInSlot(source: Any, slot: Any): Any {
         val args = fields.map { it.get(source) }.toTypedArray()

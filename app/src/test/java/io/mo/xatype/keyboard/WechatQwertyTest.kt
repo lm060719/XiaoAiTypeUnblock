@@ -1,0 +1,31 @@
+package io.mo.xatype.keyboard
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class WechatQwertyTest {
+    @Test fun onlySingleLettersOnQwerty() {
+        for (layout in KeycapLayout.entries) {
+            for (letter in "aQzM") assertEquals(layout == KeycapLayout.QWERTY,
+                WechatQwerty.applies(layout, "CHAR", letter.toString()))
+        }
+        for (other in listOf("123", "，", "AB", "", " ")) {
+            assertFalse(WechatQwerty.applies(KeycapLayout.QWERTY, "CHAR", other))
+        }
+        assertFalse(WechatQwerty.applies(KeycapLayout.QWERTY, "SHIFT", "X"))
+    }
+
+    @Test fun onlyOffsetsChange() {
+        val label = KeycapLabel(KeycapText.CUSTOM, -123, hintColor = -456, text = "Z",
+            hint = "@", font = 2, bold = true, size = 132, x = 8)
+        val base = KeycapStyle(background = KeycapBackground(KeycapFill.SOLID),
+            pressed = KeycapBackground(KeycapFill.CLEAR), label = label)
+        assertEquals(base.copy(label = label.copy(x = 0, y = 6, hintX = 0, hintY = -31)),
+            WechatQwerty.arrange(base))
+        for (other in listOf(null, label.copy(hidden = true), label.copy(icon = "icon"),
+            label.copy(hint = ""))) {
+            val style = base.copy(label = other)
+            assertSame(style, WechatQwerty.arrange(style))
+        }
+    }
+}

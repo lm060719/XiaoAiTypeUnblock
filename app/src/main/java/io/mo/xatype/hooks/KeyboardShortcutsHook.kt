@@ -11,6 +11,7 @@ import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingRecognizer
+import io.mo.xatype.keyboard.WechatQwerty
 import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.KeyboardShortcutActions
 import io.mo.xatype.keyboard.KeyboardShortcutHostActions
@@ -101,9 +102,25 @@ object KeyboardShortcutsHook {
             chain.proceed()
         }
         module.deoptimize(setLayout)
+        val uiManager = HostSymbols.method(HostSymbols.UI_MANAGER)
+        val uiMode = HostSymbols.method(HostSymbols.UI_MODE)?.returnType
+        val emojiMode = uiMode?.enumConstants?.firstOrNull { (it as Enum<*>).name == "EMOJI" }
+        val setMode = uiManager?.returnType?.declaredMethods?.singleOrNull {
+            it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(uiMode, Boolean::class.javaPrimitiveType))
+        }?.apply { isAccessible = true }
         module.hook(handler).intercept { chain ->
             // A null key resumes the native handler's own state machine.
             val key = chain.args[0] ?: return@intercept chain.proceed()
+            if (layouts.code(key) == WechatQwerty.EMOJI) {
+                val ime = service ?: return@intercept coroutines?.unit
+                runCatching {
+                    checkNotNull(setMode).invoke(checkNotNull(uiManager).invoke(ime), checkNotNull(emojiMode), false)
+                }.onFailure {
+                    XposedUtils.logError(module, "Could not open emoji panel", it)
+                    android.widget.Toast.makeText(ime, "请从顶部工具栏打开表情", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                return@intercept coroutines?.unit
+            }
             val action = label.get(key) as String
             if (!KeyboardShortcuts.isAction(action) || (kind.get(key) as Enum<*>).name != "CHAR" ||
                 (popup.get(key) as? List<*>)?.contains(action) != true)
@@ -156,7 +173,6 @@ object KeyboardShortcutsHook {
         }
         module.deoptimize(handler)
         // The floating keyboard shrinks its keys; labels follow (see ShortcutSwipeHostHook).
-        val uiManager = HostSymbols.method(HostSymbols.UI_MANAGER)
         val uiFloating = HostSymbols.method(HostSymbols.UI_FLOATING)
         fun floating(): Boolean {
             val ime = service ?: return false
