@@ -183,6 +183,39 @@ class KeyboardPositionsTest {
         }
     }
 
+    @Test fun landscapeSplitUsesBothHandsAndRestoresOriginal() {
+        fun letters(text: String) = text.map { key(it.code, it.toString()) }
+        val gap = key(-999, "", f.PLACEHOLDER)
+        val bottom = listOf(key(-9, "符号", f.FUNCTION), key(-15, "123", f.SWITCH),
+            key(44, ","), key(32, " ", f.SPACE), key(46, "."), key(-10, "中英", f.SWITCH),
+            key(-6, "搜索", f.ENTER, action = 3))
+        val original = layout("qwerty", listOf(
+            e(1f, letters("qwertyuiop"), null),
+            e(1f, listOf(gap) + letters("asdfghjkl") + gap, null),
+            e(1f, listOf(key(-1, "↑", f.SHIFT), gap) + letters("zxcvbnm") +
+                listOf(gap, key(-2, "⌫", f.BACKSPACE)), null),
+            e(1f, bottom, null)))
+        val split = layouts.reorder(original, splitGap = 140f) { null } as g
+        assertEquals(140f, split.h)
+        assertEquals(true, layouts.isSplit(split))
+        val nativePanel = g("symbols", "", split.c, emptyList(), null, null, true, 140f, false)
+        assertSame(nativePanel, layouts.reorder(nativePanel, splitGap = 140f) { null })
+        assertEquals(false, layouts.isSplit(nativePanel))
+        assertEquals(listOf("qwert", "asdfg", "↑zxcv", "123☺︎, "),
+            split.c.map { row -> row.a.joinToString("") { it.b } })
+        assertEquals(listOf("yuiop", "ghjkl", "vbnm⌫", " 中英搜索"),
+            split.c.map { row -> row.c!!.joinToString("") { it.b } })
+        for (row in split.c) for (half in listOf(row.a, row.c!!)) {
+            assertEquals(5.5f, half.map { it.c }.sum())
+            assertEquals(true, half.all { it.d == null })
+        }
+        assertEquals(3, split.c.last().c!!.last().r)
+        assertSame(original, layouts.reorder(split) { null })
+        assertSame(original, layouts.reorder(original, splitGap = null) { null })
+        val incomplete = layout("qwerty", original.c.dropLast(1))
+        assertSame(incomplete, layouts.reorder(incomplete, splitGap = 140f) { null })
+    }
+
     private fun swap(original: g, profile: KeyboardPositions, first: Int, last: Int): g {
         val order = profile.defaultOrder.map { when (it) { first -> last; last -> first; else -> it } }
         return layouts.reorder(original) { if (it == profile) order.joinToString(",") else null } as g

@@ -36,6 +36,9 @@ object KeyboardShortcutsHook {
     @Volatile private var nativeLayoutId = ""
 
     private var candidateState: (InputMethodService) -> Boolean = { false }
+    private var symbolPanel: (InputMethodService) -> Boolean = { false }
+
+    internal fun showsSymbols(): Boolean = service?.let { runCatching { symbolPanel(it) }.getOrDefault(false) } ?: false
 
     internal fun showsCandidates(): Boolean {
         val ime = service ?: return false
@@ -116,7 +119,11 @@ object KeyboardShortcutsHook {
         }
         module.deoptimize(setLayout)
         val uiManager = HostSymbols.method(HostSymbols.UI_MANAGER)
-        val uiMode = HostSymbols.method(HostSymbols.UI_MODE)?.returnType
+        val modeGetter = HostSymbols.method(HostSymbols.UI_MODE)
+        if (uiManager != null && modeGetter != null) symbolPanel = { ime ->
+            (modeGetter.invoke(uiManager.invoke(ime)) as? Enum<*>)?.name == "SYMBOL"
+        }
+        val uiMode = modeGetter?.returnType
         val emojiMode = uiMode?.enumConstants?.firstOrNull { (it as Enum<*>).name == "EMOJI" }
         val setMode = uiManager?.returnType?.declaredMethods?.singleOrNull {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(uiMode, Boolean::class.javaPrimitiveType))

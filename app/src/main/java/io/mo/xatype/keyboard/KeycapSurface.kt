@@ -51,6 +51,49 @@ internal class KeycapSurface {
         }
     }
 
+    // Expand two narrow strips inside the edges, keeping both corners and the legend intact.
+    fun wideSlice(c: Canvas, path: Path, image: Bitmap, slice: KeycapImageSlice, b: RectF,
+                  aspect: Float, alpha: Float): Boolean {
+        val sx = image.width.toFloat() / KeycapImageSlice.SCALE
+        val sy = image.height.toFloat() / KeycapImageSlice.SCALE
+        val left = (slice.left * sx).roundToInt()
+        val right = (slice.right * sx).roundToInt()
+        val top = (slice.top * sy).roundToInt()
+        val bottom = (slice.bottom * sy).roundToInt()
+        val width = right - left
+        if (width < 32 || bottom - top < 16) return false
+        val rim = (bottom - top) / 7
+        val inset = rim * b.height() / (bottom - top)
+        val edge = width / 24
+        val band = max(1, width / 60)
+        val scale = b.height() * aspect / width
+        val outer = edge * scale
+        val inner = (width / 2f - edge - band) * scale
+        fun draw(x0: Int, x1: Int, start: Float, end: Float) {
+            src.set(x0, top + rim, x1, bottom - rim)
+            dst.set(start, b.top + inset, end, b.bottom - inset)
+            c.drawBitmap(image, src, dst, paint)
+        }
+        val saved = c.save()
+        try {
+            c.clipPath(path)
+            paint.alpha = (alpha * 255).roundToInt()
+            // Keep the original continuous rounded outline above and below the text.
+            src.set(left, top, right, top + rim)
+            dst.set(b.left, b.top, b.right, b.top + inset)
+            c.drawBitmap(image, src, dst, paint)
+            src.set(left, bottom - rim, right, bottom)
+            dst.set(b.left, b.bottom - inset, b.right, b.bottom)
+            c.drawBitmap(image, src, dst, paint)
+            draw(left, left + edge, b.left, b.left + outer)
+            draw(left + edge, left + edge + band, b.left + outer, b.centerX() - inner)
+            draw(left + edge + band, right - edge - band, b.centerX() - inner, b.centerX() + inner)
+            draw(right - edge - band, right - edge, b.centerX() + inner, b.right - outer)
+            draw(right - edge, right, b.right - outer, b.right)
+        } finally { c.restoreToCount(saved) }
+        return true
+    }
+
     // Symmetric fixed margins for ordinary PNGs. Never enlarge corners beyond half a key.
     fun patch(c: Canvas, b: RectF, path: Path, image: Bitmap, percent: Int, alpha: Float) {
         val m = (min(image.width, image.height) * percent / 100).coerceAtLeast(1)

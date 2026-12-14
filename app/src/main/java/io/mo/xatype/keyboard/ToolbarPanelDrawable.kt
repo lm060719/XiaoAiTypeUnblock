@@ -28,6 +28,7 @@ internal class ToolbarPanelDrawable(
         }
 
     override fun draw(canvas: Canvas) {
+        if (!isVisible) return
         val height = minOf(header, bounds.height().toFloat())
         if (height <= 0 || bounds.isEmpty) return
         val x = minOf(panel.horizontal * density, bounds.width() / 4f)

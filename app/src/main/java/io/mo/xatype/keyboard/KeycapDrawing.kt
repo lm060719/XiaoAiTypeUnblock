@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
 
 /** Canvas geometry is shared by the editor and the host. The bounds are the visible key, in pixels. */
 internal class KeycapDrawing {
+    var portraitAspect: Float? = null
     val outline = Path()
     private val baseBounds = RectF()
     private val bounds = RectF()
@@ -132,6 +133,11 @@ internal class KeycapDrawing {
         if (amount <= 0f || background?.fill == KeycapFill.CLEAR) return
         if (background?.fill == KeycapFill.IMAGE && bitmap != null) {
             imageGeometry(background, bitmap)
+            val aspect = portraitAspect
+            if (aspect != null && background.slice != null && background.fillBounds &&
+                imageClip.width() > imageClip.height() * aspect &&
+                surface.wideSlice(canvas, outline, bitmap, background.slice, imageClip, aspect,
+                    amount * background.opacity / 100f)) return
             shaderMatrix.setScale(imageBounds.width() / bitmap.width, imageBounds.height() / bitmap.height)
             shaderMatrix.postTranslate(imageBounds.left, imageBounds.top)
             paint.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {

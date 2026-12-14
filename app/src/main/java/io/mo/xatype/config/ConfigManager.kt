@@ -36,6 +36,7 @@ object ConfigManager {
     const val KEY_OS_VERSION_UNBLOCK = "pref_os_version_unblock"
     const val KEY_AI_ABILITY_UNLOCK = "pref_ai_ability_unlock"
     const val KEY_TELEMETRY_BLOCK = "pref_telemetry_block"
+    const val KEY_LANDSCAPE_SPLIT = "pref_landscape_split"
     const val KEY_WECHAT_QWERTY = "pref_wechat_qwerty"
     const val KEY_KEYBOARD_HEIGHT_UNBLOCK = "pref_keyboard_height_unblock"
     const val KEY_ONE_HAND_SIDE = "pref_one_hand_side"
@@ -351,6 +352,7 @@ object ConfigManager {
     fun isTelemetryBlockEnabled() = bool(KEY_TELEMETRY_BLOCK)
     fun isVerboseLogEnabled() = bool(KEY_VERBOSE_LOG)
 
+    fun isLandscapeSplitEnabled() = bool(KEY_LANDSCAPE_SPLIT)
     fun isWechatQwertyEnabled() = bool(KEY_WECHAT_QWERTY)
     fun isKeyboardHeightUnblockEnabled() = bool(KEY_KEYBOARD_HEIGHT_UNBLOCK)
     fun getOneHandSide() = int(KEY_ONE_HAND_SIDE)

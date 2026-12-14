@@ -77,6 +77,7 @@ internal object KeycapStyleHook {
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
         var legend: Legend? = null
+        var portraitAspect: Float? = null
         var reachedCap = false
         var reachedPress = false
         var gradient = false
@@ -183,7 +184,7 @@ internal object KeycapStyleHook {
 
         module.hook(renderer).intercept { chain ->
             val themed = ConfigManager.isStyleEnabled()
-            val wechat = ConfigManager.isWechatQwertyEnabled()
+            val wechat = ConfigManager.isWechatQwertyEnabled() || KeyboardPositionsHook.splitActive
             if (drawFailureReported || (!themed && !wechat)) return@intercept chain.proceed()
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val source = chain.getArg(0)!!
@@ -219,6 +220,9 @@ internal object KeycapStyleHook {
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
                 caption, cache.state(style.label?.icon))
             render.legend = legend
+            if (currentLayout == KeycapLayout.QWERTY) {
+                render.portraitAspect = io.mo.xatype.keyboard.KeycapCollage.portraitAspect(keyCode)
+            }
             val previous = active.get()
             active.set(render)
             try { chain.proceed() } finally {
@@ -310,6 +314,9 @@ internal object KeycapStyleHook {
                     bridge.drawBounds(scope, bounds)
                     if (!bounds.isEmpty) {
                         val canvas = bridge.hostCanvas(scope)
+                        drawing.portraitAspect = render.portraitAspect.takeIf {
+                            render.owner.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                        }
                         drawing.geometry(bounds, render.style.shape, 0f)
                         val amount = pressedProgress?.amount(original) ?: 0f
                         val normalBitmap = render.normal?.let(bridge::stateValue) as? Bitmap

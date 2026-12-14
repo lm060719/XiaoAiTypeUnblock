@@ -46,7 +46,10 @@ internal object ReadabilityScrim {
         }
 
         override fun onPreDraw(): Boolean {
-            if (!HookLifetime.retired) panel?.showingCandidates = KeyboardShortcutsHook.showsCandidates()
+            if (!HookLifetime.retired) panel?.let {
+                it.setVisible(!KeyboardShortcutsHook.showsSymbols(), false)
+                it.showingCandidates = KeyboardShortcutsHook.showsCandidates()
+            }
             return true
         }
     }

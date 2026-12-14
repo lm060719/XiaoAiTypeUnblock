@@ -3,6 +3,10 @@ package io.mo.xatype.keyboard
 /** The keyboard grid and the source crop both use coordinates in 0..1. */
 internal object KeycapCollage {
     const val ASPECT_RATIO = 1.48f
+
+    // Atlas cells can be square even when the artwork was designed for a 10 × 4 keyboard.
+    fun portraitAspect(code: Int): Float =
+        (KeyboardPositions.QWERTY.keys[code]?.weight ?: 1f) * ASPECT_RATIO * 4 / 10
     private const val HORIZONTAL_HALF_GAP = .045f
     private const val FULL_WIDTH_HALF_GAP = .0065f
     private const val VERTICAL_HALF_GAP = .06f
