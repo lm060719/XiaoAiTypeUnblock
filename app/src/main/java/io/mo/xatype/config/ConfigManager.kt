@@ -57,6 +57,7 @@ object ConfigManager {
     const val HANDWRITING_SIDE_DISTANCE_DEFAULT = 100
     val HANDWRITING_SIDE_DISTANCE_RANGE get() = ConfigSchema.HANDWRITING_SIDE_DISTANCE_RANGE
     const val KEY_T9_SHUANGPIN = "pref_t9_shuangpin"
+    const val KEY_DISABLE_ENGLISH_AUTO_SPACE = "pref_disable_english_auto_space"
     const val KEY_EMOJI_CANDIDATES = "pref_emoji_candidates"
     const val KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE = "pref_match_expanded_candidate_text_size"
     const val KEY_PERSONAL_DICTIONARY = "pref_personal_dictionary"
@@ -399,6 +400,7 @@ object ConfigManager {
     fun getHandwritingSideDistance() = int(KEY_HANDWRITING_SIDE_DISTANCE)
     fun isT9ShuangpinEnabled() = bool(KEY_T9_SHUANGPIN)
     fun getT9ShuangpinScheme() = string(KEY_T9_SHUANGPIN_SCHEME)
+    fun isEnglishAutoSpaceDisabled() = bool(KEY_DISABLE_ENGLISH_AUTO_SPACE)
     fun isEmojiCandidatesEnabled() = bool(KEY_EMOJI_CANDIDATES)
     fun isPersonalDictionaryEnabled() = bool(KEY_PERSONAL_DICTIONARY)
 

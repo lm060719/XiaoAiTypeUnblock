@@ -726,6 +726,7 @@ class MainActivity : SettingsActivity() {
                 startActivity(Intent(this, PersonalDictionaryActivity::class.java))
             },
             handwritingRow(),
+            featureSwitch(FeatureCatalog.disableEnglishAutoSpace).view,
             featureSwitch(FeatureCatalog.emojiCandidates).view,
             predictionModeRow()
         ), first = true)

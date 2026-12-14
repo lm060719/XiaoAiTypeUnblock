@@ -20,6 +20,7 @@ import io.mo.xatype.hooks.ClipboardSplitHook
 import io.mo.xatype.hooks.CloudBlacklistHook
 import io.mo.xatype.hooks.HyperOsVersionHook
 import io.mo.xatype.hooks.InputDiagnosticsHook
+import io.mo.xatype.hooks.EnglishAutoSpaceHook
 import io.mo.xatype.hooks.EmojiCandidateHook
 import io.mo.xatype.hooks.Keyboard18Hook
 import io.mo.xatype.hooks.KeyboardBottomSpacingHook
@@ -254,6 +255,12 @@ class XiaoAiTypeModule : XposedModule() {
         } catch (t: Throwable) {
             HostSymbols.markUnavailable(HostSymbols.T9_SHUANGPIN_INIT, t)
             XposedUtils.logError(this, "Nine-key ShuangPin unavailable for this host ABI", t)
+        }
+
+        try {
+            EnglishAutoSpaceHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "English auto-space control unavailable for this host", t)
         }
 
         try {

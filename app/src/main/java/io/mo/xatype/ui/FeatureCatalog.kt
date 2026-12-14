@@ -60,6 +60,11 @@ internal object FeatureCatalog {
 
     val t9Shuangpin = Feature(ConfigManager.KEY_T9_SHUANGPIN, "九键双拼")
 
+    val disableEnglishAutoSpace = Feature(
+        ConfigManager.KEY_DISABLE_ENGLISH_AUTO_SPACE, "关闭英文自动补空格",
+        Detail("英文模式下点选候选词后不再自动追加空格。需要空格时可手动按空格键。",
+            notes = listOf("适用于已适配的 0.2.1358 及以上版本。"))
+    )
     val emojiCandidates = Feature(ConfigManager.KEY_EMOJI_CANDIDATES, "显示 Emoji 候选")
 
     val bottomSpacing = Feature(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, "自定义键盘底部间距")
