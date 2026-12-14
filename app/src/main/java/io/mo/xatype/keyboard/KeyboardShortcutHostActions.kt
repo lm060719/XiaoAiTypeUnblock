@@ -32,6 +32,9 @@ class KeyboardShortcutHostActions(loader: ClassLoader, private val abi: Keyboard
     /** Input awaits a candidate choice. */
     fun hasPending(target: Any) = pending.invoke(target) == true
 
+    /** Predictions may remain after the composing string has been committed. */
+    fun showsCandidates(target: Any) = hasPending(target) || candidates.invoke(target) == true
+
     /** Discard composition through the engine, without selecting a candidate or committing raw text. */
     fun cancelInput(target: Any) {
         check(!suspending)

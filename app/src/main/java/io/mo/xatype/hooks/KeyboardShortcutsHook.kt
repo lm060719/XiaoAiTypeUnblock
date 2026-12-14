@@ -35,6 +35,13 @@ object KeyboardShortcutsHook {
     @Volatile private var layoutMode = "PINYIN"
     @Volatile private var nativeLayoutId = ""
 
+    private var candidateState: (InputMethodService) -> Boolean = { false }
+
+    internal fun showsCandidates(): Boolean {
+        val ime = service ?: return false
+        return runCatching { candidateState(ime) }.getOrDefault(false)
+    }
+
     fun install(module: XposedInterface, loader: ClassLoader) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_LAYOUT, HostSymbols.KEYBOARD_ACTIONS, HostSymbols.KEYBOARD_SWIPE)
         val layouts = KeyboardShortcutHostLayout(loader, abi)
@@ -54,6 +61,12 @@ object KeyboardShortcutsHook {
         require((coroutines == null) == !actions.suspending)
         val mainCallbacks = if (coroutines != null)
             hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease") else null
+        val callbackGetter = mainCallbacks ?: runCatching {
+            hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease")
+        }.getOrNull()
+        if (callbackGetter != null) candidateState = { ime ->
+            callbackGetter.invoke(ime)?.let(actions::showsCandidates) == true
+        }
         val label = layouts.key.abiField(abi, "b").apply { isAccessible = true }
         val kind = layouts.key.abiField(abi, "f").apply { isAccessible = true }
         val popup = layouts.key.abiField(abi, "i").apply { isAccessible = true }

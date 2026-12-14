@@ -20,6 +20,13 @@ internal class ToolbarPanelDrawable(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var opacity = 255
 
+    var showingCandidates = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidateSelf()
+        }
+
     override fun draw(canvas: Canvas) {
         val height = minOf(header, bounds.height().toFloat())
         if (height <= 0 || bounds.isEmpty) return
@@ -35,6 +42,7 @@ internal class ToolbarPanelDrawable(
             paint.alpha = Color.alpha(it) * opacity / 255
             canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bottom, paint)
         }
+        if (showingCandidates) return
         // Stacked edges work on hardware canvases without an offscreen blur.
         if (shadow > 0) {
             paint.color = Color.BLACK

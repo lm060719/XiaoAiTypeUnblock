@@ -180,7 +180,7 @@ internal class KeyboardThemeTrialView(
         output.text = (committed + readableComposition).ifEmpty { "试打内容" }
         bar.removeAllViews()
         val colorsByRole = theme.barColors
-        if (theme.toolbar.enabled) {
+        if (theme.toolbar.enabled && composition.isEmpty()) {
             bar.background = ToolbarPanelDrawable(theme, density, header.toFloat(), configuration.dark)
         } else bar.setBackgroundColor((if (composition.isEmpty()) colorsByRole[BarColor.BAR] else null)
             ?: colorsByRole[BarColor.TOP] ?: Color.TRANSPARENT)

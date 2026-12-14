@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.view.View
+import android.view.ViewTreeObserver
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.keyboard.ToolbarPanelDrawable
@@ -19,11 +20,41 @@ import java.util.WeakHashMap
 internal object ReadabilityScrim {
     const val DARK = 0xff121212.toInt()
     const val LIGHT = 0xfff5f5f5.toInt()
-    private class Foreground(val original: Drawable?, var applied: Drawable?)
+    // The Compose candidate row can change without redrawing the underlying material.
+    // Observe only attached panels, invalidating the drawable on state transitions.
+    private class Foreground(val original: Drawable?, var applied: Drawable?) :
+        View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
+        private var panel: ToolbarPanelDrawable? = null
+
+        fun watch(view: View, next: ToolbarPanelDrawable?) {
+            if (panel != null && next == null) {
+                view.removeOnAttachStateChangeListener(this)
+                if (view.isAttachedToWindow) onViewDetachedFromWindow(view)
+            } else if (panel == null && next != null) {
+                view.addOnAttachStateChangeListener(this)
+                if (view.isAttachedToWindow) onViewAttachedToWindow(view)
+            }
+            panel = next
+        }
+
+        override fun onViewAttachedToWindow(v: View) {
+            v.viewTreeObserver.addOnPreDrawListener(this)
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            v.viewTreeObserver.removeOnPreDrawListener(this)
+        }
+
+        override fun onPreDraw(): Boolean {
+            if (!HookLifetime.retired) panel?.showingCandidates = KeyboardShortcutsHook.showsCandidates()
+            return true
+        }
+    }
     private val materials = WeakHashMap<View, Foreground>()
 
     fun clear() {
         materials.forEach { (view, foreground) ->
+            foreground.watch(view, null)
             if (view.foreground === foreground.applied) view.foreground = foreground.original
         }
         materials.clear()
@@ -109,15 +140,25 @@ internal object ReadabilityScrim {
                 else -> null
             }
             val theme = if (ConfigManager.isStyleEnabled()) KeyboardThemeRuntime.styles() else null
-            material.foreground = if (theme != null && theme.toolbar.enabled) {
+            val panel = if (theme != null && theme.toolbar.enabled) {
                 val density = material.resources.displayMetrics.density
-                val panel = ToolbarPanelDrawable(theme, density, KeyboardThemeRuntime.headerDp * density,
+                ToolbarPanelDrawable(theme, density, KeyboardThemeRuntime.headerDp * density,
                     ConfigManager.isDarkAppearance())
-                if (base == null) panel else LayerDrawable(arrayOf(base, panel))
-            } else base
+            } else null
+            material.foreground = when {
+                panel == null -> base
+                base == null -> panel
+                else -> LayerDrawable(arrayOf(base, panel))
+            }
             val tracked = materials[material]
-            if (tracked != null && existing === tracked.applied) tracked.applied = material.foreground
-            else materials[material] = Foreground(existing, material.foreground)
+            val state = if (tracked != null && existing === tracked.applied) {
+                tracked.applied = material.foreground
+                tracked
+            } else {
+                tracked?.watch(material, null)
+                Foreground(existing, material.foreground).also { materials[material] = it }
+            }
+            state.watch(material, panel)
         }
         apply()
         material.postDelayed(::apply, 48L)
