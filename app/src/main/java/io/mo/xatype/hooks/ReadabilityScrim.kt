@@ -9,6 +9,7 @@ import android.graphics.drawable.LayerDrawable
 import android.view.View
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.HookLifetime
+import io.mo.xatype.keyboard.ToolbarPanelDrawable
 import java.util.WeakHashMap
 
 /**
@@ -100,13 +101,20 @@ internal object ReadabilityScrim {
             } else null
             val rim = GlassRim.spec(material, roundBottom)
             val existing = material.foreground
-            material.foreground = when {
+            val base = when {
                 rim != null -> if (existing is GlassRim.Overlay && existing.matches(scrim, rim)) {
                     existing
                 } else GlassRim.Overlay(scrim, rim)
                 scrim != null -> ColorDrawable(scrim)
                 else -> null
             }
+            val theme = if (ConfigManager.isStyleEnabled()) KeyboardThemeRuntime.styles() else null
+            material.foreground = if (theme != null && theme.toolbar.enabled) {
+                val density = material.resources.displayMetrics.density
+                val panel = ToolbarPanelDrawable(theme, density, KeyboardThemeRuntime.headerDp * density,
+                    ConfigManager.isDarkAppearance())
+                if (base == null) panel else LayerDrawable(arrayOf(base, panel))
+            } else base
             val tracked = materials[material]
             if (tracked != null && existing === tracked.applied) tracked.applied = material.foreground
             else materials[material] = Foreground(existing, material.foreground)

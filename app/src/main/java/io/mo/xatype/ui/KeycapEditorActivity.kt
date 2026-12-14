@@ -464,6 +464,36 @@ class KeycapEditorActivity : SettingsActivity() {
             setPadding(side, 0, side, 0)
             addView(board)
         }
+        val controls = column()
+        fun updatePanel(panel: io.mo.xatype.keyboard.ToolbarPanel) {
+            changeTheme(styles.copy(toolbar = panel))
+            board.theme = styles
+            controls.visibility = if (panel.enabled) View.VISIBLE else View.GONE
+        }
+        content.addView(kit.switchRow("悬浮工具栏底板", styles.toolbar.enabled) {
+            updatePanel(styles.toolbar.copy(enabled = it))
+        }.view)
+        controls.visibility = if (styles.toolbar.enabled) View.VISIBLE else View.GONE
+        content.addView(controls)
+        fun dimension(label: String, initial: Int, max: Int, update: (Int) -> Unit) {
+            val title = kit.resourceLabel("$label $initial dp", R.dimen.settings_description_size, R.color.text_secondary)
+            controls.addView(title, spaced())
+            controls.addView(kit.seekBar(max, initial, label).apply {
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(bar: SeekBar) = SettingsKit.tickHaptic(bar)
+                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        title.text = "$label $progress dp"
+                        update(progress)
+                    }
+                })
+            }, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.settings_touch_height)))
+        }
+        dimension("圆角", styles.toolbar.radius, 32) { updatePanel(styles.toolbar.copy(radius = it)) }
+        dimension("左右边距", styles.toolbar.horizontal, 16) { updatePanel(styles.toolbar.copy(horizontal = it)) }
+        dimension("上下边距", styles.toolbar.vertical, 12) { updatePanel(styles.toolbar.copy(vertical = it)) }
+        dimension("阴影", styles.toolbar.shadow, 8) { updatePanel(styles.toolbar.copy(shadow = it)) }
         for (key in BarColor.entries) {
             val value = kit.rowValue(styles.barColors[key]?.let(::hex) ?: "默认")
             fun update(color: Int?) {

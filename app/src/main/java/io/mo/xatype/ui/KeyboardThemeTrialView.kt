@@ -2,6 +2,7 @@ package io.mo.xatype.ui
 
 import io.mo.xatype.keyboard.drawKeyLegend
 import io.mo.xatype.keyboard.BarColor
+import io.mo.xatype.keyboard.ToolbarPanelDrawable
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -179,7 +180,9 @@ internal class KeyboardThemeTrialView(
         output.text = (committed + readableComposition).ifEmpty { "试打内容" }
         bar.removeAllViews()
         val colorsByRole = theme.barColors
-        bar.setBackgroundColor((if (composition.isEmpty()) colorsByRole[BarColor.BAR] else null)
+        if (theme.toolbar.enabled) {
+            bar.background = ToolbarPanelDrawable(theme, density, header.toFloat(), configuration.dark)
+        } else bar.setBackgroundColor((if (composition.isEmpty()) colorsByRole[BarColor.BAR] else null)
             ?: colorsByRole[BarColor.TOP] ?: Color.TRANSPARENT)
         if (composition.isEmpty()) {
             bar.addView(barItem(if (english) "英文" else visibleLayout.title).apply {

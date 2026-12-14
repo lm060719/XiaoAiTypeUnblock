@@ -874,14 +874,18 @@ object KeyboardStyleV209Hook
             }
         }
         if (artworkColors != null) patchArtworkPalette(palette, artworkColors, customText)
-        val bar = KeyboardThemeRuntime.styles().barColors
+        val theme = KeyboardThemeRuntime.styles()
+        val bar = theme.barColors
         if (bar.isEmpty()) return
         fun applyColor(key: BarColor, vararg names: String) {
             val color = bar[key]?.let(::composeColor) ?: return
             for (name in names) writeLongField(palette, profile.palette(name), color)
         }
-        applyColor(BarColor.BAR, "toolbarBackground")
-        applyColor(BarColor.TOP, "keyboardBackgroundTop")
+        // A rectangular Compose fill would cover the rounded material layer.
+        if (!theme.toolbar.enabled) {
+            applyColor(BarColor.BAR, "toolbarBackground")
+            applyColor(BarColor.TOP, "keyboardBackgroundTop")
+        }
         applyColor(BarColor.ICON, "toolbarIconColor", "toolbarIconColorCollapse", "candidateExpandIconColor")
         applyColor(BarColor.SELECTED, "candidateSelectedBackground")
         applyColor(BarColor.PRESSED, "candidatePressedBackground")

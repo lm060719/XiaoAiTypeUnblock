@@ -121,12 +121,21 @@ internal enum class BarColor(val title: String) {
     FIRST("首选文字"), SELECTED("候选选中背景"), PRESSED("候选按压背景")
 }
 
+internal data class ToolbarPanel(
+    val enabled: Boolean = false,
+    val radius: Int = 12,
+    val horizontal: Int = 6,
+    val vertical: Int = 5,
+    val shadow: Int = 3
+)
+
 internal data class KeycapStyles(
     private val styles: Map<String, KeycapStyle> = emptyMap(),
     val artwork: KeyboardArtwork? = null,
     val cover: String? = null,
     val stickers: List<KeySticker> = emptyList(),
-    val barColors: Map<BarColor, Int> = emptyMap()
+    val barColors: Map<BarColor, Int> = emptyMap(),
+    val toolbar: ToolbarPanel = ToolbarPanel()
 ) {
     fun get(id: String): KeycapStyle = styles[id] ?: KeycapStyle()
 
@@ -190,10 +199,16 @@ internal data class KeycapStyles(
         styles.keys.filterTo(linkedSetOf()) { it.startsWith("${layout.name}:") }
 
     fun encode(): String {
-        if (styles.isEmpty() && artwork == null && cover == null && stickers.isEmpty() && barColors.isEmpty()) return ""
+        val hasTheme = artwork != null || cover != null || stickers.isNotEmpty() ||
+            barColors.isNotEmpty() || toolbar != ToolbarPanel()
+        if (styles.isEmpty() && !hasTheme) return ""
         val root = JSONObject()
-        if (artwork != null || cover != null || stickers.isNotEmpty() || barColors.isNotEmpty()) {
+        if (hasTheme) {
             val theme = JSONObject().put("cover", cover)
+            if (toolbar != ToolbarPanel()) theme.put("toolbar", JSONObject()
+                .put("enabled", toolbar.enabled).put("radius", toolbar.radius)
+                .put("horizontal", toolbar.horizontal).put("vertical", toolbar.vertical)
+                .put("shadow", toolbar.shadow))
             if (barColors.isNotEmpty()) theme.put("bar", JSONObject().apply {
                 barColors.forEach { (key, color) -> put(key.name, color) }
             })
@@ -293,7 +308,12 @@ internal data class KeycapStyles(
             }.orEmpty()
             val bar = theme?.optJSONObject("bar")
             val colors = BarColor.entries.filter { bar?.has(it.name) == true }.associateWith { bar!!.getInt(it.name) }
-            return KeycapStyles(entries, artwork, cover, stickers, colors)
+            val toolbar = theme?.takeIf { it.has("toolbar") }?.getJSONObject("toolbar")?.let {
+                ToolbarPanel(it.getBoolean("enabled"), it.inRange("radius", 12, 0..32),
+                    it.inRange("horizontal", 6, 0..16), it.inRange("vertical", 5, 0..12),
+                    it.inRange("shadow", 3, 0..8))
+            } ?: ToolbarPanel()
+            return KeycapStyles(entries, artwork, cover, stickers, colors, toolbar)
         }
 
         private fun JSONArray.ints(range: IntRange): List<Int> {

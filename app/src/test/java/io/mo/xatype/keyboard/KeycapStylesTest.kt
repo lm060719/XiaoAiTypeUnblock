@@ -6,6 +6,18 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun toolbarPanelTransfersWithoutKeysAndValidatesDimensions() {
+        val theme = KeycapStyles(toolbar = ToolbarPanel(true, 14, 8, 4, 2))
+        assertEquals(theme, KeycapStyles.parse(theme.encode()))
+        assertEquals("", KeycapStyles.parse("{}").encode())
+        assertTrue(!KeycapStyles.parse("""{"_keyboard":{"bar":{"ICON":-1}}}""").toolbar.enabled)
+        for (bad in listOf(ToolbarPanel(radius = 33), ToolbarPanel(horizontal = -1),
+                ToolbarPanel(vertical = 13), ToolbarPanel(shadow = 9))) {
+            assertTrue(runCatching { KeycapStyles.parse(theme.copy(toolbar = bad).encode()) }.isFailure)
+        }
+    }
+
+    @Test
     fun materialLabelsAndStickersSurviveThemeTransfer() {
         val icon = "a".repeat(64)
         val sticker = KeySticker("b".repeat(64), angle = -35, flipX = true)
