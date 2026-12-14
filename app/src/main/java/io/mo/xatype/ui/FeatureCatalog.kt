@@ -52,11 +52,9 @@ internal object FeatureCatalog {
 
     val keyboardHandwriting = Feature(ConfigManager.KEY_KEYBOARD_HANDWRITING, "键盘区域手写")
 
-    val landscapeSplit = Feature(ConfigManager.KEY_LANDSCAPE_SPLIT, "横屏 26 键分离布局",
-        Detail("横屏时左右分区，两侧都有 G、V 和空格键。底排使用微信输入法样式，逗号键上滑输入句号。竖屏布局保持不变。"))
+    val landscapeSplit = Feature(ConfigManager.KEY_LANDSCAPE_SPLIT, "横屏 26 键分离布局")
 
-    val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式",
-        Detail("底排改为 123、表情、逗号、空格、中英和回车。点按逗号，上滑输入句号。数字和符号提示移到字母正上方。"))
+    val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式")
 
     val keyboardHeight = Feature(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, "解除键盘高度上限")
 
@@ -64,9 +62,7 @@ internal object FeatureCatalog {
     val t9Shuangpin = Feature(ConfigManager.KEY_T9_SHUANGPIN, "九键双拼")
 
     val disableEnglishAutoSpace = Feature(
-        ConfigManager.KEY_DISABLE_ENGLISH_AUTO_SPACE, "关闭英文自动补空格",
-        Detail("英文模式下点选候选词后不再自动追加空格。需要空格时可手动按空格键。",
-            notes = listOf("适用于已适配的 0.2.1358 及以上版本。"))
+        ConfigManager.KEY_DISABLE_ENGLISH_AUTO_SPACE, "关闭英文自动补空格"
     )
     val emojiCandidates = Feature(ConfigManager.KEY_EMOJI_CANDIDATES, "显示 Emoji 候选")
 
