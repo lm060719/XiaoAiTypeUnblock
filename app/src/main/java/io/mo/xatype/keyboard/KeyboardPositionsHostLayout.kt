@@ -32,13 +32,13 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     private val applied = mutableListOf<AppliedLayout>()
 
     @Synchronized
-    fun reorder(incoming: Any, wechat: Boolean = false, splitGap: Float? = null,
+    fun reorder(incoming: Any, wechat: Boolean = false, splitGap: Float? = null, tablet: Boolean = false,
                 settings: (KeyboardPositions) -> String?): Any {
         applied.removeAll { it.layout.get() == null }
         // The host can restore a previous layout after leaving a temporary number/symbol panel.
         val original = applied.firstOrNull { it.layout.get() === incoming }?.original ?: incoming
         val slots = IdentityHashMap<Any, Any>()
-        val updated = rebuild(original, wechat, splitGap, settings, slots)
+        val updated = rebuild(original, wechat, splitGap, tablet, settings, slots)
         if (updated == incoming) return incoming
         if (updated !== original) applied += AppliedLayout(WeakReference(updated), original, slots)
         return updated
@@ -51,14 +51,16 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     fun isSplit(value: Any) = applied.any { it.layout.get() === value } && layoutFields[7].get(value) != null
 
     @Suppress("UNCHECKED_CAST")
-    private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?,
+    private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?, tablet: Boolean,
                         settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
         val id = layoutFields[0].get(original)
         if (id != "qwerty" && id != "t9" && id != "stroke") return original
         val rows = layoutFields[2].get(original) as List<Any>
         // Split keyboards have a separate right-hand grid and can duplicate controls.
         if (rows.any { rightKeys.get(it) != null }) return original
-        val keyRows = rows.map { rowKeys.get(it) as List<Any> }
+        val originalRows = rows.map { rowKeys.get(it) as List<Any> }
+        val compact = if (tablet && id == "qwerty") tabletRows(originalRows) else null
+        val keyRows = compact ?: originalRows
         val allKeys = keyRows.flatten()
         val profile = when (id) {
             "t9" -> KeyboardPositions.NINE
@@ -80,7 +82,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         ) allKeys.firstOrNull(::isSpacer) else null
         val bottom = if ((wechat || spacer != null) && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
             wechatBottom(keyRows.last(), layoutFields[5].get(original) as? Float) else null
-        if (moves.isEmpty() && bottom == null) return original
+        if (compact == null && moves.isEmpty() && bottom == null) return original
         val effective = if (bottom == null) keyRows else keyRows.dropLast(1) + listOf(bottom)
         val byId = effective.flatten().groupBy { identity(it, profile) }
         // Some variants omit or duplicate a key. Apply each cycle only if all of its slots exist.
@@ -92,7 +94,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             } while (slot != start)
             true
         }
-        if (applicable.isEmpty() && bottom == null) return original
+        if (compact == null && applicable.isEmpty() && bottom == null) return original
         val split = spacer != null && bottom != null
         val newRows = rows.mapIndexed { index, originalRow ->
             val items = effective[index]
@@ -103,7 +105,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             if (split) {
                 val (left, right) = splitRow(index, replacements.filterNot(::isSpacer), spacer!!, slots)
                 rowConstructor.newInstance(rowHeight.get(originalRow), left, right)
-            } else if (items === keyRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
+            } else if (items === originalRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
             else rowConstructor.newInstance(rowHeight.get(originalRow), replacements, null)
         }
         val args = layoutFields.map { it.get(original) }.toTypedArray()
@@ -113,6 +115,25 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             args[7] = splitGap
         }
         return layoutConstructor.newInstance(*args)
+    }
+
+    private fun tabletRows(rows: List<List<Any>>): List<List<Any>>? {
+        // Identify the host's docked tablet grid by its Tab and symbol-lock keys.
+        if (rows.size != 4 || rows[0].firstOrNull()?.let(keys::code) != -18 ||
+            rows[1].firstOrNull()?.let(keys::code) != -19) return null
+        val profile = KeyboardPositions.QWERTY
+        val byId = rows.flatten().groupBy { identity(it, profile) }
+        val gap = keys.placeholder(rows[0].first(), .5f)
+        return profile.rows.mapIndexed { index, row ->
+            val items = row.map { position ->
+                val slot = position ?: return null
+                val sources = byId[slot.id] ?: return null
+                val source = if (slot.id == PositionKeyCode.SHIFT) sources.first() else sources.singleOrNull() ?: return null
+                val weight = if (slot.id == PositionKeyCode.SYMBOLS) 1.4f else slot.weight
+                keys.bottomKey(source, weight, null, null)
+            }
+            if (index == 1) listOf(gap) + items + gap else items
+        }
     }
 
     // Each half spans 5.5 units. Drop full-width fixed sizes so the host measures

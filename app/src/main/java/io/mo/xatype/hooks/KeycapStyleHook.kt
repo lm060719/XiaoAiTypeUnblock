@@ -76,6 +76,7 @@ internal object KeycapStyleHook {
         val style: KeycapStyle, val owner: View, val normal: Any?, val pressed: Any?,
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
+        var nativeShift = false
         var legend: Legend? = null
         var portraitAspect: Float? = null
         var reachedCap = false
@@ -201,7 +202,7 @@ internal object KeycapStyleHook {
             val style = if (stack) WechatQwerty.arrange(base) else base
             val legend = if (stack && style.label?.custom != true)
                 (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let(::Legend) else null
-            if (style.empty && legend == null) return@intercept chain.proceed()
+            if (style.empty && legend == null && !(themed && keyKind == "SHIFT")) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composer)!!)
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
@@ -219,6 +220,7 @@ internal object KeycapStyleHook {
                 if (enter) paletteColor(colors, "keyBackgroundEnterGradientEnd", useNative) else null,
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
                 caption, cache.state(style.label?.icon))
+            render.nativeShift = keyKind == "SHIFT"
             render.legend = legend
             if (currentLayout == KeycapLayout.QWERTY) {
                 render.portraitAspect = io.mo.xatype.keyboard.KeycapCollage.portraitAspect(keyCode)
@@ -295,7 +297,7 @@ internal object KeycapStyleHook {
             if (render == null || !render.reachedCap || render.reachedPress)
                 return@intercept chain.proceed()
             render.reachedPress = true
-            if (render.style.empty) return@intercept chain.proceed()
+            if (render.style.empty && !render.nativeShift) return@intercept chain.proceed()
             val original = chain.getArg(1)!!
             val pressed = render.style.pressed?.takeUnless { it.fill == KeycapFill.NATIVE }
             val pressedProgress = if (render.replacesBackground) progress.getOrPutNullable(original) else null
@@ -338,12 +340,13 @@ internal object KeycapStyleHook {
                                 drawing.fill(canvas, pressed, pressedBitmap, render.nativeColor, amount)
                             }
                         }
+                        // The host switches the Shift glyph for one-shot uppercase and Caps Lock.
                         val label = effective.label
                         val background = effective.background?.fill
                         val tint = label?.mode == KeycapText.AUTO || label?.mode == KeycapText.CUSTOM ||
                             label == null && (background == KeycapFill.SOLID || background == KeycapFill.IMAGE)
                         drawing.feedback(canvas, render.style.background, amount, color)
-                        if (drawKeyLegend(canvas, bounds, label, render.caption, color,
+                        if (!render.nativeShift && drawKeyLegend(canvas, bounds, label, render.caption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap)) {
                             tinted = true
                         } else if (tint || label?.outline == true) {
@@ -359,6 +362,19 @@ internal object KeycapStyleHook {
                     }
                 }
                 if (!tinted) bridge.drawContent(scope)
+                if (render.nativeShift && !bounds.isEmpty && KeyboardShortcutsHook.uppercase()) {
+                    val canvas = bridge.hostCanvas(scope)
+                    val radius = minOf(bounds.width(), bounds.height()) * .045f
+                    val y = bounds.bottom - radius * 3
+                    paint.colorFilter = null
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.BLACK
+                    canvas.drawRoundRect(bounds.centerX() - 4 * radius, y - radius,
+                        bounds.centerX() + 4 * radius, y + radius, radius, radius, paint)
+                    paint.color = Color.WHITE
+                    canvas.drawRoundRect(bounds.centerX() - 3.5f * radius, y - radius / 2,
+                        bounds.centerX() + 3.5f * radius, y + radius / 2, radius, radius, paint)
+                }
             }
         }
 

@@ -23,8 +23,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.toColorInt
@@ -92,9 +90,9 @@ class KeycapEditorActivity : SettingsActivity() {
     private var pickerTarget: String? = null
     private var pickerPressed = false
     private var collageDraft: CollageDraft? = null
-    private var collageDialog: AlertDialog? = null
+    private var collageDialog: EditorDialog? = null
     private var contourEditor: KeycapContourEditor? = null
-    private var contourDialog: AlertDialog? = null
+    private var contourDialog: EditorDialog? = null
     private var styles = KeycapStyles()
     private data class Draft(val theme: KeycapStyles, val legacy: Map<Boolean, KeycapBackground?>, val dirty: Boolean)
     private val undo = ArrayDeque<Draft>()
@@ -245,7 +243,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 chooseImage(COLLAGE_TARGET_PREFIX + layout.name, isPressed = false)
             }
         ))
-        groupButtons = LinearLayout(this)
+        groupButtons = tabGroup()
         body.addView(groupButtons, spaced())
         keyboard = kit.card().apply {
             val padding = kit.dimen(R.dimen.space_xs)
@@ -259,7 +257,7 @@ class KeycapEditorActivity : SettingsActivity() {
         selection = kit.resourceLabel("", R.dimen.settings_title_size, R.color.text_primary, bold = true)
             .apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         body.addView(selection, spaced())
-        tabs = LinearLayout(this)
+        tabs = tabGroup()
         body.addView(tabs, spaced())
         history = LinearLayout(this).apply {
             addView(tab("撤销", false) { restore(undo, redo) }, weighted())
@@ -385,8 +383,8 @@ class KeycapEditorActivity : SettingsActivity() {
             finish()
             return
         }
-        AlertDialog.Builder(this).setTitle("放弃未应用的修改？")
-            .setNegativeButton("继续编辑", null).setPositiveButton("放弃") { _, _ -> finish() }.show()
+        EditorDialog(kit, "放弃修改？", message = "退出后，未应用的修改将丢失。",
+            confirm = "放弃修改", cancel = "继续编辑", destructive = true) { finish() }.show()
     }
 
     private fun trialView(): KeyboardThemeTrialView {
@@ -435,25 +433,43 @@ class KeycapEditorActivity : SettingsActivity() {
             }
         })
         content.addView(board)
-        AlertDialog.Builder(this).setTitle("试打主题").setView(NestedScrollView(this).apply { addView(content) })
-            .setPositiveButton("完成", null).show()
+        EditorDialog(kit, "试打主题", content).show()
     }
 
     private fun showCover() {
         val explicit = styles.cover
         val bitmap = images.get(explicit ?: styles.artwork?.background?.image)
-        val dialog = AlertDialog.Builder(this).setTitle("主题封面")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("选择图片") { _, _ -> chooseImage(COVER_TARGET, false) }
-        if (bitmap != null) dialog.setView(ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageBitmap(bitmap)
-            minimumHeight = kit.dimen(R.dimen.keycap_edit_preview_height)
-            maxHeight = minimumHeight
-            adjustViewBounds = true
-            contentDescription = if (explicit == null) "用整盘底图作为封面" else "当前主题封面"
-        })
-        if (explicit != null) dialog.setNeutralButton("清除封面") { _, _ -> changeTheme(styles.copy(cover = null)) }
+        val status = when {
+            bitmap == null && explicit != null -> "封面加载失败，请重新选择图片"
+            bitmap == null -> "尚未设置封面"
+            explicit == null -> "当前使用整盘底图作为封面"
+            else -> "当前使用自选图片作为封面"
+        }
+        val preview = column().apply {
+            val side = kit.dimen(R.dimen.space_lg)
+            setPadding(side, 0, side, 0)
+            addView(ImageView(this@KeycapEditorActivity).apply {
+                background = kit.rounded(R.color.background_light)
+                clipToOutline = true
+                if (bitmap != null) {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageBitmap(bitmap)
+                } else {
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    setImageResource(R.drawable.ic_editor_cover)
+                    setColorFilter(kit.color(R.color.text_secondary))
+                }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.keycap_edit_preview_height)))
+            addView(kit.resourceLabel(status, R.dimen.settings_description_size, R.color.text_secondary).apply {
+                gravity = Gravity.CENTER
+            }, spaced())
+        }
+        val dialog = EditorDialog(kit, "主题封面", preview,
+            confirm = if (explicit == null) "选择图片" else "更换图片", cancel = "取消") {
+            chooseImage(COVER_TARGET, false)
+        }
+        if (explicit != null) dialog.removeAction("清除封面") { changeTheme(styles.copy(cover = null)) }
         dialog.show()
     }
 
@@ -511,8 +527,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 }
             })
         }
-        AlertDialog.Builder(this).setTitle("工具栏与候选栏")
-            .setView(NestedScrollView(this).apply { addView(content) }).setPositiveButton("完成", null).show()
+        EditorDialog(kit, "工具栏与候选栏", content).show()
     }
 
     private fun showStickers(selected: Int = styles.stickers.lastIndex) {
@@ -529,8 +544,7 @@ class KeycapEditorActivity : SettingsActivity() {
             setPadding(side, 0, side, 0)
             addView(board)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("贴纸图层")
-            .setView(NestedScrollView(this).apply { addView(content) }).setPositiveButton("完成", null).create()
+        val dialog = EditorDialog(kit, "贴纸图层", content)
         fun change(transform: (KeySticker) -> KeySticker) {
             val current = styles.stickers.toMutableList()
             current[index] = transform(current[index])
@@ -682,10 +696,11 @@ class KeycapEditorActivity : SettingsActivity() {
         slider("垂直位置", artwork.background.y, -100..100) { value ->
             update { it.copy(background = it.background.copy(y = value)) }
         }
-        AlertDialog.Builder(this).setTitle("整盘底图").setView(NestedScrollView(this).apply { addView(content) })
-            .setNegativeButton("更换图片") { _, _ -> chooseImage(BACKDROP_TARGET, false) }
-            .setNeutralButton("移除底图") { _, _ -> changeTheme(styles.copy(artwork = null)) }
-            .setPositiveButton("完成", null).show()
+        EditorDialog(kit, "整盘底图", content, cancel = "更换图片",
+            onCancelButton = { chooseImage(BACKDROP_TARGET, false) }).apply {
+            removeAction("移除底图") { changeTheme(styles.copy(artwork = null)) }
+            show()
+        }
     }
 
     private fun changeTheme(value: KeycapStyles, before: () -> Unit = {}) {
@@ -722,14 +737,14 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun enterKey() {
-        val input = AppCompatEditText(this).apply {
+        val input = kit.editorInput().apply {
             setSingleLine()
             hint = "例如 § 或 #-8"
         }
-        val dialog = AlertDialog.Builder(this).setTitle("输入其他按键")
-            .setMessage("输入一个字符，或在按键编号前加 #。").setView(input)
-            .setNegativeButton("取消", null).setPositiveButton("确定", null).show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val dialog = EditorDialog(kit, "输入其他按键", input,
+            message = "输入一个字符，或在按键编号前加 #。", confirm = "确定", cancel = "取消")
+        dialog.show()
+        dialog.positive.setOnClickListener {
             val value = input.text.toString().trim()
             val code = if (value.startsWith("#") && value.length > 1) value.drop(1).toIntOrNull()
             else if (value.codePointCount(0, value.length) == 1) value.codePointAt(0) else null
@@ -778,15 +793,15 @@ class KeycapEditorActivity : SettingsActivity() {
     private fun chooseShapeKeys() {
         val keys = (availableKeys() + shapeSelection.values).distinctBy(Target::id)
         val checked = BooleanArray(keys.size) { keys[it].id in shapeSelection }
-        AlertDialog.Builder(this).setTitle("选择键帽")
-            .setMultiChoiceItems(keys.map(Target::name).toTypedArray(), checked) { _, index, value ->
-                checked[index] = value
-            }.setNegativeButton("取消", null)
-            .setPositiveButton("确定") { _, _ ->
-                shapeSelection.clear()
-                keys.filterIndexed { index, _ -> checked[index] }.associateByTo(shapeSelection, Target::id)
-                showPanel()
-            }.show()
+        val list = column()
+        keys.forEachIndexed { index, key ->
+            list.addView(kit.switchRow(key.name, checked[index]) { checked[index] = it }.view)
+        }
+        EditorDialog(kit, "选择键帽", list, confirm = "确定", cancel = "取消") {
+            shapeSelection.clear()
+            keys.filterIndexed { index, _ -> checked[index] }.associateByTo(shapeSelection, Target::id)
+            showPanel()
+        }.show()
     }
 
     private fun showKeyboard() {
@@ -937,16 +952,16 @@ class KeycapEditorActivity : SettingsActivity() {
         }
         editor.onChange()
         contourEditor = editor
-        contourDialog = AlertDialog.Builder(this).setTitle("自由轮廓")
-            .setView(NestedScrollView(this).apply { addView(content) })
-            .setNegativeButton("取消", null)
-            .setPositiveButton("完成") { _, _ ->
-                changeShape { it.copy(outline = KeycapOutline.FREEFORM, contour = editor.contour) }
-                showPanel()
-            }.setOnDismissListener {
+        contourDialog = EditorDialog(kit, "自由轮廓", content, cancel = "取消") {
+            changeShape { it.copy(outline = KeycapOutline.FREEFORM, contour = editor.contour) }
+            showPanel()
+        }.apply {
+            setOnDismissListener {
                 contourEditor = null
                 contourDialog = null
-            }.show()
+            }
+            show()
+        }
     }
 
     private fun shapeTargets(): Collection<Target> = if (selectingShapes) shapeSelection.values else listOf(target)
@@ -1115,38 +1130,37 @@ class KeycapEditorActivity : SettingsActivity() {
         control(horizontal) { board.framing.copy(x = it - 100) }
         control(vertical) { board.framing.copy(y = it - 100) }
         frame(draft.framing)
-        collageDialog = AlertDialog.Builder(this).setTitle("整图分配")
-            .setView(NestedScrollView(this).apply { addView(content) })
-            .setNegativeButton("取消", null).setPositiveButton("应用", null).create().apply {
-                setOnDismissListener { collageDraft = null; collageDialog = null }
-                show()
-                getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { button ->
-                    val backgrounds = KeycapCollage.backgrounds(cells, draft.image, bitmap.width, bitmap.height, board.framing)
-                    val updated = styles.withBackgrounds(backgrounds)
-                    val valid = runCatching { KeycapStyles.parse(updated.encode()) }
-                    if (valid.isFailure) {
-                        Toast.makeText(this@KeycapEditorActivity, "键帽配置已达到容量上限", Toast.LENGTH_LONG).show()
-                    } else {
-                        changeTheme(updated)
-                        showPanel()
-                        SettingsKit.confirmHaptic(button)
-                        dismiss()
-                    }
+        collageDialog = EditorDialog(kit, "整图分配", content, confirm = "应用", cancel = "取消").apply {
+            setOnDismissListener { collageDraft = null; collageDialog = null }
+            show()
+            positive.setOnClickListener { button ->
+                val backgrounds = KeycapCollage.backgrounds(cells, draft.image, bitmap.width, bitmap.height, board.framing)
+                val updated = styles.withBackgrounds(backgrounds)
+                val valid = runCatching { KeycapStyles.parse(updated.encode()) }
+                if (valid.isFailure) {
+                    Toast.makeText(this@KeycapEditorActivity, "键帽配置已达到容量上限", Toast.LENGTH_LONG).show()
+                } else {
+                    changeTheme(updated)
+                    showPanel()
+                    SettingsKit.confirmHaptic(button)
+                    dismiss()
                 }
             }
+        }
     }
 
     private fun chooseExistingImage(current: String?) {
         val box = column()
-        val dialog = AlertDialog.Builder(this).setTitle("选用已有图片")
-            .setView(NestedScrollView(this).apply { addView(box) }).setNegativeButton("取消", null).create()
+        val dialog = EditorDialog(kit, "选用已有图片", box, confirm = "取消")
         styles.imageIds().filter { it != current }.forEachIndexed { index, id ->
             val bitmap = images.get(id) ?: return@forEachIndexed
             val thumbnail = ImageView(this).apply {
                 setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 val size = kit.dimen(R.dimen.settings_touch_height)
-                layoutParams = LinearLayout.LayoutParams(size, size)
+                background = kit.rounded(R.color.background_light, R.dimen.radius_sm)
+                clipToOutline = true
+                layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = kit.dimen(R.dimen.space_md) }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             box.addView(kit.navRow("图片 ${index + 1}", value = null) {
@@ -1187,14 +1201,17 @@ class KeycapEditorActivity : SettingsActivity() {
         if (current.hidden) return
         fun field(title: String, value: String, change: (String) -> Unit) {
             panel.addView(kit.navRow(title, value = kit.rowValue(value.ifEmpty { "默认" })) {
-                val input = AppCompatEditText(this).apply {
+                val input = kit.editorInput().apply {
                     isSingleLine = true
                     filters = arrayOf(android.text.InputFilter.LengthFilter(24))
                     setText(value)
                 }
-                AlertDialog.Builder(this).setTitle(title).setView(input)
-                    .setPositiveButton("确定") { _, _ -> change(input.text.toString().trim()) }
-                    .setNeutralButton("清除") { _, _ -> change("") }.setNegativeButton("取消", null).show()
+                EditorDialog(kit, title, input, confirm = "确定", cancel = "取消") {
+                    change(input.text.toString().trim())
+                }.apply {
+                    removeAction("清除") { change("") }
+                    show()
+                }
             })
         }
         panel.addView(kit.navRow(if (current.icon == null) "选择图标" else "更换图标") { chooseImage("_icon:" + target.id, false) })
@@ -1366,10 +1383,18 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun options(title: String, labels: List<String>, selected: Int, select: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
-            dialog.dismiss()
-            select(index)
-        }.setNegativeButton("取消", null).show()
+        val list = column().apply {
+            val inset = kit.dimen(R.dimen.space_lg)
+            setPadding(inset, 0, inset, 0)
+        }
+        val dialog = EditorDialog(kit, title, list, confirm = "取消")
+        labels.forEachIndexed { index, label ->
+            list.addView(tab(label, index == selected) {
+                dialog.dismiss()
+                select(index)
+            })
+        }
+        dialog.show()
     }
 
     private fun slider(title: String, value: Int, min: Int, max: Int, mixed: Boolean = false, change: (Int) -> Unit) {
@@ -1398,7 +1423,7 @@ class KeycapEditorActivity : SettingsActivity() {
             val spacing = kit.dimen(R.dimen.space_lg)
             setPadding(spacing, kit.dimen(R.dimen.space_sm), spacing, 0)
         }
-        val input = AppCompatEditText(this).apply {
+        val input = kit.editorInput().apply {
             setText(hex(color))
             hint = "#RRGGBB"
             filters = arrayOf(InputFilter.LengthFilter(7))
@@ -1432,9 +1457,9 @@ class KeycapEditorActivity : SettingsActivity() {
                 if (fromUser) wheel.setBrightness(progress / 100f, fromUser = true)
             }
         })
-        val dialog = AlertDialog.Builder(this).setTitle("颜色").setView(content)
-            .setNegativeButton("取消", null).setPositiveButton("确定", null).show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val dialog = EditorDialog(kit, "颜色", content, confirm = "确定", cancel = "取消")
+        dialog.show()
+        dialog.positive.setOnClickListener {
             val text = input.text.toString().trim().removePrefix("#")
             if (text.length != 6 || text.toIntOrNull(16) == null) input.error = "请输入 6 位十六进制颜色"
             else {
@@ -1446,12 +1471,19 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun hex(value: Int) = "#%06X".format(value and 0xffffff)
 
+    private fun tabGroup() = LinearLayout(this).apply {
+        background = kit.rounded(R.color.surface_light, R.dimen.radius_card)
+        val inset = kit.dimen(R.dimen.space_xs)
+        setPadding(inset, inset, inset, inset)
+    }
+
     private fun tab(title: String, selected: Boolean, onClick: () -> Unit) = TextView(this).apply {
         text = title
         gravity = Gravity.CENTER
         minHeight = kit.dimen(R.dimen.settings_touch_height)
         setTextColor(kit.color(if (selected) R.color.primary else R.color.text_secondary))
         if (selected) setTypeface(typeface, Typeface.BOLD)
+        background = kit.pressable(if (selected) R.color.background_light else android.R.color.transparent)
         isSelected = selected
         isFocusable = true
         setOnClickListener { onClick() }

@@ -106,6 +106,7 @@ object ConfigSchema {
         add(Int32(ConfigManager.KEY_ONE_HAND_WIDTH, io.mo.xatype.hooks.OneHandPolicy.DEFAULT_WIDTH,
             io.mo.xatype.hooks.OneHandPolicy.WIDTH_RANGE))
         add(Bool(ConfigManager.KEY_LANDSCAPE_SPLIT, false))
+        add(Bool(ConfigManager.KEY_TABLET_QWERTY, false))
         add(Bool(ConfigManager.KEY_WECHAT_QWERTY, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))

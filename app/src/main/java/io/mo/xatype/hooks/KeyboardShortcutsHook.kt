@@ -38,6 +38,12 @@ object KeyboardShortcutsHook {
 
     private var readSurface: (InputMethodService) -> ToolbarSurface = { ToolbarSurface.NONE }
 
+    private var readUppercase: ((InputMethodService) -> Boolean)? = null
+
+    internal fun uppercase(): Boolean = service?.let { ime ->
+        runCatching { readUppercase?.invoke(ime) }.getOrNull()
+    } == true
+
     internal fun toolbarSurface(): ToolbarSurface {
         val ime = service ?: return ToolbarSurface.NONE
         return runCatching { readSurface(ime) }.getOrDefault(ToolbarSurface.NONE)
@@ -86,7 +92,15 @@ object KeyboardShortcutsHook {
         val callbackGetter = mainCallbacks ?: runCatching {
             hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease")
         }.getOrNull()
+        val uppercase = callbacks.abiMethod(abi, "o")
+        if (callbackGetter != null) readUppercase = { ime -> uppercase.invoke(callbackGetter.invoke(ime)) == true }
         val clipboard = clipboardSuggestion(hostService)
+        // The idle suggestion row has its own candidate list, independent of engine composition.
+        val suggestionManager = hostService.methods.firstOrNull {
+            it.name == "getCandidateManager\$app_iflytekFullRelease" && it.parameterCount == 0
+        }
+        val suggestions = suggestionManager?.returnType?.fields?.firstOrNull { it.name == "j" }
+        val suggestionValue = suggestions?.type?.methods?.firstOrNull { it.name == "getValue" && it.parameterCount == 0 }
         val label = layouts.key.abiField(abi, "b").apply { isAccessible = true }
         val kind = layouts.key.abiField(abi, "f").apply { isAccessible = true }
         val popup = layouts.key.abiField(abi, "i").apply { isAccessible = true }
@@ -143,7 +157,8 @@ object KeyboardShortcutsHook {
             ToolbarSurface.resolve((modeGetter.invoke(ui) as? Enum<*>)?.name,
                 uiFloating.invoke(ui) != false, singleHandLayout(ime)) {
                 callbackGetter?.invoke(ime)?.let(actions::showsCandidates) == true ||
-                    clipboard?.invoke(ime) == true
+                    clipboard?.invoke(ime) == true || (suggestionValue?.invoke(
+                        suggestions.get(suggestionManager.invoke(ime))) as? Collection<*>)?.isNotEmpty() == true
             }
         }
         val uiMode = modeGetter?.returnType

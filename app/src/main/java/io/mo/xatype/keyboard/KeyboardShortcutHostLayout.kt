@@ -27,6 +27,16 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
     internal fun code(instance: Any) = fields[0].getInt(instance)
     internal fun kind(instance: Any) = (fields[5].get(instance) as Enum<*>).name
 
+    internal fun placeholder(template: Any, weight: Float): Any {
+        val args = fields.map { it.get(template) }.toTypedArray()
+        args[0] = -999
+        args[1] = ""
+        args[2] = weight
+        args[3] = null
+        args[5] = checkNotNull(kind.enumConstants).single { (it as Enum<*>).name == "PLACEHOLDER" }
+        return constructor.newInstance(*args)
+    }
+
     internal fun emojiKey(template: Any): Any {
         val args = fields.map { it.get(template) }.toTypedArray()
         args[0] = WechatQwerty.EMOJI

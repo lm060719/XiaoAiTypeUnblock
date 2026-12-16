@@ -62,7 +62,8 @@ internal object KeyboardPositionsHook {
                     insets = SplitInsets(dimen("keyboard_phone_landscape_content_padding"),
                         dimen("keyboard_container_horizontal_padding_landscape"))
                 }
-                layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap, ConfigManager::getKeyboardPositions)
+                layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap,
+                    ConfigManager.isTabletQwertyEnabled(), ConfigManager::getKeyboardPositions)
                     .also { splitActive = gap != null && layouts.isSplit(it) }
             }.onFailure { XposedUtils.logError(module, "Could not apply custom key positions", it) }
                 .getOrDefault(incoming)

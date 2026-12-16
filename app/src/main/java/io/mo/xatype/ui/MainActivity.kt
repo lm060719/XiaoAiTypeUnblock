@@ -792,6 +792,7 @@ class MainActivity : SettingsActivity() {
                 startActivity(Intent(this, KeyboardPositionsActivity::class.java))
             },
             featureSwitch(FeatureCatalog.wechatQwerty).view,
+            featureSwitch(FeatureCatalog.tabletQwerty).view,
             featureSwitch(FeatureCatalog.landscapeSplit).view,
             featureSwitch(FeatureCatalog.keyboardHeight).view,
             featureSwitch(FeatureCatalog.matchExpandedCandidateTextSize).view,

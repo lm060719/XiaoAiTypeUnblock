@@ -52,6 +52,8 @@ internal object FeatureCatalog {
 
     val keyboardHandwriting = Feature(ConfigManager.KEY_KEYBOARD_HANDWRITING, "键盘区域手写")
 
+    val tabletQwerty = Feature(ConfigManager.KEY_TABLET_QWERTY, "平板使用手机 26 键布局")
+
     val landscapeSplit = Feature(ConfigManager.KEY_LANDSCAPE_SPLIT, "横屏 26 键分离布局")
 
     val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式")

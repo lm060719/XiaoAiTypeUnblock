@@ -183,6 +183,24 @@ class KeyboardPositionsTest {
         }
     }
 
+    @Test fun tabletGridKeepsEditorActionsAndRestoresItsOriginalRows() {
+        fun letters(text: String) = text.map { key(it.code, it.uppercase()) }
+        val shift = key(-1, "↑", f.SHIFT)
+        val original = layout("qwerty", listOf(
+            e(1f, listOf(key(-18, "Tab")) + letters("qwertyuiop") + key(-2, "⌫", f.BACKSPACE), null),
+            e(1f, listOf(key(-19, "锁定")) + letters("asdfghjkl") + key(-6, "搜索", f.ENTER, action = 3), null),
+            e(1f, listOf(shift) + letters("zxcvbnm，。") + shift, null),
+            e(1f, listOf(key(-9, "符号"), key(-15, "123"), key(32, " ", f.SPACE),
+                key(-10, "中英"), key(-20, "←"), key(-21, "→")), null)))
+        assertSame(original, layouts.reorder(original) { null })
+        val compact = layouts.reorder(original, tablet = true) { null } as g
+        assertEquals(listOf("QWERTYUIOP", "ASDFGHJKL", "↑ZXCVBNM⌫", "符号123， 。中英搜索"),
+            compact.c.map { row -> row.a.joinToString("") { it.b } })
+        assertEquals(listOf(f.PLACEHOLDER, f.PLACEHOLDER), listOf(compact.c[1].a.first().f, compact.c[1].a.last().f))
+        assertEquals(3, compact.c.last().a.last().r)
+        assertSame(original, layouts.reorder(compact) { null })
+    }
+
     @Test fun landscapeSplitUsesBothHandsAndRestoresOriginal() {
         fun letters(text: String) = text.map { key(it.code, it.toString()) }
         val gap = key(-999, "", f.PLACEHOLDER)
