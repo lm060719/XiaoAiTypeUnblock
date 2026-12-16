@@ -54,13 +54,21 @@ class EmojiHostBridge(
                personal: () -> PersonalDictionary = { PersonalDictionary.EMPTY },
                personalFailed: (Throwable) -> Unit = {},
                failed: (Throwable) -> Unit): Any = Proxy.newProxyInstance(loader, arrayOf(extended),
-        Session(engine, dictionary, enabled, scheme, prediction, predictionFailed, observe, personal, personalFailed, failed))
+        Session(engine, dictionary, enabled, scheme, prediction, predictionFailed, observe, personal, personalFailed, null, failed))
+
+    fun createEnglish(engine: Any, suppress: () -> Boolean, failed: (Throwable) -> Unit): Any {
+        if ((getMode.invoke(engine) as? Enum<*>)?.name != "ENGLISH") return engine
+        return Proxy.newProxyInstance(loader, arrayOf(extended),
+            Session(engine, { null }, { false }, { null }, { PredictionMode.KEEP }, {}, {},
+                { PersonalDictionary.EMPTY }, {}, suppress, failed))
+    }
 
     private inner class Session(
         val engine: Any, val dictionary: () -> EmojiCandidates?, val enabled: () -> Boolean,
         val scheme: () -> ShuangpinScheme?, val prediction: () -> PredictionMode,
         val predictionFailed: (Throwable) -> Unit, val observe: (String) -> Unit,
-        val personal: () -> PersonalDictionary, val personalFailed: (Throwable) -> Unit, val failed: (Throwable) -> Unit
+        val personal: () -> PersonalDictionary, val personalFailed: (Throwable) -> Unit,
+        val suppressEnglish: (() -> Boolean)?, val failed: (Throwable) -> Unit
     ) : InvocationHandler {
         private var nativeSize = 0
         private var head = emptyList<Any>()
@@ -196,6 +204,22 @@ class EmojiHostBridge(
         override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? {
             val arguments = args.orEmpty()
             try {
+                // Preserve native English composition and commits. Filter both candidate
+                // queries and snapshots returned directly by typing and backspace.
+                if (suppressEnglish != null) {
+                    if (method.name == "equals") return proxy === arguments[0]
+                    val hide = !unavailable && suppressEnglish()
+                    if (hide && (method == candidates || method == page)) return emptyList<Any>()
+                    val result = method.invoke(engine, *arguments)
+                    if (!hide || result == null || !resultType.isInstance(result)) return result
+                    return try {
+                        host.withCandidates(result, emptyList())
+                    } catch (failure: Exception) {
+                        unavailable = true
+                        failed(failure)
+                        result
+                    }
+                }
                 val name = abi.canonical(method)
                 if (name in setOf("e", "f", "s", "m", "v") && predictionMode() == PredictionMode.DISABLE)
                     discardPrediction()

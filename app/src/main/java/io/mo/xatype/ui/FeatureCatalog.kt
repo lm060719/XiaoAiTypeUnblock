@@ -64,6 +64,9 @@ internal object FeatureCatalog {
     val disableEnglishAutoSpace = Feature(
         ConfigManager.KEY_DISABLE_ENGLISH_AUTO_SPACE, "关闭英文自动补空格"
     )
+    val disableEnglishPrediction = Feature(
+        ConfigManager.KEY_DISABLE_ENGLISH_PREDICTION, "关闭英文联想预测"
+    )
     val emojiCandidates = Feature(ConfigManager.KEY_EMOJI_CANDIDATES, "显示 Emoji 候选")
 
     val bottomSpacing = Feature(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, "自定义键盘底部间距")

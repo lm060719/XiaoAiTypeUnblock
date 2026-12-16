@@ -40,11 +40,17 @@ object EmojiCandidateHook {
             val kind = (invocation.type as? Enum<*>)?.name
             if (BuildConfig.DEBUG) XposedUtils.log(module,
                 "[Emoji] factory mode=$kind engine=${original.javaClass.name} supported=${bridge.supports(original)}")
-            if (kind !in setOf("PINYIN", "T9", "SHUANGPIN") || !bridge.supports(original)) return@intercept original
+            if (kind !in setOf("PINYIN", "T9", "SHUANGPIN", "ENGLISH") || !bridge.supports(original)) return@intercept original
             runCatching {
                 val service = invocation.service
                 // Disabled users keep the unwrapped native engine; enabling takes effect after an IME restart.
                 ConfigManager.syncFromProvider(service)
+                if (kind == "ENGLISH") {
+                    if (!ConfigManager.isEnglishPredictionDisabled()) return@intercept original
+                    return@runCatching bridge.createEnglish(original, ConfigManager::isEnglishPredictionDisabled) { failure ->
+                        XposedUtils.logError(module, "English candidate filtering unavailable", failure)
+                    }
+                }
                 if (!ConfigManager.isEmojiCandidatesEnabled() && !ConfigManager.isPersonalDictionaryEnabled() &&
                     ConfigManager.getPredictionMode() == PredictionMode.KEEP)
                     return@intercept original

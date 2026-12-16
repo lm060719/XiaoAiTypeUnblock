@@ -727,6 +727,7 @@ class MainActivity : SettingsActivity() {
             },
             handwritingRow(),
             featureSwitch(FeatureCatalog.disableEnglishAutoSpace).view,
+            featureSwitch(FeatureCatalog.disableEnglishPrediction).view,
             featureSwitch(FeatureCatalog.emojiCandidates).view,
             predictionModeRow()
         ), first = true)

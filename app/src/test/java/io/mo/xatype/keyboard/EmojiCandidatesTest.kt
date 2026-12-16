@@ -216,7 +216,35 @@ class EmojiCandidatesTest {
     }
 
     /** Records the native index/consumption contract independently of emoji insertion. */
-    private class Native : p {
+    @Test fun `English filtering preserves edits and commit metadata and can be disabled`() {
+        val chinese = Native()
+        assertSame(chinese, bridge.createEnglish(chinese, { true }) { throw AssertionError(it) })
+        val native = Native(g.ENGLISH).apply { raw = "Hel" }
+        var hide = true
+        val proxy = bridge.createEnglish(native, { hide }) {
+            throw AssertionError(it)
+        } as p
+        val typed = proxy.h('p')
+        assertEquals("Help", typed.code)
+        assertTrue(typed.candidates.isEmpty())
+        assertTrue(proxy.s().isEmpty())
+        assertTrue(proxy.m(0, 4).isEmpty())
+        assertEquals("Hel", proxy.k().code)
+        assertEquals(0, native.cleared)
+        hide = false
+        assertEquals(2, proxy.s().size)
+        assertEquals(4, proxy.m(0, 4).size)
+        hide = true
+        native.raw = ""
+        native.hasPredictions = true
+        val commit = proxy.h(' ')
+        assertEquals("你好", commit.commit)
+        assertEquals(2, commit.delete)
+        assertEquals(listOf("metadata"), commit.errors)
+        assertTrue(commit.candidates.isEmpty())
+    }
+
+    private class Native(private val mode: g = g.PINYIN) : p {
         var raw = "xiao'zhu"
         var selected = -1
         var cleared = 0
@@ -229,7 +257,7 @@ class EmojiCandidatesTest {
         private fun currentWords() = if (e()) predictionWords else words
         private fun candidate(text: String) = a(text, null, 1, b.SYSTEM, null)
         private fun snapshot() = r(true, raw, s(), null, 0, emptyList(), raw)
-        override fun a() = g.PINYIN
+        override fun a() = mode
         override fun b(index: Int): String {
             val word = currentWords().getOrNull(index) ?: return ""
             selected = index; raw = suffixAfterSelection; hasPredictions = predictAfterSelection
