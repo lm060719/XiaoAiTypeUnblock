@@ -47,8 +47,7 @@ internal object ReadabilityScrim {
 
         override fun onPreDraw(): Boolean {
             if (!HookLifetime.retired) panel?.let {
-                it.setVisible(!KeyboardShortcutsHook.showsSymbols(), false)
-                it.showingCandidates = KeyboardShortcutsHook.showsCandidates()
+                it.surface = KeyboardShortcutsHook.toolbarSurface()
             }
             return true
         }

@@ -88,6 +88,15 @@ object AdaptationStatus {
     fun featureNames(keys: Collection<String>): List<String> =
         keys.map { FEATURES[it] ?: it }.distinct()
 
+    fun pendingMessage(label: String, previous: String?, current: Int): String {
+        val old = previous?.substringBefore(':')?.toIntOrNull()
+            ?: return "$label 尚未上报，请检查 LSPosed 作用域并打开输入法"
+        if (old != current && previous.endsWith(":0:0")) {
+            return "${label}上次上报的模块为构建 $old，当前为 $current。旧 APK 无法访问，请在 LSPosed 重新启用模块后重启输入法"
+        }
+        return "${label}尚未上报当前模块的适配结果，请重启输入法"
+    }
+
     /** Version code plus the module APK's size and mtime; changes on every reinstall. */
     fun moduleStamp(versionCode: Int, moduleApk: String?): String {
         val apk = moduleApk?.let(::File)

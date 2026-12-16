@@ -38,4 +38,5 @@
     <dimen name="nav_indicator_height">3dp</dimen>
     <dimen name="icon_tile">40dp</dimen>
     <dimen name="floating_margin">12dp</dimen>
+    <dimen name="editor_dialog_width">520dp</dimen>
 </resources>

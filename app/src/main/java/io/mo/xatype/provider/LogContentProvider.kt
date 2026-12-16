@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import io.mo.xatype.compat.AdaptationStatus
+import io.mo.xatype.compat.RepairRequest
 import io.mo.xatype.config.AppearanceProfiles
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.config.ConfigSchema
@@ -63,6 +64,9 @@ class LogContentProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "claim_cache_repair" && android.os.Binder.getCallingUid() == 2000) {
+            return Bundle().apply { putBoolean("approved", RepairRequest.claim(arg)) }
+        }
         ProviderAccess.require(context, ProviderAccess.SCOPE)
         return when (method) {
             AdaptationStatus.METHOD_REPORT -> { saveAdaptationReport(extras); Bundle() }

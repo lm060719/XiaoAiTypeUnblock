@@ -35,9 +35,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import io.mo.xatype.BuildConfig
 import io.mo.xatype.R
 import io.mo.xatype.compat.AdaptationStatus
+import io.mo.xatype.compat.RepairRequest
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.keyboard.T9ShuangpinScheme
@@ -81,6 +85,10 @@ class MainActivity : SettingsActivity() {
     private var restartPending = false
 
     private var overviewStatus by mutableStateOf(OverviewStatus())
+    private val reports by lazy { getSharedPreferences(AdaptationStatus.PREFS_NAME, Context.MODE_PRIVATE) }
+    private val reportListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshStatus() }
+    private var reloadJob: Job? = null
+    private var reloadMessage: String? = null
     private lateinit var statusCard: LinearLayout
     private lateinit var statusDot: View
     private lateinit var statusTitle: TextView
@@ -163,11 +171,15 @@ class MainActivity : SettingsActivity() {
     override fun onResume() {
         super.onResume()
         // Reports arrive whenever the input method restarts.
-        refreshStatus()
+        reports.registerOnSharedPreferenceChangeListener(reportListener)
+        checkModuleUpdate()
         updater.onResume()
     }
 
     override fun onPause() {
+        RepairRequest.cancel()
+        reports.unregisterOnSharedPreferenceChangeListener(reportListener)
+        reloadJob?.cancel()
         updater.onPause()
         super.onPause()
     }
@@ -563,6 +575,16 @@ class MainActivity : SettingsActivity() {
         kit.group(root, "模块设置", listOfNotNull(
             if (kit.miuiX) kit.navRow("重启输入法", R.drawable.ic_restart) { restartInputMethod() }
                 .also { restartButtons += it } else null,
+            kit.switchRow("自动修复旧版模块缓存", prefs.getBoolean(ModuleReload.KEY, false),
+                iconRes = if (kit.miuiX) R.drawable.ic_restart else null,
+                summary = "优先使用 Root，框架拒绝时使用本机无线调试。修复后重启输入法和剪贴板") { enabled ->
+                prefs.edit().putBoolean(ModuleReload.KEY, enabled).apply()
+                checkModuleUpdate()
+            }.view,
+            if (Build.VERSION.SDK_INT >= 30) kit.navRow("本机无线调试配对", R.drawable.ic_restart,
+                summary = if (LocalDebug.paired(this)) "已配对 · 管理连接端口或删除密钥" else "使用手机系统配对码，无需电脑") {
+                showLocalPairing(kit)
+            } else null,
             kit.choiceRow("界面风格", R.drawable.ic_nav_palette, "选择应用的界面风格",
                 listOf("Miuix", "原版"), { if (MiuiXStyle.enabled(this)) 0 else 1 }) { index ->
                 if ((index == 0) != kit.miuiX) {
@@ -619,7 +641,31 @@ class MainActivity : SettingsActivity() {
         updateValue.text = updater.available()?.let { "可更新至 ${it.tag}" } ?: BuildConfig.VERSION_NAME
     }
 
+    private fun checkModuleUpdate() {
+        RepairRequest.cancel()
+        reloadJob?.cancel()
+        reloadMessage = null
+        refreshStatus()
+        if (!prefs.getBoolean(ModuleReload.KEY, false) || !needsReload) return
+        reloadJob = lifecycleScope.launch {
+            reloadMessage = "正在检查 LSPosed 加载的模块版本…"
+            refreshStatus()
+            reloadMessage = ModuleReload.retry(applicationContext) {
+                // HyperOS can reuse the same IME window token on recreate(). Open a
+                // fresh settings window so it binds the force-stopped input service.
+                if (!isFinishing && !isDestroyed && hasWindowFocus()) {
+                    startActivity(Intent(this@MainActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                    finish()
+                }
+            }
+            refreshStatus()
+        }
+    }
+
+    private var needsReload = false
+
     private fun refreshStatus() {
+        needsReload = false
         val targetPkg = "com.xiaomi.type"
         val status: OverviewStatus
         try {
@@ -632,7 +678,9 @@ class MainActivity : SettingsActivity() {
                 pkgInfo.versionCode.toLong()
             }
             val adaptation = adaptationSummary(versionCode)
-            status = OverviewStatus(adaptation.second, "$versionName ($versionCode)", adaptation.first)
+            if (!needsReload) RepairRequest.cancel()
+            val detail = if (needsReload) reloadMessage ?: adaptation.first else adaptation.first
+            status = OverviewStatus(adaptation.second, "$versionName ($versionCode)", detail)
         } catch (_: PackageManager.NameNotFoundException) {
             val missing = OverviewStatus(false, null, "请安装超级小爱输入法（com.xiaomi.type）")
             displayStatus(missing)
@@ -662,17 +710,21 @@ class MainActivity : SettingsActivity() {
 
     /** Returns any outstanding adaptation issue and whether the module is ready. */
     private fun adaptationSummary(imeVersionCode: Long): Pair<String?, Boolean> {
-        val prefs = getSharedPreferences(AdaptationStatus.PREFS_NAME, Context.MODE_PRIVATE)
-        fun report(pkg: String) = prefs.getString(pkg, null)
+        fun report(pkg: String) = reports.getString(pkg, null)
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-        val ime = report(AdaptationStatus.IME_PACKAGE)
-            ?: return "模块未运行：请在 LSPosed 中启用模块并重启输入法" to false
         val stamp = AdaptationStatus.moduleStamp(BuildConfig.VERSION_CODE, applicationInfo.sourceDir)
-        if (ime.optLong(AdaptationStatus.EXTRA_VERSION_CODE) != imeVersionCode ||
-            ime.optString(AdaptationStatus.EXTRA_MODULE_STAMP) != stamp
-        ) {
-            return "输入法或模块已更新，重启输入法后重新适配" to false
+        fun pending(label: String, json: JSONObject?): Pair<String, Boolean> {
+            needsReload = true
+            return AdaptationStatus.pendingMessage(label, json?.optString(AdaptationStatus.EXTRA_MODULE_STAMP),
+                BuildConfig.VERSION_CODE) to false
+        }
+        val ime = report(AdaptationStatus.IME_PACKAGE)
+        if (ime == null || ime.optString(AdaptationStatus.EXTRA_MODULE_STAMP) != stamp) {
+            return pending("输入法", ime)
+        }
+        if (ime.optLong(AdaptationStatus.EXTRA_VERSION_CODE) != imeVersionCode) {
+            return "输入法已更新，重启输入法后重新适配" to false
         }
 
         val phrase = report(AdaptationStatus.PHRASE_PACKAGE)
@@ -683,10 +735,11 @@ class MainActivity : SettingsActivity() {
             if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         }.getOrNull()
         if (phraseVersion != null) {
-            if (phrase == null) return "输入法已运行，剪贴板适配状态尚未上报" to false
-            if (phrase.optLong(AdaptationStatus.EXTRA_VERSION_CODE) != phraseVersion ||
-                phrase.optString(AdaptationStatus.EXTRA_MODULE_STAMP) != stamp) {
-                return "剪贴板或模块已更新，重启输入法后重新适配" to false
+            if (phrase == null || phrase.optString(AdaptationStatus.EXTRA_MODULE_STAMP) != stamp) {
+                return pending("剪贴板", phrase)
+            }
+            if (phrase.optLong(AdaptationStatus.EXTRA_VERSION_CODE) != phraseVersion) {
+                return "剪贴板已更新，重启输入法后重新适配" to false
             }
         }
         val reports = listOfNotNull(ime, phrase.takeIf { phraseVersion != null })

@@ -72,12 +72,22 @@ object AdaptationReporter {
                 val bundle = pending.remove(packageName) ?: return@forEach
                 try {
                     bundle.putLong(AdaptationStatus.EXTRA_VERSION_CODE, versionCode(context, packageName))
-                    context.contentResolver.call(
-                        LogContentProvider.CONTENT_URI,
-                        AdaptationStatus.METHOD_REPORT,
-                        null,
-                        bundle
-                    )
+                    // The provider can briefly disappear while Android replaces the APK.
+                    for (attempt in 0..2) {
+                        if (HookLifetime.retired || pending.containsKey(packageName)) break
+                        try {
+                            context.contentResolver.call(
+                                LogContentProvider.CONTENT_URI,
+                                AdaptationStatus.METHOD_REPORT,
+                                null,
+                                bundle
+                            )
+                            break
+                        } catch (e: IllegalArgumentException) {
+                            if (attempt == 2) throw e
+                            Thread.sleep(if (attempt == 0) 300L else 1000L)
+                        }
+                    }
                 } catch (t: Throwable) {
                     XposedUtils.logWarn(module, "Adaptation report for $packageName failed: $t")
                 }

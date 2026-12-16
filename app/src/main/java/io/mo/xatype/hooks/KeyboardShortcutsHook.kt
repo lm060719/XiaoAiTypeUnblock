@@ -18,6 +18,7 @@ import io.mo.xatype.keyboard.KeyboardShortcutHostActions
 import io.mo.xatype.keyboard.KeyboardShortcutHostLayout
 import io.mo.xatype.keyboard.KeyboardShortcutLayout
 import io.mo.xatype.keyboard.KeyboardShortcuts
+import io.mo.xatype.keyboard.ToolbarSurface
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 
@@ -35,14 +36,32 @@ object KeyboardShortcutsHook {
     @Volatile private var layoutMode = "PINYIN"
     @Volatile private var nativeLayoutId = ""
 
-    private var candidateState: (InputMethodService) -> Boolean = { false }
-    private var symbolPanel: (InputMethodService) -> Boolean = { false }
+    private var readSurface: (InputMethodService) -> ToolbarSurface = { ToolbarSurface.NONE }
 
-    internal fun showsSymbols(): Boolean = service?.let { runCatching { symbolPanel(it) }.getOrDefault(false) } ?: false
+    internal fun toolbarSurface(): ToolbarSurface {
+        val ime = service ?: return ToolbarSurface.NONE
+        return runCatching { readSurface(ime) }.getOrDefault(ToolbarSurface.NONE)
+    }
 
-    internal fun showsCandidates(): Boolean {
-        val ime = service ?: return false
-        return runCatching { candidateState(ime) }.getOrDefault(false)
+    // Resolve the monitor's read-only StateFlow once. Only test whether a suggestion exists.
+    private fun clipboardSuggestion(host: Class<*>): ((InputMethodService) -> Boolean)? = runCatching {
+        val monitor = host.getMethod("getClipboardMonitor\$app_iflytekFullRelease")
+        val entry = monitor.returnType.declaredMethods.single {
+            it.parameterCount == 0 && !it.returnType.isPrimitive &&
+                it.returnType.methods.any { getter -> getter.name == "getValue" && getter.parameterCount == 0 }
+        }.apply { isAccessible = true }
+        val value = entry.returnType.getMethod("getValue")
+        val visible: (InputMethodService) -> Boolean = { ime ->
+            value.invoke(entry.invoke(monitor.invoke(ime))) != null
+        }
+        visible
+    }.getOrNull()
+
+    private fun singleHandLayout(ime: InputMethodService): Boolean {
+        if (ConfigManager.getOneHandSide() == OneHandPolicy.OFF) return false
+        val config = ime.resources.configuration
+        return config.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
+            !ime.isFullscreenMode
     }
 
     fun install(module: XposedInterface, loader: ClassLoader) {
@@ -67,9 +86,7 @@ object KeyboardShortcutsHook {
         val callbackGetter = mainCallbacks ?: runCatching {
             hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease")
         }.getOrNull()
-        if (callbackGetter != null) candidateState = { ime ->
-            callbackGetter.invoke(ime)?.let(actions::showsCandidates) == true
-        }
+        val clipboard = clipboardSuggestion(hostService)
         val label = layouts.key.abiField(abi, "b").apply { isAccessible = true }
         val kind = layouts.key.abiField(abi, "f").apply { isAccessible = true }
         val popup = layouts.key.abiField(abi, "i").apply { isAccessible = true }
@@ -120,8 +137,14 @@ object KeyboardShortcutsHook {
         module.deoptimize(setLayout)
         val uiManager = HostSymbols.method(HostSymbols.UI_MANAGER)
         val modeGetter = HostSymbols.method(HostSymbols.UI_MODE)
-        if (uiManager != null && modeGetter != null) symbolPanel = { ime ->
-            (modeGetter.invoke(uiManager.invoke(ime)) as? Enum<*>)?.name == "SYMBOL"
+        val uiFloating = HostSymbols.method(HostSymbols.UI_FLOATING)
+        if (uiManager != null && modeGetter != null && uiFloating != null) readSurface = { ime ->
+            val ui = uiManager.invoke(ime)
+            ToolbarSurface.resolve((modeGetter.invoke(ui) as? Enum<*>)?.name,
+                uiFloating.invoke(ui) != false, singleHandLayout(ime)) {
+                callbackGetter?.invoke(ime)?.let(actions::showsCandidates) == true ||
+                    clipboard?.invoke(ime) == true
+            }
         }
         val uiMode = modeGetter?.returnType
         val emojiMode = uiMode?.enumConstants?.firstOrNull { (it as Enum<*>).name == "EMOJI" }
@@ -193,7 +216,6 @@ object KeyboardShortcutsHook {
         }
         module.deoptimize(handler)
         // The floating keyboard shrinks its keys; labels follow (see ShortcutSwipeHostHook).
-        val uiFloating = HostSymbols.method(HostSymbols.UI_FLOATING)
         fun floating(): Boolean {
             val ime = service ?: return false
             if (uiManager == null || uiFloating == null) return false

@@ -21,4 +21,5 @@
     <color name="miui_accent">#B6CCF2</color>
     <color name="miui_switch_knob">#344259</color>
     <color name="miui_switch_knob_off">#C8CBD2</color>
+    <color name="editor_danger_text">#FF9797</color>
 </resources>
