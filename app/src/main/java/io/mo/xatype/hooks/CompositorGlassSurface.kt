@@ -209,7 +209,7 @@ internal class CompositorGlassSurface(
             // per-corner crop lets background blur follow the layer transform
             // while preserving the different keyboard/display corner radii.
             val perCornerCrop = try {
-                val cropBottomRadius = if (roundDisplayBottom) bottomRadius else cornerRadiusPx
+                val cropBottomRadius = if (docked) bottomRadius else cornerRadiusPx
                 transactionClass.getDeclaredMethod("setMiCornerRadii", surfaceClass, FloatArray::class.java)
                     .apply { isAccessible = true }
                     .invoke(transaction, primer, floatArrayOf(

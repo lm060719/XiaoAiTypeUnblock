@@ -1,6 +1,7 @@
 package io.mo.xatype.hooks
 
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Outline
@@ -28,6 +29,13 @@ internal object ImeWindowCornerGuard {
     }
 
     private val tracked = WeakHashMap<View, WindowState>()
+    private var foldable: Boolean? = null
+
+    private fun isFoldable(decor: View): Boolean = foldable ?: (
+        Build.MODEL.contains("fold", ignoreCase = true) ||
+            (Build.VERSION.SDK_INT >= 30 &&
+                decor.context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE))
+        ).also { foldable = it }
 
     fun clear() {
         tracked.toList().forEach { (view, state) -> state.listener.onViewDetachedFromWindow(view) }
@@ -94,15 +102,27 @@ internal object ImeWindowCornerGuard {
         decor.addOnAttachStateChangeListener(attachListener)
     }
 
-    @SuppressLint("DiscouragedApi") // Framework dimensions are a fallback for IME insets without corners.
+    // Only a missing pair on a conventional display should use framework dimensions.
+    internal fun resolveBottomRadius(foldable: Boolean, left: Int, right: Int): Float? = when {
+        foldable || left != right -> 0f
+        left > 0 -> left.toFloat()
+        else -> null
+    }
+
+    @SuppressLint("DiscouragedApi")
     fun bottomRadius(decor: View): Float {
+        // A foldable may report the other panel's radius. Let the display compositor
+        // handle physical corners for both the IME window and its blur layer.
         if (!ConfigManager.isAppearanceEnabled()) return 0f
-        if (Build.VERSION.SDK_INT >= 31) {
+        val fold = isFoldable(decor)
+        var left = 0
+        var right = 0
+        if (!fold && Build.VERSION.SDK_INT >= 31) {
             val insets = decor.rootWindowInsets
-            val left = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
-            val right = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
-            if (left > 0 || right > 0) return maxOf(left, right).toFloat()
+            left = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
+            right = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
         }
+        resolveBottomRadius(fold, left, right)?.let { return it }
         val resources = decor.resources
         for (name in listOf("rounded_corner_radius_bottom", "rounded_corner_radius")) {
             val id = resources.getIdentifier(name, "dimen", "android")
