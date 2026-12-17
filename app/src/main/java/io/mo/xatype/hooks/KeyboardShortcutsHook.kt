@@ -38,12 +38,6 @@ object KeyboardShortcutsHook {
 
     private var readSurface: (InputMethodService) -> ToolbarSurface = { ToolbarSurface.NONE }
 
-    private var readUppercase: ((InputMethodService) -> Boolean)? = null
-
-    internal fun uppercase(): Boolean = service?.let { ime ->
-        runCatching { readUppercase?.invoke(ime) }.getOrNull()
-    } == true
-
     internal fun toolbarSurface(): ToolbarSurface {
         val ime = service ?: return ToolbarSurface.NONE
         return runCatching { readSurface(ime) }.getOrDefault(ToolbarSurface.NONE)
@@ -92,8 +86,6 @@ object KeyboardShortcutsHook {
         val callbackGetter = mainCallbacks ?: runCatching {
             hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease")
         }.getOrNull()
-        val uppercase = callbacks.abiMethod(abi, "o")
-        if (callbackGetter != null) readUppercase = { ime -> uppercase.invoke(callbackGetter.invoke(ime)) == true }
         val clipboard = clipboardSuggestion(hostService)
         // The idle suggestion row has its own candidate list, independent of engine composition.
         val suggestionManager = hostService.methods.firstOrNull {

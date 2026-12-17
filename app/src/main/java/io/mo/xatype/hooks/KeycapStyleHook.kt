@@ -77,6 +77,7 @@ internal object KeycapStyleHook {
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
         var nativeShift = false
+        var compactShift = false
         var legend: Legend? = null
         var portraitAspect: Float? = null
         var reachedCap = false
@@ -197,12 +198,24 @@ internal object KeycapStyleHook {
             val stack = wechat && WechatQwerty.applies(currentLayout, keyKind, caption)
             if (!themed && !stack) return@intercept chain.proceed()
             val isLetter = keyKind == "CHAR" && KeycapKeys.letter(currentLayout, keyCode, caption)
-            val resolved = styles.resolve(id, isLetter)
+            val slot = styles.resolve(id, isLetter)
+            // Some skins bake a static arrow into the Shift tile. Use the unlabelled
+            // function tile from that same sheet so the live glyph has a clean background.
+            val blank = if (keyKind == "SHIFT" && slot.label?.hidden == true &&
+                slot.background?.fill == KeycapFill.IMAGE && slot.background.slice != null) {
+                styles.get(KeycapStyles.FUNCTIONS).takeIf {
+                    it.label?.hidden != true && it.background?.fill == KeycapFill.IMAGE &&
+                        it.background.image != null && it.background.image == slot.background.image &&
+                        it.background.slice != null && it.background.slice != slot.background.slice
+                }
+            } else null
+            val resolved = if (blank == null) slot else slot.copy(
+                background = slot.background?.copy(slice = blank.background?.slice), label = blank.label)
             val base = styles.artwork?.keyStyle(resolved) ?: resolved
             val style = if (stack) WechatQwerty.arrange(base) else base
             val legend = if (stack && style.label?.custom != true)
                 (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let(::Legend) else null
-            if (style.empty && legend == null && !(themed && keyKind == "SHIFT")) return@intercept chain.proceed()
+            if (style.empty && legend == null) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composer)!!)
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
@@ -221,6 +234,7 @@ internal object KeycapStyleHook {
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
                 caption, cache.state(style.label?.icon))
             render.nativeShift = keyKind == "SHIFT"
+            render.compactShift = blank != null
             render.legend = legend
             if (currentLayout == KeycapLayout.QWERTY) {
                 render.portraitAspect = io.mo.xatype.keyboard.KeycapCollage.portraitAspect(keyCode)
@@ -297,7 +311,7 @@ internal object KeycapStyleHook {
             if (render == null || !render.reachedCap || render.reachedPress)
                 return@intercept chain.proceed()
             render.reachedPress = true
-            if (render.style.empty && !render.nativeShift) return@intercept chain.proceed()
+            if (render.style.empty) return@intercept chain.proceed()
             val original = chain.getArg(1)!!
             val pressed = render.style.pressed?.takeUnless { it.fill == KeycapFill.NATIVE }
             val pressedProgress = if (render.replacesBackground) progress.getOrPutNullable(original) else null
@@ -349,9 +363,13 @@ internal object KeycapStyleHook {
                         if (!render.nativeShift && drawKeyLegend(canvas, bounds, label, render.caption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap)) {
                             tinted = true
-                        } else if (tint || label?.outline == true) {
-                            drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, color, tint,
-                                if (label?.outline == true) render.owner.resources.displayMetrics.density else 0f)
+                        } else if (render.compactShift || tint || label?.outline == true) {
+                            val save = if (render.compactShift) canvas.save() else null
+                            try {
+                                if (save != null) canvas.scale(.76f, .76f, bounds.centerX(), bounds.centerY())
+                                drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, color, tint,
+                                    if (label?.outline == true) render.owner.resources.displayMetrics.density else 0f)
+                            } finally { if (save != null) canvas.restoreToCount(save) }
                             tinted = true
                         }
                     }
@@ -362,19 +380,6 @@ internal object KeycapStyleHook {
                     }
                 }
                 if (!tinted) bridge.drawContent(scope)
-                if (render.nativeShift && !bounds.isEmpty && KeyboardShortcutsHook.uppercase()) {
-                    val canvas = bridge.hostCanvas(scope)
-                    val radius = minOf(bounds.width(), bounds.height()) * .045f
-                    val y = bounds.bottom - radius * 3
-                    paint.colorFilter = null
-                    paint.style = Paint.Style.FILL
-                    paint.color = Color.BLACK
-                    canvas.drawRoundRect(bounds.centerX() - 4 * radius, y - radius,
-                        bounds.centerX() + 4 * radius, y + radius, radius, radius, paint)
-                    paint.color = Color.WHITE
-                    canvas.drawRoundRect(bounds.centerX() - 3.5f * radius, y - radius / 2,
-                        bounds.centerX() + 3.5f * radius, y + radius / 2, radius, radius, paint)
-                }
             }
         }
 
