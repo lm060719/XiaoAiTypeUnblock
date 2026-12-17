@@ -80,6 +80,9 @@ class KeycapEditorActivity : SettingsActivity() {
     private val letters = Target(KeycapStyles.LETTERS, "字母键", true)
     private val functions = Target(KeycapStyles.FUNCTIONS, "功能键", false)
     private var layout = KeycapLayout.QWERTY
+    private var professional = false
+    private lateinit var modeTabs: LinearLayout
+    private lateinit var themeOptions: LinearLayout
     private var target = letters
     private var section = Section.SHAPE
     private var selectingShapes = false
@@ -167,6 +170,8 @@ class KeycapEditorActivity : SettingsActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceProfiles.initialize(prefs)
+        professional = savedInstanceState?.getBoolean("professional")
+            ?: getPreferences(MODE_PRIVATE).getBoolean("professional", false)
         styles = KeycapStyles.decode(savedInstanceState?.getString("draft") ?:
             profile.getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty())
         dirty = savedInstanceState?.containsKey("draft") == true
@@ -211,40 +216,10 @@ class KeycapEditorActivity : SettingsActivity() {
         val body = column().apply { setPadding(side, 0, side, side) }
         root.addView(NestedScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        layoutValue = kit.rowValue(layout.title)
-        backdropValue = kit.rowValue("")
-        coverValue = kit.rowValue("")
-        kit.group(body, null, listOf(
-            kit.navRow("整盘底图", R.drawable.ic_nav_palette, value = backdropValue, onClick = ::showArtwork),
-            kit.navRow("工具栏与候选栏") { showBarColors() },
-            kit.navRow("自定义工具栏图标") { showToolbarIcons() },
-            kit.navRow("贴纸图层") { showStickers() },
-            kit.navRow("主题封面", value = coverValue, onClick = ::showCover),
-            kit.navRow("试打主题", R.drawable.ic_nav_keyboard, onClick = ::showTrial)
-        ), first = true)
-        kit.group(body, "键帽", listOf(
-            kit.navRow("键盘布局", R.drawable.ic_nav_keyboard, value = layoutValue) {
-                options("键盘布局", KeycapLayout.entries.map(KeycapLayout::title), layout.ordinal) { index ->
-                    val next = KeycapLayout.entries[index]
-                    if (layout != next) {
-                        layout = next
-                        shapeSelection.clear()
-                        if (!target.group) target = letters
-                    }
-                    layoutValue.text = layout.title
-                    showKeyboard()
-                    showPanel()
-                }
-            },
-            kit.navRow("选择单个按键") {
-                val keys = availableKeys()
-                options("选择单个按键", keys.map(Target::name) + "输入其他按键",
-                    keys.indexOfFirst { it.id == target.id }) { if (it == keys.size) enterKey() else select(keys[it]) }
-            },
-            kit.navRow("整图分配", R.drawable.ic_nav_palette, summary = "将图片裁成当前布局的键帽切片") {
-                chooseImage(COLLAGE_TARGET_PREFIX + layout.name, isPressed = false)
-            }
-        ))
+        modeTabs = tabGroup()
+        body.addView(modeTabs, spaced())
+        themeOptions = column()
+        body.addView(themeOptions, spaced())
         groupButtons = tabGroup()
         body.addView(groupButtons, spaced())
         keyboard = kit.card().apply {
@@ -306,7 +281,7 @@ class KeycapEditorActivity : SettingsActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = closeEditor()
         })
-        refreshApply()
+        showMode()
         showKeyboard()
         showPanel()
         collageDraft?.let(::showCollage)
@@ -354,6 +329,7 @@ class KeycapEditorActivity : SettingsActivity() {
             outState.putBooleanArray("legacyEdits", legacyEdits.keys.toBooleanArray())
         }
         outState.putString("layout", layout.name)
+        outState.putBoolean("professional", professional)
         outState.putString("section", section.name)
         outState.putString("target", target.id)
         outState.putBoolean("selectingShapes", selectingShapes)
@@ -717,9 +693,15 @@ class KeycapEditorActivity : SettingsActivity() {
                 })
             }, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.settings_touch_height)))
         }
-        slider("未单独设置的键帽不透明度", artwork.keyOpacity, 0..100) { value -> update { it.copy(keyOpacity = value) } }
-        slider("已设置的键帽背景不透明度", artwork.overlayOpacity, 0..100) { value ->
-            update { it.copy(overlayOpacity = value) }
+        if (professional) {
+            slider("未单独设置的键帽不透明度", artwork.keyOpacity, 0..100) { value -> update { it.copy(keyOpacity = value) } }
+            slider("已设置的键帽背景不透明度", artwork.overlayOpacity, 0..100) { value ->
+                update { it.copy(overlayOpacity = value) }
+            }
+        } else {
+            slider("键帽不透明度", artwork.keyOpacity, 0..100) { value ->
+                update { it.copy(keyOpacity = value, overlayOpacity = value) }
+            }
         }
         slider("图片不透明度", artwork.background.opacity, 0..100) { value ->
             update { it.copy(background = it.background.copy(opacity = value)) }
@@ -818,6 +800,10 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun selectTile(item: Target) {
+        if (!professional) {
+            select(if (item.letter) letters else functions)
+            return
+        }
         if (!selectingShapes) {
             select(item)
             return
@@ -839,6 +825,66 @@ class KeycapEditorActivity : SettingsActivity() {
             keys.filterIndexed { index, _ -> checked[index] }.associateByTo(shapeSelection, Target::id)
             showPanel()
         }.show()
+    }
+
+    private fun switchMode(next: Boolean) {
+        if (professional == next) return
+        professional = next
+        getPreferences(MODE_PRIVATE).edit().putBoolean("professional", next).apply()
+        if (!professional) {
+            target = if (target.letter) letters else functions
+            selectingShapes = false
+            shapeSelection.clear()
+            pressed = false
+        }
+        showMode()
+        showPanel()
+    }
+
+    private fun showMode() {
+        modeTabs.removeAllViews()
+        modeTabs.addView(tab("简易模式", !professional) { switchMode(false) }, weighted())
+        modeTabs.addView(tab("专业模式", professional) { switchMode(true) }, weighted())
+        val visibility = if (professional) View.VISIBLE else View.GONE
+        history.getChildAt(2).visibility = visibility
+        history.getChildAt(3).visibility = visibility
+        selection.visibility = visibility
+        themeOptions.removeAllViews()
+        layoutValue = kit.rowValue(layout.title)
+        backdropValue = kit.rowValue("")
+        coverValue = kit.rowValue("")
+        refreshApply()
+        kit.group(themeOptions, null, listOfNotNull(
+            kit.navRow("整盘底图", R.drawable.ic_nav_palette, value = backdropValue, onClick = ::showArtwork),
+            if (!professional) null else kit.navRow("工具栏与候选栏") { showBarColors() },
+            if (!professional) null else kit.navRow("自定义工具栏图标") { showToolbarIcons() },
+            if (!professional) null else kit.navRow("贴纸图层") { showStickers() },
+            if (!professional) null else kit.navRow("主题封面", value = coverValue, onClick = ::showCover),
+            kit.navRow("试打主题", R.drawable.ic_nav_keyboard, onClick = ::showTrial)
+        ), first = true)
+        kit.group(themeOptions, "键帽", listOfNotNull(
+            kit.navRow("键盘布局", R.drawable.ic_nav_keyboard, value = layoutValue) {
+                options("键盘布局", KeycapLayout.entries.map(KeycapLayout::title), layout.ordinal) { index ->
+                    val next = KeycapLayout.entries[index]
+                    if (layout != next) {
+                        layout = next
+                        shapeSelection.clear()
+                        if (!target.group) target = letters
+                    }
+                    layoutValue.text = layout.title
+                    showKeyboard()
+                    showPanel()
+                }
+            },
+            if (!professional) null else kit.navRow("选择单个按键") {
+                val keys = availableKeys()
+                options("选择单个按键", keys.map(Target::name) + "输入其他按键",
+                    keys.indexOfFirst { it.id == target.id }) { if (it == keys.size) enterKey() else select(keys[it]) }
+            },
+            if (!professional) null else kit.navRow("整图分配", R.drawable.ic_nav_palette, summary = "将图片裁成当前布局的键帽切片") {
+                chooseImage(COLLAGE_TARGET_PREFIX + layout.name, isPressed = false)
+            }
+        ))
     }
 
     private fun showKeyboard() {
@@ -864,11 +910,12 @@ class KeycapEditorActivity : SettingsActivity() {
         groupButtons.removeAllViews()
         groupButtons.addView(tab(letters.name, !selectingShapes && target == letters) { select(letters) }, weighted())
         groupButtons.addView(tab(functions.name, !selectingShapes && target == functions) { select(functions) }, weighted())
-        groupButtons.addView(tab(if (selectingShapes) "完成多选" else "多选形状", selectingShapes, ::toggleMultiSelect), weighted())
+        if (professional) groupButtons.addView(tab(if (selectingShapes) "完成多选" else "多选形状", selectingShapes, ::toggleMultiSelect), weighted())
         tabs.visibility = if (selectingShapes) View.GONE else View.VISIBLE
         tabs.removeAllViews()
         for (item in Section.entries) {
-            tabs.addView(tab(item.title, item == section) {
+            val title = if (!professional && item == Section.LABEL) "文字" else item.title
+            tabs.addView(tab(title, item == section) {
                 section = item
                 showPanel()
             }, weighted())
@@ -892,7 +939,7 @@ class KeycapEditorActivity : SettingsActivity() {
             Section.BACKGROUND -> showBackground()
             Section.LABEL -> showLabel()
         }
-        panel.addView(kit.navRow(if (target.group) "重置分组默认样式" else "恢复跟随分组") {
+        if (professional) panel.addView(kit.navRow(if (target.group) "重置分组默认样式" else "恢复跟随分组") {
             if (target.group) clearLegacy(target.letter)
             update(target, KeycapStyle())
             showPanel()
@@ -904,21 +951,37 @@ class KeycapEditorActivity : SettingsActivity() {
         val keys = shapeTargets()
         val current = keys.map { styles.resolve(it.id, it.letter).shape }
         val outlines = keys.map { styles.get(it.id).shape?.outline }.distinct()
+        val available = KeycapOutline.entries.filter {
+            professional || it != KeycapOutline.FREEFORM || it in outlines
+        }
         val options = listOf(if (!selectingShapes && target.group) "原生" else "跟随分组") +
-            KeycapOutline.entries.map(KeycapOutline::title)
-        val selected = if (outlines.size == 1) outlines.single()?.let { it.ordinal + 1 } ?: 0 else -1
+            available.map(KeycapOutline::title)
+        val selected = if (outlines.size == 1) outlines.single()?.let { available.indexOf(it) + 1 } ?: 0 else -1
         choice("轮廓", options, selected) { index ->
-            if (index == KeycapOutline.FREEFORM.ordinal + 1) {
+            val outline = available.getOrNull(index - 1)
+            if (outline == KeycapOutline.FREEFORM) {
+                if (!professional) return@choice
                 showContour()
                 return@choice
             }
             editShapes { shape ->
-                if (index == 0) null else (shape ?: KeycapShape()).copy(outline = KeycapOutline.entries[index - 1])
+                if (outline == null) null else (shape ?: KeycapShape()).copy(outline = outline)
             }
             showPanel()
         }
         val shapes = current.filterNotNull()
         if (shapes.size != current.size) return
+        if (!professional) {
+            val shape = shapes.single()
+            if (shape.outline == KeycapOutline.ROUNDED || shape.outline == KeycapOutline.CUT) {
+                val corners = shape.corners.values()
+                slider(if (shape.outline == KeycapOutline.ROUNDED) "圆角" else "切角", corners.first(), 0, 100,
+                    mixed = corners.distinct().size > 1) { value ->
+                    changeShape { it.copy(corners = KeycapEdges.all(value)) }
+                }
+            }
+            return
+        }
         if (shapes.all { it.outline == KeycapOutline.FREEFORM }) {
             val contours = shapes.map { it.contour }.distinct()
             val value = if (contours.size == 1) "${contours.single().points.size} 个点" else "混合"
@@ -1019,7 +1082,7 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun showBackground() {
-        choice("状态", listOf("普通态", "按压态"), if (pressed) 1 else 0) { pressed = it == 1; showPanel() }
+        if (professional) choice("状态", listOf("普通态", "按压态"), if (pressed) 1 else 0) { pressed = it == 1; showPanel() }
         val explicit = if (pressed) styles.get(target.id).pressed else styles.get(target.id).background
         val value = if (pressed) effective(target).pressed else effective(target).background
         val options = listOf(when {
@@ -1044,39 +1107,43 @@ class KeycapEditorActivity : SettingsActivity() {
         }
         if (importer.loading) panel.addView(kit.resourceLabel("正在处理图片…", R.dimen.settings_description_size,
             R.color.text_secondary).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
-        if (styles.imageIds().any { it != value?.image }) {
+        if (professional && styles.imageIds().any { it != value?.image }) {
             panel.addView(kit.navRow("选用已有图片") { chooseExistingImage(value?.image) })
         }
         fun latest() = (if (pressed) effective(target).pressed else effective(target).background)
             ?: KeycapBackground(KeycapFill.SOLID, nativeFill(target.letter))
-        choice("材质", Finish.entries.map(Finish::title), value?.takeIf { it.fill == KeycapFill.SOLID }?.finish?.ordinal ?: 0) { i ->
-            val base = latest().copy(fill = KeycapFill.SOLID, finish = Finish.entries[i])
-            setBackground(when (base.finish) {
-                Finish.METAL -> base.copy(color = 0xfffafafa.toInt(), end = 0xffcdced0.toInt(), light = 90, depth = 65,
-                    border = 1, edge = 0xffaaaaaa.toInt(), opacity = 100)
-                Finish.GLASS -> base.copy(color = 0xffa0ceac.toInt(), end = 0xff548a64.toInt(), light = 100, depth = 46,
-                    border = 0, opacity = 72)
-                Finish.SOFT -> base.copy(color = 0xffeef3fa.toInt(), end = 0xffd6e0ee.toInt(), light = 45, depth = 18,
-                    border = 0, opacity = 100)
-                Finish.FLAT -> base.copy(light = 0, depth = 0, border = 0)
-                else -> base
-            })
-        }
-        if (!pressed) choice("按压特效", PressEffect.entries.map(PressEffect::title), value?.effect?.ordinal ?: 0) {
-            setBackground((effective(target).background ?: KeycapBackground()).copy(effect = PressEffect.entries[it]))
+        if (professional) {
+            choice("材质", Finish.entries.map(Finish::title), value?.takeIf { it.fill == KeycapFill.SOLID }?.finish?.ordinal ?: 0) { i ->
+                val base = latest().copy(fill = KeycapFill.SOLID, finish = Finish.entries[i])
+                setBackground(when (base.finish) {
+                    Finish.METAL -> base.copy(color = 0xfffafafa.toInt(), end = 0xffcdced0.toInt(), light = 90, depth = 65,
+                        border = 1, edge = 0xffaaaaaa.toInt(), opacity = 100)
+                    Finish.GLASS -> base.copy(color = 0xffa0ceac.toInt(), end = 0xff548a64.toInt(), light = 100, depth = 46,
+                        border = 0, opacity = 72)
+                    Finish.SOFT -> base.copy(color = 0xffeef3fa.toInt(), end = 0xffd6e0ee.toInt(), light = 45, depth = 18,
+                        border = 0, opacity = 100)
+                    Finish.FLAT -> base.copy(light = 0, depth = 0, border = 0)
+                    else -> base
+                })
+            }
+            if (!pressed) choice("按压特效", PressEffect.entries.map(PressEffect::title), value?.effect?.ordinal ?: 0) {
+                setBackground((effective(target).background ?: KeycapBackground()).copy(effect = PressEffect.entries[it]))
+            }
         }
         when (value?.fill) {
             KeycapFill.IMAGE -> {
                 panel.addView(kit.navRow("更换图片") { chooseImage() })
-                val modes = if (value.slice == null) listOf("填满", "完整显示", "九宫格拉伸") else listOf("填满", "完整显示")
-                choice("适配方式", modes, if (value.patch > 0) 2 else if (value.fillBounds) 0 else 1) {
-                    setBackground(latest().copy(fillBounds = it == 0, patch = if (it == 2) 25 else 0, x = 0, y = 0))
-                }
-                if (value.patch > 0) slider("固定边距", value.patch, 1, 45) { n -> changeBackground { it.copy(patch = n) } }
-                else {
-                    slider("缩放", value.zoom, 100, 400) { zoom -> changeBackground { it.copy(zoom = zoom) } }
-                    slider("水平位置", value.x, -100, 100) { x -> changeBackground { it.copy(x = x) } }
-                    slider("垂直位置", value.y, -100, 100) { y -> changeBackground { it.copy(y = y) } }
+                if (professional) {
+                    val modes = if (value.slice == null) listOf("填满", "完整显示", "九宫格拉伸") else listOf("填满", "完整显示")
+                    choice("适配方式", modes, if (value.patch > 0) 2 else if (value.fillBounds) 0 else 1) {
+                        setBackground(latest().copy(fillBounds = it == 0, patch = if (it == 2) 25 else 0, x = 0, y = 0))
+                    }
+                    if (value.patch > 0) slider("固定边距", value.patch, 1, 45) { n -> changeBackground { it.copy(patch = n) } }
+                    else {
+                        slider("缩放", value.zoom, 100, 400) { zoom -> changeBackground { it.copy(zoom = zoom) } }
+                        slider("水平位置", value.x, -100, 100) { x -> changeBackground { it.copy(x = x) } }
+                        slider("垂直位置", value.y, -100, 100) { y -> changeBackground { it.copy(y = y) } }
+                    }
                 }
             }
             KeycapFill.SOLID -> panel.addView(kit.navRow(if (value.finish == Finish.FLAT) "纯色" else "起始色", value = kit.rowValue(hex(value.color))) {
@@ -1089,12 +1156,14 @@ class KeycapEditorActivity : SettingsActivity() {
                 panel.addView(kit.navRow("结束色", value = kit.rowValue(hex(value.end))) {
                     chooseColor(latest().end) { setBackground(latest().copy(end = it)) }
                 })
-            panel.addView(kit.navRow("描边颜色", value = kit.rowValue(hex(value.edge))) {
-                chooseColor(latest().edge) { setBackground(latest().copy(edge = it)) }
-            })
-            slider("描边宽度", value.border, 0, 10) { n -> changeBackground { it.copy(border = n) } }
-            slider("边缘高光", value.light, 0, 100) { n -> changeBackground { it.copy(light = n) } }
-            slider("内阴影", value.depth, 0, 100) { n -> changeBackground { it.copy(depth = n) } }
+            if (professional) {
+                panel.addView(kit.navRow("描边颜色", value = kit.rowValue(hex(value.edge))) {
+                    chooseColor(latest().edge) { setBackground(latest().copy(edge = it)) }
+                })
+                slider("描边宽度", value.border, 0, 10) { n -> changeBackground { it.copy(border = n) } }
+                slider("边缘高光", value.light, 0, 100) { n -> changeBackground { it.copy(light = n) } }
+                slider("内阴影", value.depth, 0, 100) { n -> changeBackground { it.copy(depth = n) } }
+            }
             slider("不透明度", value.opacity, 0, 100) { opacity -> changeBackground { it.copy(opacity = opacity) } }
         }
     }
@@ -1234,6 +1303,21 @@ class KeycapEditorActivity : SettingsActivity() {
         fun latest() = effective(target).label ?: KeycapLabel()
         val current = latest()
         fun adjust(change: (KeycapLabel) -> KeycapLabel) = update(target, styles.get(target.id).copy(label = change(latest())))
+        if (!professional) {
+            panel.addView(kit.switchRow("显示文字", !current.hidden) { setLabel(latest().copy(hidden = !it)) }.view)
+            if (current.hidden) return
+            choice("文字颜色", KeycapText.entries.map(KeycapText::title), current.mode.ordinal) {
+                setLabel(latest().copy(mode = KeycapText.entries[it]))
+            }
+            if (current.mode == KeycapText.CUSTOM) {
+                panel.addView(kit.navRow("自定义字色", value = kit.rowValue(hex(current.color))) {
+                    chooseColor(current.color) { setLabel(latest().copy(color = it)) }
+                })
+            }
+            panel.addView(kit.switchRow("加粗", current.bold) { setLabel(latest().copy(bold = it)) }.view)
+            slider("文字大小", current.size, 30, 200) { n -> adjust { it.copy(size = n) } }
+            return
+        }
         panel.addView(kit.switchRow("隐藏字标", current.hidden) { setLabel(latest().copy(hidden = it)) }.view)
         if (current.hidden) return
         fun field(title: String, value: String, change: (String) -> Unit) {
@@ -1345,7 +1429,7 @@ class KeycapEditorActivity : SettingsActivity() {
         }
         preview.aspect = sample?.aspect() ?: 1f
         preview.showPressed = section == Section.BACKGROUND && pressed
-        preview.editCorners = section == Section.SHAPE && shapeTargets().all {
+        preview.editCorners = professional && section == Section.SHAPE && shapeTargets().all {
             when (styles.resolve(it.id, it.letter).shape?.outline) {
                 KeycapOutline.ROUNDED, KeycapOutline.CUT -> true
                 else -> false
