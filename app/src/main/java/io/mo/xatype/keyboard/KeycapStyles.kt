@@ -116,6 +116,26 @@ internal data class KeycapStyle(
     fun imageIds() = listOfNotNull(background?.image, pressed?.image, label?.icon).toSet()
 }
 
+internal enum class ToolbarIcon(val title: String, vararg val resources: String) {
+    APPS("功能菜单", "ic_toolbar_apps"),
+    SWITCH("键盘选择", "ic_toolbar_keyboard"),
+    EMOJI("表情", "ic_toolbar_emoji"),
+    CLIPBOARD("剪贴板", "ic_system_clipboard"),
+    VOICE("语音输入", "ic_mode_voice", "ic_toolbar_voice"),
+    COLLAPSE("收起键盘", "ic_toolbar_collapse"),
+    LAYOUT("键盘调节", "ic_toolbar_layout"),
+    TRANSLATE("翻译", "ic_toolbar_translate"),
+    REPLY("AI表达", "ic_toolbar_smart_reply"),
+    AI("超级小爱", "ic_intent_ai_express", "ic_toolbar_ai"),
+    FLOATING("悬浮键盘", "ic_toolbar_floating_keyboard"),
+    SPLIT("分离键盘", "ic_toolbar_split_keyboard"),
+    TRADITIONAL("繁体输入", "ic_apps_panel_traditional"),
+    SETTINGS("设置", "ic_apps_panel_settings"),
+    MANAGE("工具栏管理", "ic_apps_panel_toolbar"),
+    UNDO("撤销清空", "ic_typeless_undo"),
+    DONE("完成编辑", "ic_toolbar_edit_done")
+}
+
 internal enum class BarColor(val title: String) {
     BAR("工具栏背景"), ICON("工具栏图标"), TOP("键盘顶部背景"), WORD("候选文字"),
     FIRST("首选文字"), SELECTED("候选选中背景"), PRESSED("候选按压背景")
@@ -135,7 +155,8 @@ internal data class KeycapStyles(
     val cover: String? = null,
     val stickers: List<KeySticker> = emptyList(),
     val barColors: Map<BarColor, Int> = emptyMap(),
-    val toolbar: ToolbarPanel = ToolbarPanel()
+    val toolbar: ToolbarPanel = ToolbarPanel(),
+    val toolbarIcons: Map<ToolbarIcon, String> = emptyMap()
 ) {
     fun get(id: String): KeycapStyle = styles[id] ?: KeycapStyle()
 
@@ -192,6 +213,7 @@ internal data class KeycapStyles(
     fun imageIds(): Set<String> = styles.values.flatMapTo(linkedSetOf(), KeycapStyle::imageIds).apply {
         artwork?.background?.image?.let(::add)
         cover?.let(::add)
+        addAll(toolbarIcons.values)
         stickers.mapTo(this) { it.image }
     }
 
@@ -200,11 +222,14 @@ internal data class KeycapStyles(
 
     fun encode(): String {
         val hasTheme = artwork != null || cover != null || stickers.isNotEmpty() ||
-            barColors.isNotEmpty() || toolbar != ToolbarPanel()
+            toolbarIcons.isNotEmpty() || barColors.isNotEmpty() || toolbar != ToolbarPanel()
         if (styles.isEmpty() && !hasTheme) return ""
         val root = JSONObject()
         if (hasTheme) {
             val theme = JSONObject().put("cover", cover)
+            if (toolbarIcons.isNotEmpty()) theme.put("toolbarIcons", JSONObject().apply {
+                toolbarIcons.forEach { (key, image) -> put(key.name, image) }
+            })
             if (toolbar != ToolbarPanel()) theme.put("toolbar", JSONObject()
                 .put("enabled", toolbar.enabled).put("radius", toolbar.radius)
                 .put("horizontal", toolbar.horizontal).put("vertical", toolbar.vertical)
@@ -313,7 +338,13 @@ internal data class KeycapStyles(
                     it.inRange("horizontal", 6, 0..16), it.inRange("vertical", 5, 0..12),
                     it.inRange("shadow", 3, 0..8))
             } ?: ToolbarPanel()
-            return KeycapStyles(entries, artwork, cover, stickers, colors, toolbar)
+            val icons = theme?.takeIf { it.has("toolbarIcons") }?.getJSONObject("toolbarIcons")
+            val toolbarIcons = icons?.keys()?.asSequence()?.associate { key ->
+                ToolbarIcon.valueOf(key) to icons.getString(key).also {
+                    require(isImageId(it)) { "工具栏图标标识无效" }
+                }
+            }.orEmpty()
+            return KeycapStyles(entries, artwork, cover, stickers, colors, toolbar, toolbarIcons)
         }
 
         private fun JSONArray.ints(range: IntRange): List<Int> {

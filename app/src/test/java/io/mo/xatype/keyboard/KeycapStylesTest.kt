@@ -6,6 +6,17 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun toolbarIconsTransferIndependentlyAndCollectSharedAssetsOnce() {
+        val image = "a".repeat(64)
+        val theme = KeycapStyles(toolbarIcons = mapOf(ToolbarIcon.APPS to image, ToolbarIcon.EMOJI to image))
+        val restored = KeycapStyles.parse(theme.encode())
+        assertEquals(theme, restored)
+        assertEquals(setOf(image), restored.imageIds())
+        assertEquals("", restored.copy(toolbarIcons = emptyMap()).encode())
+        assertTrue(runCatching { KeycapStyles.parse(theme.encode().replace(image, "../bad")) }.isFailure)
+    }
+
+    @Test
     fun toolbarPanelTransfersWithoutKeysAndValidatesDimensions() {
         val theme = KeycapStyles(toolbar = ToolbarPanel(true, 14, 8, 4, 2))
         assertEquals(theme, KeycapStyles.parse(theme.encode()))

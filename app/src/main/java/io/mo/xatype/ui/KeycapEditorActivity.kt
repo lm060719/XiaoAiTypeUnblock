@@ -3,6 +3,7 @@ package io.mo.xatype.ui
 import io.mo.xatype.keyboard.drawKeyLegend
 import android.view.MotionEvent
 import io.mo.xatype.keyboard.BarColor
+import io.mo.xatype.keyboard.ToolbarIcon
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -216,6 +217,7 @@ class KeycapEditorActivity : SettingsActivity() {
         kit.group(body, null, listOf(
             kit.navRow("整盘底图", R.drawable.ic_nav_palette, value = backdropValue, onClick = ::showArtwork),
             kit.navRow("工具栏与候选栏") { showBarColors() },
+            kit.navRow("自定义工具栏图标") { showToolbarIcons() },
             kit.navRow("贴纸图层") { showStickers() },
             kit.navRow("主题封面", value = coverValue, onClick = ::showCover),
             kit.navRow("试打主题", R.drawable.ic_nav_keyboard, onClick = ::showTrial)
@@ -318,7 +320,11 @@ class KeycapEditorActivity : SettingsActivity() {
             importer.result.value = null
             val collage = collageLayout(result.target)
             val chosen = if (collage == null) findTarget(result.target.removePrefix("_icon:")) else null
-            if (result.image != null && collage != null) {
+            val icon = ToolbarIcon.entries.firstOrNull { result.target == "_toolbar:$it" }
+            if (result.image != null && icon != null) {
+                changeTheme(styles.copy(toolbarIcons = styles.toolbarIcons + (icon to result.image)))
+                showToolbarIcons()
+            } else if (result.image != null && collage != null) {
                 showCollage(CollageDraft(collage, result.image, KeycapCollage.Framing()))
             } else if (result.image != null && result.target == BACKDROP_TARGET) {
                 val background = KeycapBackground(KeycapFill.IMAGE, image = result.image)
@@ -470,6 +476,37 @@ class KeycapEditorActivity : SettingsActivity() {
             chooseImage(COVER_TARGET, false)
         }
         if (explicit != null) dialog.removeAction("清除封面") { changeTheme(styles.copy(cover = null)) }
+        dialog.show()
+    }
+
+    private fun showToolbarIcons() {
+        val content = column()
+        val dialog = EditorDialog(kit, "自定义工具栏图标", content)
+        for (icon in ToolbarIcon.entries) {
+            val image = styles.toolbarIcons[icon]
+            fun pick() {
+                dialog.dismiss()
+                chooseImage("_toolbar:$icon", false)
+            }
+            val row = kit.navRow(icon.title) {
+                if (image == null) pick()
+                else EditorDialog(kit, icon.title, confirm = "更换图标", onConfirm = ::pick,
+                    cancel = "恢复默认", onCancelButton = {
+                        changeTheme(styles.copy(toolbarIcons = styles.toolbarIcons - icon))
+                        dialog.dismiss()
+                        showToolbarIcons()
+                    }).show()
+            }
+            if (image != null) {
+                val size = kit.dimen(R.dimen.settings_touch_height)
+                row.addView(ImageView(this).apply {
+                    setImageBitmap(images.get(image))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setPadding(size / 5, size / 5, size / 5, size / 5)
+                }, row.childCount - 1, LinearLayout.LayoutParams(size, size))
+            }
+            content.addView(row)
+        }
         dialog.show()
     }
 

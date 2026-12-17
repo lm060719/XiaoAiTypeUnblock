@@ -26,6 +26,7 @@ import io.mo.xatype.hooks.Keyboard18Hook
 import io.mo.xatype.hooks.KeyboardBottomSpacingHook
 import io.mo.xatype.hooks.KeyboardToolbarHeightHook
 import io.mo.xatype.hooks.KeyboardToolbarMenuHook
+import io.mo.xatype.hooks.KeyboardToolbarIconHook
 import io.mo.xatype.hooks.OneHandHook
 import io.mo.xatype.hooks.KeyboardHapticsHook
 import io.mo.xatype.hooks.KeyboardHeightUnblockHook
@@ -345,6 +346,13 @@ class XiaoAiTypeModule : XposedModule() {
         } catch (t: Throwable) {
             HostSymbols.markUnavailable(HostSymbols.ONE_HAND_DIMENSIONS, t)
             XposedUtils.logError(this, "Native one-hand layout unavailable", t)
+        }
+
+        try {
+            KeyboardToolbarIconHook.install(this)
+        } catch (t: Throwable) {
+            HostSymbols.markUnavailable(HostSymbols.TOOLBAR_PAINTER, t)
+            XposedUtils.logError(this, "Keyboard toolbar icons unavailable for this host", t)
         }
 
         try {

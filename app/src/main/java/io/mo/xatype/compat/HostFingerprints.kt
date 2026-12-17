@@ -59,6 +59,27 @@ internal object HostFingerprints {
             check(Modifier.isStatic(reader.getMethodInstance(loader).modifiers))
             listOf(listOf(reader.descriptor))
         }
+        collector.put(HostSymbols.TOOLBAR_PAINTER, HostSymbols.TOOLBAR_BITMAP, HostSymbols.TOOLBAR_ROWS) {
+            val painter = single(bridge.findMethod {
+                matcher { usingStrings("Only VectorDrawables and rasterized asset types are supported") }
+            }.filter { it.paramCount == 3 && it.paramTypeNames.first() == "int" }, "Compose painterResource")
+            val bitmap = single(painter.invokes.filter {
+                it.isConstructor && it.paramTypeNames == listOf("android.graphics.Bitmap")
+            }.distinctBy { it.descriptor }, "Compose image bitmap")
+            val raster = single(painter.invokes.filter {
+                it.isConstructor && it.paramTypeNames == listOf(bitmap.className)
+            }.distinctBy { it.descriptor }, "Compose bitmap painter")
+            val item = single(bridge.findClass {
+                matcher { usingEqStrings("APPS", "KEYBOARD_LAYOUT", "SWITCH_KEYBOARD", "CLIPBOARD") }
+            }.filter { it.getInstance(loader).isEnum }, "toolbar item")
+            // Row lambdas read the item's icon directly. Menu cards use a separate composable.
+            val rows = painter.callers.filter { caller ->
+                caller.returnTypeName == "java.lang.Object" &&
+                    caller.usingFields.any { it.field.className == item.name && it.field.typeName == "int" }
+            }.map { it.descriptor }.distinct()
+            check(rows.isNotEmpty()) { "toolbar icon rows" }
+            listOf(listOf(painter.descriptor), listOf(raster.declaredClass!!.descriptor), rows)
+        }
         collector.put(HostSymbols.ONE_HAND_DIMENSIONS) {
             val type = single(bridge.findClass {
                 matcher { usingStrings("KeyboardDimensionAdjustment(heightDelta=") }
