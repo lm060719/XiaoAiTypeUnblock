@@ -182,7 +182,10 @@ internal data class KeycapStyles(
 
     fun resolve(id: String, letter: Boolean): KeycapStyle {
         val defaults = get(if (letter) LETTERS else FUNCTIONS)
-        val slotBackground = KeycapKeys.collageSlotVariants[id]?.let { get(it).background }
+        // Hidden legends can be baked into the tile. The separator needs its own
+        // caption, so only inherit a Shift slice meant for a separate legend.
+        val slotBackground = KeycapKeys.collageSlotVariants[id]?.let { get(it) }
+            ?.takeUnless { it.label?.hidden == true }?.background
             ?.takeIf { it.fill == KeycapFill.IMAGE && it.slice != null }
         return get(id).inherit(if (slotBackground == null) defaults else defaults.copy(background = slotBackground))
     }

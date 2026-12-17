@@ -177,6 +177,21 @@ class KeycapStylesTest {
     }
 
     @Test
+    fun separatorDoesNotInheritAnArrowBakedIntoShift() {
+        val shift = "QWERTY:${PositionKeyCode.SHIFT}"
+        val separator = "QWERTY:${PositionKeyCode.SEPARATOR}"
+        val blank = KeycapBackground(fill = KeycapFill.IMAGE, image = "a".repeat(64),
+            slice = KeycapImageSlice(1250, 0, 2500, 1250))
+        val arrow = blank.copy(slice = KeycapImageSlice(2500, 5000, 3750, 6250))
+        val theme = KeycapStyles().with(KeycapStyles.FUNCTIONS, KeycapStyle(background = blank))
+            .with(shift, KeycapStyle(background = arrow, label = KeycapLabel(hidden = true)))
+        assertEquals(blank, theme.resolve(separator, letter = false).background)
+        assertEquals(arrow, theme.resolve(shift, letter = false).background)
+        val custom = KeycapStyle(background = KeycapBackground(KeycapFill.CLEAR))
+        assertEquals(custom, theme.with(separator, custom).resolve(separator, letter = false))
+    }
+
+    @Test
     fun groupedCollagesSpanTheBoardWithTheirOwnControlWidths() {
         for (layout in listOf(KeycapLayout.KEYBOARD18, KeycapLayout.KEYBOARD14)) {
             val cells = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { null })
