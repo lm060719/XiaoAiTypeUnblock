@@ -37,6 +37,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.mo.xatype.R
 import io.mo.xatype.dict.BaiduMigrationSource
+import io.mo.xatype.dict.IflytekMigrationSource
+import io.mo.xatype.dict.MigrationEdition
 import io.mo.xatype.dict.DictionaryMigration
 import io.mo.xatype.dict.DictionaryMigration.Action
 import io.mo.xatype.dict.DoubaoMigrationSource
@@ -62,7 +64,8 @@ class DictionaryMigrationActivity : SettingsActivity() {
         WECHAT("微信候选", "读取微信词库", "微信输入法", WeTypeMigrationSource::read),
         SOGOU("搜狗候选", "读取搜狗词库", "搜狗输入法"),
         DOUBAO("豆包候选", "读取豆包词库", "豆包输入法", DoubaoMigrationSource::read),
-        BAIDU("百度候选", "读取百度词库", "百度输入法", BaiduMigrationSource::read),
+        BAIDU("百度候选", "读取百度词库", "百度输入法"),
+        IFLYTEK("讯飞候选", "读取讯飞词库", "讯飞输入法小米版", IflytekMigrationSource::read),
         PALM("手心候选", "读取手心词库", "手心输入法", PalmMigrationSource::read),
         XIAO_AI("小爱词库", "读取小爱词库"),
     }
@@ -94,7 +97,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private var renderedPage: Page? = null
     private val previews = mutableMapOf<Page, MigrationSourcePreview>()
     private val sourceNotices = mutableMapOf<Page, String>()
-    private var sogouEdition: SogouMigrationSource.Edition? = null
+    private val selectedEditions = mutableMapOf<Page, MigrationEdition>()
     private val preview get() = previews[page]
     private var target: Set<String>? = null
     private var hostRequest: String? = null
@@ -254,7 +257,8 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private fun readCurrentDictionary() {
         when (val source = page) {
             Page.XIAO_AI -> requestHost()
-            Page.SOGOU -> chooseSogouEdition()
+            Page.SOGOU -> chooseEdition(source, SogouMigrationSource.editions, SogouMigrationSource::read)
+            Page.BAIDU -> chooseEdition(source, BaiduMigrationSource.editions, BaiduMigrationSource::read)
             else -> scan(source, checkNotNull(source.sourceName), checkNotNull(source.readSource))
         }
     }
@@ -269,24 +273,29 @@ class DictionaryMigrationActivity : SettingsActivity() {
         render()
     }
 
-    private fun chooseSogouEdition() {
-        val editions = SogouMigrationSource.installedEditions(this)
-        when (editions.size) {
+    private fun chooseEdition(
+        source: Page,
+        editions: List<MigrationEdition>,
+        read: (Context, MigrationEdition) -> MigrationSourcePreview,
+    ) {
+        val installed = editions.filter { it.installed(this) }
+        fun select(edition: MigrationEdition) {
+            selectedEditions[source] = edition
+            scan(source, edition.label) { context -> read(context, edition) }
+        }
+        when (installed.size) {
             0 -> {
-                previews.remove(Page.SOGOU)
-                sogouEdition = null
-                if (noticePage == null || noticePage == Page.SOGOU) notice = ""
-                sourceNotices[Page.SOGOU] = "当前 Android 用户未安装搜狗输入法普通版或小米版"
+                previews.remove(source)
+                selectedEditions.remove(source)
+                if (noticePage == null || noticePage == source) notice = ""
+                sourceNotices[source] = "当前 Android 用户未安装${source.sourceName}普通版或小米版"
                 render()
             }
-            1 -> scanSogou(editions.single())
-            else -> InfoSheet.choose(this, "选择搜狗词库来源", editions.map { it.label }) { scanSogou(editions[it]) }
+            1 -> select(installed.single())
+            else -> InfoSheet.choose(this, "选择${source.sourceName}词库来源", installed.map { it.label }) {
+                select(installed[it])
+            }
         }
-    }
-
-    private fun scanSogou(edition: SogouMigrationSource.Edition) {
-        sogouEdition = edition
-        scan(Page.SOGOU, edition.label) { context -> SogouMigrationSource.read(context, edition) }
     }
 
     private fun scan(source: Page, name: String, readSource: (Context) -> MigrationSourcePreview) {
@@ -476,10 +485,10 @@ class DictionaryMigrationActivity : SettingsActivity() {
         actionsState = Actions(page, !busy, writeLabel, canWrite)
         summary.text = if (sourceName != null) {
             val source = preview
-            if (source == null && page == Page.SOGOU) "从搜狗输入法普通版或小米版读取本地记忆词，读取需 Root。"
+            if (source == null && (page == Page.SOGOU || page == Page.BAIDU)) "从${sourceName}普通版或小米版读取本地记忆词，读取需 Root。"
             else if (source == null) "从本机${sourceName}读取已学习的用户词，读取需 Root。"
             else buildString {
-                if (page == Page.SOGOU) sogouEdition?.let { append("来源 · ${it.label}\n") }
+                selectedEditions[page]?.let { append("来源 · ${it.label}\n") }
                 append("源词条 ${source.sourceCount} · 常用词 ${source.commonCount} · 格式不支持 ${source.unsupportedCount}")
                 append("\n重复 ${source.duplicateCount} · 小爱已收录 ")
                 append(if (target == null) "待核对" else (source.candidates.size - candidateCount).toString())

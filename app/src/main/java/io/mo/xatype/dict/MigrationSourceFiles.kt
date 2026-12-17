@@ -8,6 +8,15 @@ import java.io.IOException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+internal data class MigrationEdition(val packageName: String, val label: String) {
+    fun installed(context: Context): Boolean = try {
+        context.packageManager.getApplicationInfo(packageName, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+}
+
 /** Read-only access to known dictionary paths in the selected app's Android user directory. */
 internal class MigrationSourceFiles(context: Context, packageName: String, private val label: String) {
     class ReadError(message: String, val missing: Boolean) : IllegalStateException(message)

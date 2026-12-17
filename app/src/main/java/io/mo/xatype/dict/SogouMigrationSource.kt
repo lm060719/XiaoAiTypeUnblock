@@ -1,24 +1,14 @@
 package io.mo.xatype.dict
 
 import android.content.Context
-import android.content.pm.PackageManager
 
 internal object SogouMigrationSource {
-    enum class Edition(val packageName: String, val label: String) {
-        STANDARD("com.sohu.inputmethod.sogou", "搜狗输入法普通版"),
-        XIAOMI("com.sohu.inputmethod.sogou.xiaomi", "搜狗输入法小米版"),
-    }
+    val editions = listOf(
+        MigrationEdition("com.sohu.inputmethod.sogou", "搜狗输入法普通版"),
+        MigrationEdition("com.sohu.inputmethod.sogou.xiaomi", "搜狗输入法小米版"),
+    )
 
-    fun installedEditions(context: Context): List<Edition> = Edition.entries.filter { edition ->
-        try {
-            context.packageManager.getApplicationInfo(edition.packageName, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
-    }
-
-    fun read(context: Context, edition: Edition): MigrationSourcePreview {
+    fun read(context: Context, edition: MigrationEdition): MigrationSourcePreview {
         val root = MigrationSourceFiles(context, edition.packageName, edition.label)
         val words = root.locate { dir, options ->
             val command = "cat '$dir/files/dict/sgim_gd_usr.bin'"
