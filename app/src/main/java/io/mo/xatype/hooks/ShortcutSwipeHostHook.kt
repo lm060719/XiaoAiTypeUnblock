@@ -66,7 +66,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
         // 0.2.1246 inserted two parameters ahead of onKeyPress, so positions come from types:
         // onKeyPress is the first key callback, and Compose's $changed ints follow the composer
         // with three bits per parameter, ten parameters per int.
-        val callbackIndex = renderer.parameterTypes.indexOfFirst { it == abi.type("bd.b") }
+        val callbackIndex = renderer.parameterTypes.indexOfFirst { it == bridge.pressCallback }
         val composerIndex = renderer.parameterTypes.indexOfFirst { it == abi.type("s0.p") }
         check(callbackIndex > MODIFIER_INDEX && composerIndex > callbackIndex) { "key renderer layout" }
         fun changedIndex(parameter: Int) = composerIndex + 1 + parameter / 10

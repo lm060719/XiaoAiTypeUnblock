@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.compat.imeMethod
+
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
@@ -118,7 +120,7 @@ object PanelExpansionAnimationHook {
         check(close.parameterTypes[0] == serviceType && if (coroutines == null)
             close.returnType == Void.TYPE && close.parameterCount == 1
         else close.returnType == Any::class.java && coroutines.continuationType.isAssignableFrom(close.parameterTypes[1]))
-        val scope = if (coroutines != null) serviceType.getMethod("getServiceScope\$app_iflytekFullRelease") else null
+        val scope = if (coroutines != null) serviceType.imeMethod("getServiceScope") else null
         check(modeGetter.declaringClass.isAssignableFrom(managerType) && modeGetter.returnType == replyMode.type)
         check(closingGetter.returnType == Boolean::class.javaPrimitiveType &&
             floatingGetter.returnType == Boolean::class.javaPrimitiveType)

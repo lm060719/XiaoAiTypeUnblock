@@ -123,8 +123,9 @@ class KeyboardAbi private constructor(private val loader: ClassLoader, private v
         /** The QWERTY layout factory by its leading parameters; 0.2.1246 dropped the trailing shift state. */
         fun qwertyFactory(abi: KeyboardAbi): Method {
             val prefix = listOf(String::class.java, Integer::class.java, String::class.java, java.lang.Boolean.TYPE)
+            val reordered = listOf(Integer::class.java, String::class.java, String::class.java, java.lang.Boolean.TYPE)
             return abi.namedMethods(abi.type("ab.p1"), "e").single {
-                it.parameterTypes.take(4) == prefix && it.returnType == abi.type("ka.g")
+                it.parameterTypes.take(4) in listOf(prefix, reordered) && it.returnType == abi.type("ka.g")
             }
         }
 

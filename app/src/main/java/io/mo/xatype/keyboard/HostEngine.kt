@@ -12,7 +12,10 @@ import java.lang.reflect.Modifier
  * moved engines behind a session handle: the callbacks return the handle, and engines run
  * the session's commands (Key, Backspace, ReplaceRaw, ...) on a dedicated thread.
  */
-class HostEngine(val abi: KeyboardAbi) {
+class HostEngine @JvmOverloads constructor(
+    val abi: KeyboardAbi,
+    private val allocateCommand: ((Class<*>) -> Any)? = null
+) {
     private fun type(id: String) = abi.type(id)
     private val int = Int::class.javaPrimitiveType!!
     private val bool = Boolean::class.javaPrimitiveType!!
@@ -83,8 +86,8 @@ class HostEngine(val abi: KeyboardAbi) {
     private val handleSession = handleType?.abiField(abi, "session")?.apply { isAccessible = true }
     private val sessionEngine = if (sessions) type("engine.Session").abiField(abi, "engine").apply { isAccessible = true } else null
     private val send = handleType?.let { abi.namedMethods(it, "send").single() }
-    private val keyConstructor = if (sessions) type("engine.Key").getConstructor(int) else null
-    private val replaceRawConstructor = if (sessions) type("engine.ReplaceRaw").getConstructor(string) else null
+    private val keyConstructor by lazy { commandFactory(type("engine.Key"), int) }
+    private val replaceRawConstructor by lazy { commandFactory(type("engine.ReplaceRaw"), string) }
     /** The Backspace command object. */
     val backspace: Any? = if (sessions) type("engine.Backspace").let { command ->
         command.declaredFields.single { Modifier.isStatic(it.modifiers) && it.type == command }
@@ -99,8 +102,26 @@ class HostEngine(val abi: KeyboardAbi) {
     /** Suspend: run [command] through the handle's session; resumes with the InputResult. */
     fun send(handle: Any, command: Any, continuation: Any): Any? = send!!.invoke(handle, command, continuation)
 
-    fun key(code: Int): Any = keyConstructor!!.newInstance(code)
-    fun replaceRaw(text: String): Any = replaceRawConstructor!!.newInstance(text)
+    fun key(code: Int): Any = keyConstructor(code)
+    // 21788 clears the buffer before delivering ReplaceRaw. Use a private key on
+    // our own engine for a flush so the session sees the commit before clearing.
+    fun flush(): Any = if (abi.namedMethods("z8.q", "d").isEmpty()) key(FLUSH_KEY) else replaceRaw(FLUSH)
+    fun replaceRaw(text: String): Any = replaceRawConstructor(text)
+
+    // 21788 inlines construction of Key and ReplaceRaw into their callers.
+    // Only accept the single mutable payload used by these two command classes.
+    private fun commandFactory(type: Class<*>, payload: Class<*>): (Any) -> Any {
+        if (type.declaredConstructors.isNotEmpty()) {
+            val constructor = type.getConstructor(payload)
+            return { constructor.newInstance(it) }
+        }
+        require(type.superclass == Any::class.java && this.type("engine.Command").isAssignableFrom(type))
+        val field = type.declaredFields.single { !Modifier.isStatic(it.modifiers) }
+        require(field.type == payload && !Modifier.isFinal(field.modifiers))
+        field.isAccessible = true
+        val allocate = checkNotNull(allocateCommand)
+        return { value -> allocate(type).also { field.set(it, value) } }
+    }
 
     private fun constructor(type: Class<*>, vararg shapes: Array<Class<*>>): Constructor<*> =
         shapes.firstNotNullOfOrNull { runCatching { type.getConstructor(*it) }.getOrNull() }
@@ -115,6 +136,7 @@ class HostEngine(val abi: KeyboardAbi) {
          * ReplaceRaw text an own engine reads as "commit everything", so a flush runs through
          * the session like any other command and its snapshot stays current.
          */
+        const val FLUSH_KEY = Int.MIN_VALUE
         const val FLUSH = "\u0000xatype-flush"
     }
 }

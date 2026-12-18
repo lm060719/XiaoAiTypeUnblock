@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.compat.imeMethod
+
 import android.annotation.SuppressLint
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -24,7 +26,7 @@ internal object ClipboardShortcutHook {
 
     fun install(module: XposedInterface, loader: ClassLoader) {
         val serviceClass = loader.loadClass("com.mi.ime.MiInputMethodService")
-        val toggle = serviceClass.getMethod("toggleSystemClipboardForCurrentKeyboard\$app_iflytekFullRelease")
+        val toggle = serviceClass.imeMethod("toggleSystemClipboardForCurrentKeyboard")
         val show = PopupWindow::class.java.getMethod(
             "showAtLocation", View::class.java, Int::class.javaPrimitiveType,
             Int::class.javaPrimitiveType, Int::class.javaPrimitiveType

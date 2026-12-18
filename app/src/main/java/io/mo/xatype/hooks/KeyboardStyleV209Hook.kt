@@ -505,11 +505,11 @@ object KeyboardStyleV209Hook
         // cards, so they keep keyTextColor.
         val scopes = listOf(
             candidateItem,
-            abi.namedMethods(candidateBar, "S").single(),
+            abi.namedMethods(if (abi.hasType("surface.Display")) "surface.Display" else "z9.u7", "S").single(),
             abi.namedMethods(candidateBar, "i0").single(),
-            abi.namedMethods(candidateBar, "t0").single(),
+            abi.namedMethods(if (abi.hasType("surface.Action")) "surface.Action" else "z9.u7", "t0").single(),
             abi.namedMethods(abi.type("z9.q1"), "b").single { it.parameterTypes[0] == String::class.java },
-            abi.namedMethods("qh.c", "h").single()
+            abi.namedMethods(if (abi.hasType("qh.c")) "qh.c" else "z9.u7", "h").single()
         )
         val textType = abi.type("p0.n")
         val long = Long::class.javaPrimitiveType

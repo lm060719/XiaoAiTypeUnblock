@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.compat.imeMethod
+
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
@@ -101,7 +103,7 @@ object KeyboardSelectionHook {
         val screen = abi.type("z9.u7").abiMethod(abi, "a0", String::class.java,
             callback, abi.type("kotlin.jvm.functions.Function0"), Set::class.java,
             compose, Int::class.javaPrimitiveType)
-        val rows = abi.type("oc.m").abiMethod(abi, "T0", Iterable::class.java, Int::class.javaPrimitiveType)
+        val rows = abi.namedMethods("oc.m", "T0").single()
         val hostService = abi.type("com.mi.ime.MiInputMethodService")
         // onModeSelected is a synthetic lambda capturing the service; 0.2.1246 moved it to another
         // lambda class (qb.z0), so read the captured service instead of matching one class.
@@ -163,10 +165,10 @@ object KeyboardSelectionHook {
         val single = abi.type("miuix.preference.SingleChoicePreference")
         val group = abi.type("androidx.preference.PreferenceGroup")
         val constructor = single.getConstructor(Context::class.java)
-        val find = fragment.abiMethod(abi, "f", String::class.java)
+        val find = abi.namedMethods(fragment, "f").single()
         val requireContext = fragment.abiMethod(abi, "requireContext")
         val setKey = preference.abiMethod(abi, "D", String::class.java)
-        val setTitle = preference.abiMethod(abi, "G", String::class.java)
+        val setTitle = abi.namedMethods(preference, "G").single()
         val value = single.abiField(abi, "n0").apply { isAccessible = true }
         val add = group.abiMethod(abi, "L", preference)
         val icon = preference.abiField(abi, "j").apply { isAccessible = true }
@@ -225,7 +227,7 @@ object KeyboardSelectionHook {
             }
         }
         module.deoptimize(bind)
-        module.deoptimize(fragment.abiMethod(abi, "h", String::class.java))
+        module.deoptimize(abi.namedMethods(fragment, "h").single())
     }
 
     internal fun refreshEngine(module: XposedInterface, expectedService: InputMethodService?, id: String) {
@@ -241,7 +243,7 @@ object KeyboardSelectionHook {
         // 0.2.1358 made switchEngine a suspend function; it then runs in the service scope.
         private val switch = abi.namedMethods(service, "switchEngine\$app_iflytekFullRelease").single()
         private val coroutines = if (switch.parameterCount == 2) HostCoroutines(loader) else null
-        private val scope = if (coroutines != null) service.getMethod("getServiceScope\$app_iflytekFullRelease") else null
+        private val scope = if (coroutines != null) service.imeMethod("getServiceScope") else null
 
         fun switch(expectedService: InputMethodService?, id: String, failed: (Throwable) -> Unit) {
             val running = instance.get(null) ?: return

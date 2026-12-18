@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.compat.imeMethod
+
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
@@ -11,7 +13,7 @@ object EnglishAutoSpaceHook {
         if (!abi.hasType("candidate.Select")) return
         val select = abi.namedMethods(abi.type("candidate.Select"), "select").single()
         val service = select.parameterTypes.first()
-        val manager = service.getMethod("getEngineManager\$app_iflytekFullRelease")
+        val manager = service.imeMethod("getEngineManager")
         val handle = abi.type("engine.Handle")
         val mode = abi.type("z8.g")
         val current = manager.returnType.declaredMethods.single {

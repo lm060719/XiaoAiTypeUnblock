@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.compat.imeMethod
+
 import android.graphics.RectF
 import android.inputmethodservice.InputMethodService
 import android.view.inputmethod.InputConnection
@@ -45,7 +47,7 @@ object KeyboardShortcutsHook {
 
     // Resolve the monitor's read-only StateFlow once. Only test whether a suggestion exists.
     private fun clipboardSuggestion(host: Class<*>): ((InputMethodService) -> Boolean)? = runCatching {
-        val monitor = host.getMethod("getClipboardMonitor\$app_iflytekFullRelease")
+        val monitor = host.imeMethod("getClipboardMonitor")
         val entry = monitor.returnType.declaredMethods.single {
             it.parameterCount == 0 && !it.returnType.isPrimitive &&
                 it.returnType.methods.any { getter -> getter.name == "getValue" && getter.parameterCount == 0 }
@@ -82,14 +84,14 @@ object KeyboardShortcutsHook {
         val coroutines = if (handler.parameterCount == 3) HostCoroutines(loader) else null
         require((coroutines == null) == !actions.suspending)
         val mainCallbacks = if (coroutines != null)
-            hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease") else null
+            hostService.imeMethod("getKeyHandlerCallbacks") else null
         val callbackGetter = mainCallbacks ?: runCatching {
-            hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease")
+            hostService.imeMethod("getKeyHandlerCallbacks")
         }.getOrNull()
         val clipboard = clipboardSuggestion(hostService)
         // The idle suggestion row has its own candidate list, independent of engine composition.
         val suggestionManager = hostService.methods.firstOrNull {
-            it.name == "getCandidateManager\$app_iflytekFullRelease" && it.parameterCount == 0
+            (it.name == "getCandidateManager\$app_iflytekFullRelease" || it.name == "getCandidateManager\$app") && it.parameterCount == 0
         }
         val suggestions = suggestionManager?.returnType?.fields?.firstOrNull { it.name == "j" }
         val suggestionValue = suggestions?.type?.methods?.firstOrNull { it.name == "getValue" && it.parameterCount == 0 }
@@ -251,8 +253,8 @@ object KeyboardShortcutsHook {
             XposedUtils.logError(module, "Keyboard handwriting unavailable", failure)
             return null
         }
-        val keyCallbacks = runCatching { hostService.getMethod("getKeyHandlerCallbacks\$app_iflytekFullRelease") }.getOrNull()
-        val scope = if (coroutines != null) runCatching { hostService.getMethod("getServiceScope\$app_iflytekFullRelease") }.getOrNull() else null
+        val keyCallbacks = runCatching { hostService.imeMethod("getKeyHandlerCallbacks") }.getOrNull()
+        val scope = if (coroutines != null) runCatching { hostService.imeMethod("getServiceScope") }.getOrNull() else null
         fun target(ime: InputMethodService): Any? = keyCallbacks?.let { runCatching { it.invoke(ime) }.getOrNull() }
         fun scopeContext(ime: InputMethodService): Any? =
             if (coroutines == null || scope == null) null else runCatching { coroutines.scopeContext(scope.invoke(ime)!!) }.getOrNull()

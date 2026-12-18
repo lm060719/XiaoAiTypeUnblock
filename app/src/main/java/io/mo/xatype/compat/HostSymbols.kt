@@ -1,7 +1,7 @@
 package io.mo.xatype.compat
 
 /** Members of the input method (com.xiaomi.type), located by [HostFingerprints]. */
-object HostSymbols : SymbolTable(22, HostFingerprints::resolve) {
+object HostSymbols : SymbolTable(23, HostFingerprints::resolve) {
     const val ONE_HAND_MENU_GRID = "keyboard.oneHandMenuGrid"
     const val ONE_HAND_MENU_CARD = "keyboard.oneHandMenuCard"
     const val ONE_HAND_MENU_PANEL = "keyboard.oneHandMenuPanel"

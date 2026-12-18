@@ -28,7 +28,9 @@ object ShapeInputHook {
     fun install(module: XposedInterface, loader: ClassLoader) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE)
         // A missing/mismatched class leaves the original factory untouched.
-        val bridge = ShapeHostBridge(loader, abi)
+        val bridge = ShapeHostBridge(loader, abi) { type ->
+            module.getInvoker(Any::class.java.getDeclaredConstructor()).newInstanceSpecial(type)
+        }
         val engines = HostEngineFactory(abi, bridge.host)
         val factory = engines.method
         val keys = ShapeHostKeyAdapter(loader, bridge, abi)

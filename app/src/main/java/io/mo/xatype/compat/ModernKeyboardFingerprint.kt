@@ -51,7 +51,7 @@ internal object ModernKeyboardFingerprint {
         }
         val update = helperMethod("material update") {
             it.paramCount == 0 && it.returnTypeName == "void" &&
-                "packageMaterialVersions" in it.usingStrings
+                ("packageMaterialVersions" in it.usingStrings || "hyper_material_enabled" in it.usingStrings)
         }
         val cleanup = helperMethod("material cleanup") {
             it.paramCount == 0 && it.returnTypeName == "void" && "inner shadow" in it.usingStrings
@@ -104,12 +104,17 @@ internal object ModernKeyboardFingerprint {
         val rendererType = renderer.getClassInstance(loader)
         val rendererFields = rendererType.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
         val rendererService = single(rendererFields.filter { it.type == service }, "renderer service")
-        val rendererView = single(rendererFields.filter { it.type == View::class.java }, "renderer view")
+        val rendererView = single(rendererFields.filter { View::class.java.isAssignableFrom(it.type) }, "renderer view")
         // The cached effect parameters; clearing them forces a rebuild.
+        val effectWrites = if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) {
+            renderer.usingFields.filter { it.usingType.isWrite() && it.field.className == rendererType.name }
+                .map { it.field.name }.toSet()
+        } else null
         val rendererEffect = single(
             rendererFields.filter {
                 !Modifier.isFinal(it.modifiers) && !it.type.isPrimitive &&
-                    it.type != View::class.java && it.type.name != "android.graphics.RuntimeShader"
+                    !View::class.java.isAssignableFrom(it.type) && it.type.name != "android.graphics.RuntimeShader" &&
+                    (effectWrites == null || it.name in effectWrites)
             }, "renderer effect"
         )
 
@@ -124,7 +129,9 @@ internal object ModernKeyboardFingerprint {
         val apiClear = single(
             api.getClassInstance(loader).declaredMethods.filter {
                 Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                    it.parameterTypes.size == 2 && it.parameterTypes[0] == View::class.java
+                    it.parameterTypes.size == 2 && it.parameterTypes[0] == View::class.java &&
+                    (TargetCompatibility.detect(loader) != TargetGeneration.V21788 ||
+                        cleanup.invokes.any { call -> call.descriptor == org.luckypray.dexkit.wrap.DexMethod(it).toString() })
             }, "material API clear"
         )
 

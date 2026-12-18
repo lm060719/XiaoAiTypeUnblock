@@ -14,7 +14,6 @@ import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
-import io.mo.xatype.keyboard.HostEngine
 import io.mo.xatype.keyboard.HostEngineFactory
 import io.mo.xatype.keyboard.HostKeyPath
 import io.mo.xatype.keyboard.KeyOp
@@ -96,7 +95,9 @@ object Keyboard18Hook {
 
     private fun installHostHooks(module: XposedInterface, loader: ClassLoader) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE)
-        val bridge = Keyboard18HostBridge(loader, abi)
+        val bridge = Keyboard18HostBridge(loader, abi) { type ->
+            module.getInvoker(Any::class.java.getDeclaredConstructor()).newInstanceSpecial(type)
+        }
         val layouts = Keyboard18HostLayout(loader, abi)
         val engines = HostEngineFactory(abi, bridge.host)
         val hostService = abi.type("com.mi.ime.MiInputMethodService")
@@ -143,7 +144,7 @@ object Keyboard18Hook {
             fun engineOp(direct: () -> Pinyin18Result, command: () -> Any) =
                 KeyOp.Engine({ bridge.result(synchronized(session!!.engine, direct)) }, command)
             fun flush(): KeyOp = engineOp({ session!!.engine.let { it.snapshot(commit = it.commitAll()) } }) {
-                host.replaceRaw(HostEngine.FLUSH)
+                host.flush()
             }
             fun perform(ops: List<KeyOp>, thenNative: Boolean = false) = keys.perform(module, chain, ops, thenNative) {
                 XposedUtils.logError(module, "18-key input delivery failed", it)

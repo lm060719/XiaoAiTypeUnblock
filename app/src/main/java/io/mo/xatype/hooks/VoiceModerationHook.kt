@@ -13,21 +13,22 @@ import java.lang.reflect.Method
 object VoiceModerationHook {
 
     fun install(module: XposedInterface, classLoader: ClassLoader) {
-        installMiclawErrorHook(module, classLoader)
+        installErrorNoticeHook(module, classLoader)
         installErrorMapperHook(module, classLoader)
         installAsrCallbackHook(module, classLoader)
     }
 
-    private fun installMiclawErrorHook(
+    private fun installErrorNoticeHook(
         module: XposedInterface,
         classLoader: ClassLoader
     ) {
+        val resourceLookup = TargetCompatibility.detect(classLoader) == TargetGeneration.V21788
         val executable = HostSymbols.method(HostSymbols.VOICE_MODERATION)
-            ?: legacyMiclawMethod(classLoader)
+            ?: if (resourceLookup) null else legacyMiclawMethod(classLoader)
         if (executable == null) {
             XposedUtils.logWarn(
                 module,
-                "[Voice Moderation] Compatible Miclaw moderation entry not found"
+                "[Voice Moderation] Compatible voice notice entry not found"
             )
             return
         }
@@ -39,11 +40,10 @@ object VoiceModerationHook {
                     return@intercept chain.proceed()
                 }
 
-                val code = chain.getArg(2) as? String
+                val code = chain.getArg(if (resourceLookup) 0 else 2) as? String
                 if ("CONTENT_MODERATION" == code) {
                     XposedUtils.logDebug(module) {
-                        "[Voice Moderation] Suppressed Miclaw " +
-                            "CONTENT_MODERATION toast/error"
+                        "[Voice Moderation] Suppressed CONTENT_MODERATION notice"
                     }
                     null
                 } else {
@@ -53,7 +53,7 @@ object VoiceModerationHook {
 
             XposedUtils.log(
                 module,
-                "[Voice Moderation] Hooked $label(Context, String, String)"
+                "[Voice Moderation] Hooked $label"
             )
         } catch (t: Throwable) {
             XposedUtils.logError(module, "Failed to hook $label", t)
@@ -85,6 +85,7 @@ object VoiceModerationHook {
                 classLoader
             )?.let {
                 when (TargetCompatibility.detect(classLoader)) {
+                    TargetGeneration.V21788 -> XposedUtils.findMethodExact(it, "l", Integer.TYPE)
                     TargetGeneration.V21571 -> XposedUtils.findMethodExact(it, "k", Integer.TYPE)
                     TargetGeneration.V21448 -> XposedUtils.findMethodExact(it, "n", Integer.TYPE, String::class.java)
                     else -> XposedUtils.findMethodExact(it, "m", Integer.TYPE, String::class.java)
@@ -135,8 +136,9 @@ object VoiceModerationHook {
                 TargetCompatibility.asrCallbackClassName(classLoader),
                 classLoader
             )?.let {
-                if (TargetCompatibility.detect(classLoader) == TargetGeneration.V21571) {
-                    val error = XposedUtils.findClass("oc.c", classLoader) ?: return@let null
+                val generation = TargetCompatibility.detect(classLoader)
+                if (generation == TargetGeneration.V21571 || generation == TargetGeneration.V21788) {
+                    val error = XposedUtils.findClass(if (generation == TargetGeneration.V21788) "lp" else "oc.c", classLoader) ?: return@let null
                     XposedUtils.findMethodExact(it, "c", error)
                 } else XposedUtils.findMethodExact(it, "e", Bundle::class.java)
             }

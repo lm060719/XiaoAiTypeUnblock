@@ -16,6 +16,9 @@ object CandidateTextSizeHook {
         val methods = HostSymbols.methods(key)
         check(methods.size == if (descriptors.size == 5) 4 else 3) { "Incomplete candidate text size binding" }
         val (expanded, collapsed, scale) = methods
+        val composerIndex = if (expanded.returnType == Void.TYPE) {
+            expanded.parameterTypes.indices.single { expanded.parameterTypes[it] == collapsed.parameterTypes.single() }
+        } else 1
         val dimension = methods.getOrNull(3)
         val minimumResource = descriptors.getOrNull(4)?.let {
             DexField(it).getFieldInstance(classLoader).apply { isAccessible = true }.getInt(null)
@@ -48,7 +51,7 @@ object CandidateTextSizeHook {
         module.hook(expanded).intercept { chain ->
             if (!ConfigManager.shouldMatchExpandedCandidateTextSize()) return@intercept chain.proceed()
             val previous = activeLayout.get()
-            activeLayout.set(ExpandedLayout(chain.getArg(1)))
+            activeLayout.set(ExpandedLayout(chain.getArg(composerIndex)))
             try {
                 chain.proceed()
             } finally {

@@ -10,8 +10,12 @@ import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
 
 /** Resolve and validate the fingerprinted ABI before replacing a host engine. */
-class ShapeHostBridge(private val loader: ClassLoader, private val abi: KeyboardAbi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE)) {
-    val host = HostEngine(abi)
+class ShapeHostBridge @JvmOverloads constructor(
+    private val loader: ClassLoader,
+    private val abi: KeyboardAbi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE),
+    allocateCommand: ((Class<*>) -> Any)? = null
+) {
+    val host = HostEngine(abi, allocateCommand)
     val engineType = host.engineType
     val baseInterface = host.baseInterface
     private val extendedInterface = host.extendedInterface
@@ -59,9 +63,17 @@ class ShapeHostBridge(private val loader: ClassLoader, private val abi: Keyboard
             "deleteAtCursor" to (resultType to arrayOf(intType)),
             "segmentState" to (intType to emptyArray<Class<*>>()),
             // 0.2.1448: native engines expose a no-op indexed input and raw cursor.
+            "segmentationKey" to (resultType to arrayOf(intType)),
+            "mixDigitAtCursor" to (resultType to arrayOf(intType, Char::class.javaPrimitiveType!!)),
             "inputAtCursor" to (resultType to arrayOf(intType, Char::class.javaPrimitiveType!!)),
             "rawCursor" to (intType to emptyArray<Class<*>>())
         )
+        // R8 removed two operations and changed indexed insertion to (index, char).
+        if (abi.namedMethods("z8.q", "d").isEmpty()) expected.remove("d")
+        if (abi.namedMethods("z8.p", "c").isEmpty()) expected.remove("c")
+        abi.namedMethods("z8.q", "insertAtCursor").singleOrNull()?.let {
+            if (it.parameterTypes.first() == intType) optional["insertAtCursor"] = resultType to arrayOf(intType, Char::class.javaPrimitiveType!!)
+        }
         optional.forEach { (name, signature) ->
             if (abi.namedMethods("z8.q", name).isNotEmpty() || abi.namedMethods("z8.p", name).isNotEmpty())
                 expected[name] = signature
@@ -134,7 +146,7 @@ class ShapeHostBridge(private val loader: ClassLoader, private val abi: Keyboard
                 val selected = engine.select(arg[0] as Int)
                 host.pair(selected.orEmpty(), selected != null)
             }
-            "r", "filterSingleChar", "insertAtCursor", "deleteAtCursor", "inputAtCursor" -> result(engine.snapshot(false))
+            "segmentationKey", "mixDigitAtCursor", "r", "filterSingleChar", "insertAtCursor", "deleteAtCursor", "inputAtCursor" -> result(engine.snapshot(false))
             "singleCharFilterSupported", "cursorEditing" -> false
             "engineName" -> "xatype-shape"
             "segmentState" -> 0

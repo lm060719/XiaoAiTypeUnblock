@@ -17,6 +17,7 @@ import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.TargetCompatibility
+import io.mo.xatype.compat.TargetGeneration
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeycapDrawing
@@ -134,18 +135,29 @@ internal object KeycapStyleHook {
         }
         val composer = renderer.parameterTypes.indexOf(abi.type("s0.p"))
         check(composer > 0)
-        val graphics = Class.forName("androidx.compose.ui.graphics.a", false, loader).declaredMethods.single {
+        val current = TargetCompatibility.detect(loader) == TargetGeneration.V21788
+        // 21788 clips through a dedicated wrapper. Its graphicsLayer mask also changed.
+        fun modifierMethod(owner: String, name: String, vararg args: Class<*>): Method =
+            Class.forName(owner, false, loader).getDeclaredMethod(name, bridge.modifier, *args).also {
+                require(Modifier.isStatic(it.modifiers) && it.returnType == bridge.modifier)
+            }
+        val graphics = if (current) modifierMethod("da5", "w", Class.forName("nz4", false, loader))
+        else Class.forName("androidx.compose.ui.graphics.a", false, loader).declaredMethods.single {
             it.parameterCount == 7 && it.parameterTypes.first() == bridge.modifier &&
                 it.parameterTypes.last() == Int::class.javaPrimitiveType
         }
-        val shape = graphics.parameterTypes[5]
-        val foundation = Class.forName("androidx.compose.foundation.a", false, loader).declaredMethods
+        val shape = graphics.parameterTypes[if (current) 1 else 5]
+        val foundation = Class.forName(if (current) "xa4" else "androidx.compose.foundation.a", false, loader).declaredMethods
         val solid = foundation.single { it.parameterCount == 3 && it.parameterTypes[0] == bridge.modifier &&
             it.parameterTypes[1] == Long::class.javaPrimitiveType && it.parameterTypes[2] == shape }
         val brush = foundation.single { it.parameterCount == 4 && it.parameterTypes[0] == bridge.modifier &&
             it.parameterTypes[2] == shape && it.parameterTypes[3] == Int::class.javaPrimitiveType }
-        val drawBehind = Class.forName("androidx.compose.ui.draw.a", false, loader)
-            .getDeclaredMethod("a", bridge.modifier, bridge.callback)
+        val drawBehind = if (current) modifierMethod("v53", "o", bridge.callback)
+            else modifierMethod("androidx.compose.ui.draw.a", "a", bridge.callback)
+        val defaults = if (current) modifierMethod("xa4", "h", java.lang.Long.TYPE) else null
+        val shadow = if (current) modifierMethod("fc4", "q", java.lang.Float.TYPE, shape,
+            java.lang.Long.TYPE, java.lang.Long.TYPE, Integer.TYPE) else null
+        val border = if (current) modifierMethod("x80", "e", java.lang.Float.TYPE, java.lang.Long.TYPE, shape) else null
         val palette = renderer.parameterTypes[1]
         val paletteFields = listOf("keyboardBackground", "keyBackgroundDefault", "keyBackgroundSpecial",
             "keyBackgroundEnter", "keyBackgroundEnterGradientEnd", "keyTextColor", "keyTextColorEnter").associateWith {
@@ -280,7 +292,7 @@ internal object KeycapStyleHook {
         }
         module.hook(graphics).intercept { chain ->
             val render = active.get()
-            if (render == null || render.reachedCap || chain.getArg(6) != CLIP_SHAPE_DEFAULTS)
+            if (render == null || render.reachedCap || (!current && chain.getArg(6) != CLIP_SHAPE_DEFAULTS))
                 return@intercept chain.proceed()
             render.reachedCap = true
             val modifier = if (render.style.shape == null) chain.proceed() else chain.getArg(0)
@@ -383,8 +395,21 @@ internal object KeycapStyleHook {
             }
         }
 
-        suppressNativeElevation(module, loader, active)
-        for (method in listOf(renderer, graphics, solid, brush, drawBehind)) module.deoptimize(method)
+        if (shadow != null && border != null) {
+            // The modifier element constructors are inlined. Skip only the corresponding modifier.
+            module.hook(shadow).intercept { chain ->
+                val render = active.get()
+                if (render != null && render.hidesNativeShadow && !render.reachedCap) chain.getArg(0)
+                else chain.proceed()
+            }
+            module.hook(border).intercept { chain ->
+                val render = active.get()
+                if (render != null && render.hidesNativeBorder && render.reachedPress) chain.getArg(0)
+                else chain.proceed()
+            }
+        } else suppressNativeElevation(module, loader, active)
+        for (method in listOfNotNull(renderer, graphics, solid, brush, drawBehind, defaults, shadow, border))
+            module.deoptimize(method)
         XposedUtils.log(module, "Per-key appearance installed")
     }
 

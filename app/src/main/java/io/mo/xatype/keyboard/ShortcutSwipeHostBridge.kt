@@ -24,14 +24,17 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
     val key = keys.key
     val modifier = type("e1.o")
     val callback = type("bd.b")
-    private val invoke = callback.abiMethod(abi, "g", Any::class.java)
+    // From 21788 the key press includes timing metadata. Drawing callbacks remain unary.
+    val pressCallback = if (abi.hasType("keyboard.KeyPress")) type("keyboard.KeyPress") else callback
+    private val press = if (pressCallback == callback) callback.abiMethod(abi, "g", Any::class.java)
+        else pressCallback.abiMethod(abi, "press", Any::class.java, Any::class.java)
     private val unit = type("nc.m").abiField(abi, "a").get(null)
     private val state = type("s0.v0")
     private val getValue = type("s0.h2").abiMethod(abi, "getValue")
     private val setValue = state.abiMethod(abi, "setValue", Any::class.java)
-    private val policy = type("s0.o0").abiField(abi, "f").get(null)
-    private val stateFactory = type("s0.d").abiMethod(abi, "R", Any::class.java, type("s0.c2"))
-    private val position = type("androidx.compose.ui.layout.a").abiMethod(abi, "b", modifier, callback)
+    private val policy = if (abi.hasType("s0.o0")) type("s0.o0").abiField(abi, "f").get(null) else null
+    private val stateFactory = abi.namedMethods("s0.d", "R").single()
+    private val position = abi.method(if (abi.hasType("androidx.compose.ui.layout.a")) "androidx.compose.ui.layout.a" else "l1.h0", "b", modifier, callback)
     private val drawing = type("androidx.compose.ui.draw.a").abiMethod(abi, "c", modifier, callback)
     private val localView = type("d2.u0").abiField(abi, "f").get(null)
     private val readLocal = type("s0.p").abiMethod(abi, "l", type("s0.i1"))
@@ -57,9 +60,12 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
     fun letter(instance: Any) = keys.letter(instance)
     fun action(instance: Any, layout: KeyboardShortcutLayout) = keys.action(instance, layout)
     fun actionKey(source: Any, action: String) = keys.actionKey(source, action)
-    fun dispatch(target: Any, key: Any) { invoke.invoke(target, key) }
+    fun dispatch(target: Any, key: Any) {
+        if (press.parameterCount == 1) press.invoke(target, key)
+        else press.invoke(target, key, emptyMap<String, Long>())
+    }
     fun view(composer: Any): View = readLocal.invoke(composer, localView) as View
-    internal fun mutableState(initial: Any?): Any = checkNotNull(stateFactory.invoke(null, initial, policy))
+    internal fun mutableState(initial: Any?): Any = checkNotNull(if (stateFactory.parameterCount == 1) stateFactory.invoke(null, initial) else stateFactory.invoke(null, initial, policy))
     internal fun stateValue(state: Any): Any? = getValue.invoke(state)
     internal fun stateValue(state: Any, value: Any?) { setValue.invoke(state, value) }
     fun progressState(): Any = mutableState(0f)
@@ -85,7 +91,7 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
     }
     private inner class Guard(val original: Any, val blocked: () -> Boolean) : InvocationHandler {
         override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? = when (abi.canonical(method)) {
-            "g" -> if (blocked()) unit else this@ShortcutSwipeHostBridge.invoke.invoke(original, args!![0])
+            "g", "press" -> if (blocked()) unit else press.invoke(original, *args.orEmpty())
             "equals" -> proxy === args?.get(0)
             "hashCode" -> System.identityHashCode(proxy)
             "toString" -> "XatypeSwipeKeyCallback"
@@ -98,7 +104,7 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
         return guard.original
     }
     fun guarded(original: Any, blocked: () -> Boolean): Any =
-        Proxy.newProxyInstance(loader, arrayOf(callback), Guard(unwrap(original), blocked))
+        Proxy.newProxyInstance(loader, arrayOf(pressCallback), Guard(unwrap(original), blocked))
     fun positioned(original: Any, block: (Any) -> Unit): Any = checkNotNull(position.invoke(null, original, function(block)))
     fun drawing(original: Any, block: (Any) -> Unit): Any = checkNotNull(drawing.invoke(null, original, function(block)))
     fun bounds(value: Any): RectF? {

@@ -10,8 +10,12 @@ import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
 
 /** Reuse the full fingerprinted engine ABI validation, with independent 18-key sessions. */
-class Keyboard18HostBridge(private val loader: ClassLoader, private val profile: KeyboardAbi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE)) {
-    private val abi = ShapeHostBridge(loader, profile)
+class Keyboard18HostBridge @JvmOverloads constructor(
+    private val loader: ClassLoader,
+    private val profile: KeyboardAbi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE),
+    allocateCommand: ((Class<*>) -> Any)? = null
+) {
+    private val abi = ShapeHostBridge(loader, profile, allocateCommand)
     val host: HostEngine = abi.host
     val engineType = abi.engineType
     val baseInterface = abi.baseInterface
@@ -57,12 +61,14 @@ class Keyboard18HostBridge(private val loader: ClassLoader, private val profile:
             "f" -> state(engine)
             // Tapping a reading in the expanded page's pinyin column; the host applies only consumed results.
             "r" -> result(engine.choosePinyin(arguments[0] as Int))
-            "g", "filterSingleChar", "insertAtCursor", "deleteAtCursor", "inputAtCursor" -> result(engine.snapshot(false))
+            "segmentationKey" -> result(engine.input('\''))
+            "mixDigitAtCursor", "g", "filterSingleChar", "insertAtCursor", "deleteAtCursor", "inputAtCursor" -> result(engine.snapshot(false))
             "singleCharFilterSupported", "cursorEditing" -> false
             "engineName" -> "xatype-keyboard18"
             "segmentState" -> 0
             "rawCursor" -> engine.raw.length
-            "i" -> { onInput(); result(engine.input((arguments[0] as Int).toChar())) }
+            "i" -> if (arguments[0] == HostEngine.FLUSH_KEY) result(engine.snapshot(commit = engine.commitAll()))
+                else { onInput(); result(engine.input((arguments[0] as Int).toChar())) }
             "j" -> ""
             "k" -> result(engine.backspace())
             "o" -> { onInput(); result(engine.inputText(arguments[0] as String)) }

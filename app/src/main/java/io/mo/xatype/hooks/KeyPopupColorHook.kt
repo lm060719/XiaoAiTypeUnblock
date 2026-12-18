@@ -27,7 +27,7 @@ internal object KeyPopupColorHook {
                 types.indices.all { expected[it]?.equals(types[it]) ?: !types[it].isPrimitive }
             // The fingerprinted UI owner is shared by supported modern hosts;
             // this signature uniquely identifies the character selector (0.2.974 to 0.2.1246).
-            val method = abi.type("z9.u7").declaredMethods.single {
+            val method = abi.type(if (abi.hasType("surface.Popup")) "surface.Popup" else "z9.u7").declaredMethods.single {
                 Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
                     (matches(it.parameterTypes, current) || matches(it.parameterTypes, previous))
             }.apply { isAccessible = true }

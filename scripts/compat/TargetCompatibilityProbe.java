@@ -153,34 +153,53 @@ public final class TargetCompatibilityProbe {
             load(target, parser).getDeclaredMethod(name, String.class);
             checks++;
         }
+        boolean v21788 = generation.toString().equals("V21788");
         String voice = (String) compat.getMethod("voiceModerationClassName", ClassLoader.class)
                 .invoke(singleton, target);
         String voiceMethod = (String) compat.getMethod("voiceModerationMethodName", ClassLoader.class)
                 .invoke(singleton, target);
-        method(load(target, voice), voiceMethod, void.class, Context.class, String.class, String.class);
+        if (v21788) {
+            method(load(target, "qa4"), "m", Integer.class, String.class);
+            Class<?> manager = load(target, "fz1");
+            method(load(target, "com.mi.ime.MiInputMethodService"), "getHapticFeedbackManager$app", manager);
+            method(manager, "b", void.class, load(target, "ez1"), load(target, "yj0"));
+            method(load(target, "mf2"), "a", boolean.class, String.class, boolean.class);
+            method(load(target, "mf2"), "b", int.class, int.class, String.class);
+            check(load(target, "oi2").getDeclaredField("d").getType() == load(target, "li2"),
+                    "inner shadow inputs");
+            Class<?> modifier = load(target, "al3");
+            Class<?> shape = load(target, "nz4");
+            method(load(target, "da5"), "w", modifier, modifier, shape);
+            method(load(target, "xa4"), "g", modifier, modifier, long.class, shape);
+            method(load(target, "xa4"), "h", modifier, modifier, long.class);
+            method(load(target, "xa4"), "f", modifier, modifier, load(target, "hz"), shape, int.class);
+            method(load(target, "v53"), "o", modifier, modifier, load(target, "du1"));
+            method(load(target, "fc4"), "q", modifier, modifier, float.class, shape, long.class, long.class, int.class);
+            method(load(target, "x80"), "e", modifier, modifier, float.class, long.class, shape);
+        } else method(load(target, voice), voiceMethod, void.class, Context.class, String.class, String.class);
         String asr = (String) compat.getMethod("asrManagerClassName", ClassLoader.class)
                 .invoke(singleton, target);
-        boolean current = generation.toString().equals("V21571");
+        boolean current = v21788 || generation.toString().equals("V21571");
         boolean v21448 = generation.toString().equals("V21448");
         String callback = (String) compat.getMethod("asrCallbackClassName", ClassLoader.class)
                 .invoke(singleton, target);
         if (current) {
-            method(load(target, asr), "k", load(target, "p8.e"), int.class);
-            Class<?> error = load(target, "oc.c");
+            method(load(target, asr), v21788 ? "l" : "k", load(target, v21788 ? "w26" : "p8.e"), int.class);
+            Class<?> error = load(target, v21788 ? "lp" : "oc.c");
             method(load(target, callback), "c", void.class, error);
             check(error.getDeclaredField("a").getType() == int.class, "typed ASR error code");
             Class<?> service = load(target, "com.mi.ime.MiInputMethodService");
-            Class<?> engine = load(target, "x8.b3");
-            Class<?> config = load(target, "x8.w0");
-            Class<?> mode = load(target, "x8.n2");
-            Class<?> request = load(target, "x8.o1");
-            Class<?> factory = load(target, "x5.b");
-            method(engine, "f", void.class, Context.class, config);
+            Class<?> engine = load(target, v21788 ? "ri2" : "x8.b3");
+            Class<?> config = load(target, v21788 ? "ga1" : "x8.w0");
+            Class<?> mode = load(target, v21788 ? "pc1" : "x8.n2");
+            Class<?> request = load(target, v21788 ? "ob1" : "x8.o1");
+            Class<?> factory = load(target, v21788 ? "q" : "x5.b");
+            method(engine, v21788 ? "j" : "f", void.class, Context.class, config);
             method(factory, "a", Object.class);
             check(factory.getDeclaredField("b").getType() == Object.class, "factory capture");
             check(request.getDeclaredField("a").getType() == Context.class, "request context");
             check(request.getDeclaredField("b").getType() == mode, "request mode");
-            check(load(target, "hb.l1").getDeclaredField("a").getType() == service, "manager service");
+            check(load(target, v21788 ? "nd2" : "hb.l1").getDeclaredField("a").getType() == service, "manager service");
         } else {
             load(target, asr).getDeclaredMethod(v21448 ? "n" : "m", int.class, String.class);
             checks++;

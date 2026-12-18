@@ -5,12 +5,20 @@ import android.view.View
 import android.widget.FrameLayout
 import java.util.WeakHashMap
 
+/** Kotlin internal service methods use the shorter module name from 0.2.1788. */
+internal fun Class<*>.imeMethod(name: String): java.lang.reflect.Method = try {
+    getMethod("$name\$app_iflytekFullRelease")
+} catch (_: NoSuchMethodException) {
+    getMethod("$name\$app")
+}
+
 enum class TargetGeneration {
     LEGACY,
     V209,
     V21053,
     V21448,
     V21571,
+    V21788,
     UNKNOWN
 }
 
@@ -212,6 +220,7 @@ object TargetCompatibility {
 
     fun asrManagerClassName(classLoader: ClassLoader): String =
         when (detect(classLoader)) {
+            TargetGeneration.V21788 -> "f75"
             TargetGeneration.V21571 -> "o8.h"
             TargetGeneration.V21448 -> "m8.g"
             TargetGeneration.V21053 -> "r8.f"
@@ -220,6 +229,7 @@ object TargetCompatibility {
 
     fun asrCallbackClassName(classLoader: ClassLoader): String =
         when (detect(classLoader)) {
+            TargetGeneration.V21788 -> "e75"
             TargetGeneration.V21571 -> "o8.g"
             TargetGeneration.V21448 -> "m8.e"
             TargetGeneration.V21053 -> "r8.d"
@@ -231,6 +241,7 @@ object TargetCompatibility {
         detectedGenerations[classLoader]?.let { return it }
 
         val generation = when {
+            matchesModernStructure(classLoader, "b62", "hq2") -> TargetGeneration.V21788
             matchesModernStructure(classLoader, "hb.n0", "ta.j") -> TargetGeneration.V21571
             matchesModernStructure(classLoader, "fb.h0", "ra.j") -> TargetGeneration.V21448
             matchesV21053Structure(classLoader) -> TargetGeneration.V21053
@@ -244,6 +255,7 @@ object TargetCompatibility {
 
     fun aiSafetyParserClassName(classLoader: ClassLoader): String {
         return when (detect(classLoader)) {
+            TargetGeneration.V21788 -> "x35"
             TargetGeneration.V21571 -> "lb.s"
             TargetGeneration.V21448 -> "jb.s"
             TargetGeneration.V21053 -> "eb.s"
@@ -257,7 +269,7 @@ object TargetCompatibility {
 
     fun voiceModerationMethodName(classLoader: ClassLoader): String {
         return when (detect(classLoader)) {
-            TargetGeneration.V21448, TargetGeneration.V21571 -> "e"
+            TargetGeneration.V21448, TargetGeneration.V21571, TargetGeneration.V21788 -> "e"
             TargetGeneration.V21053 -> "g"
             TargetGeneration.V209 -> "g"
             TargetGeneration.LEGACY -> "f"

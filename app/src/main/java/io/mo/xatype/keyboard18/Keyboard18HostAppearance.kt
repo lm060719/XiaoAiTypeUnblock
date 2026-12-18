@@ -25,7 +25,7 @@ class Keyboard18HostAppearance(private val layouts: Keyboard18HostLayout) {
         val typography = sizing.abiMethod(abi, "Q", Int::class.javaPrimitiveType, composer)
         val withHint = sizing.abiMethod(abi, "h0", composer)
         val textPrefix = listOf(String::class.java, java.lang.Long.TYPE, java.lang.Long.TYPE, modifier)
-        val letterText = runCatching { abi.type("z9.u7") }.getOrNull()?.declaredMethods?.singleOrNull {
+        val letterText = runCatching { abi.type(if (abi.hasType("surface.Letter")) "surface.Letter" else "z9.u7") }.getOrNull()?.declaredMethods?.singleOrNull {
             Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE && it.parameterCount == 16 &&
                 it.parameterTypes.take(4) == textPrefix && it.parameterTypes[12] == composer
         }

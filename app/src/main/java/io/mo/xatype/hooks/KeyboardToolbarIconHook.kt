@@ -17,11 +17,10 @@ internal object KeyboardToolbarIconHook {
         val raster = checkNotNull(HostSymbols.clazz(HostSymbols.TOOLBAR_BITMAP))
         val rows = HostSymbols.methods(HostSymbols.TOOLBAR_ROWS)
         check(rows.isNotEmpty() && resource.returnType.isAssignableFrom(raster))
-        val painter = raster.declaredConstructors.single { it.parameterCount == 1 }.apply { isAccessible = true }
-        val image = painter.parameterTypes.single().getDeclaredConstructor(Bitmap::class.java).apply { isAccessible = true }
+        val painter = bitmapPainter(module, raster)
         val tint = raster.declaredMethods.single {
             it.returnType == Void.TYPE && it.parameterCount == 1 && !it.parameterTypes[0].isPrimitive &&
-                it.parameterTypes[0].declaredFields.any { field -> field.type == android.graphics.ColorFilter::class.java }
+                it.parameterTypes[0].declaredFields.any { field -> android.graphics.ColorFilter::class.java.isAssignableFrom(field.type) }
         }
         val active = ThreadLocal<Map<ToolbarIcon, String>>()
         val custom = WeakHashMap<Any, Boolean>()
@@ -49,7 +48,7 @@ internal object KeyboardToolbarIconHook {
                 val bitmap = icons.get(id) ?: KeyboardThemeRuntime.assets(app).get(id)?.let {
                     square(it).also { result -> icons.put(id, result) }
                 } ?: return@intercept original
-                painter.newInstance(image.newInstance(bitmap)).also { custom[it] = true }
+                painter(bitmap).also { custom[it] = true }
             }.getOrDefault(original)
         }
         for (row in rows) {
@@ -62,6 +61,35 @@ internal object KeyboardToolbarIconHook {
                 try { chain.proceed() } finally {
                     if (previous == null) active.remove() else active.set(previous)
                 }
+            }
+        }
+    }
+
+    private fun bitmapPainter(module: XposedInterface, type: Class<*>): (Bitmap) -> Any {
+        if (type.declaredConstructors.isNotEmpty()) {
+            val painter = type.declaredConstructors.single { it.parameterCount == 1 }.apply { isAccessible = true }
+            val image = painter.parameterTypes.single().getDeclaredConstructor(Bitmap::class.java).apply { isAccessible = true }
+            return { painter.newInstance(image.newInstance(it)) }
+        }
+        // 21788 inlines both Painter and BitmapPainter initializers in painterResource.
+        val base = checkNotNull(type.superclass)
+        require(type.name == "ax" && base.name == "x14")
+        fun field(owner: Class<*>, name: String) = owner.getDeclaredField(name).apply { isAccessible = true }
+        val initialize = module.getInvoker(base.getDeclaredConstructor())
+        val image = field(type, "e")
+        val wrap = image.type.getDeclaredConstructor(Bitmap::class.java)
+        val size = field(type, "f")
+        val quality = field(type, "g")
+        val intrinsic = field(type, "h")
+        val opacity = field(type, "i")
+        return { bitmap ->
+            val dimensions = (bitmap.width.toLong() shl 32) or bitmap.height.toLong()
+            initialize.newInstanceSpecial(type.asSubclass(base)).also {
+                image.set(it, wrap.newInstance(bitmap))
+                size.setLong(it, dimensions)
+                intrinsic.setLong(it, dimensions)
+                quality.setInt(it, 1)
+                opacity.setFloat(it, 1f)
             }
         }
     }

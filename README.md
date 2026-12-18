@@ -120,7 +120,7 @@
 | **Root 环境** | KernelSU / APatch / Magisk（一键重启输入法与日志采集需要） |
 | **Xposed 框架** | 支持 **libxposed API 102** 的现代框架（如 **LSPosed v2.1.0+**） |
 | **作用域** | **超级小爱输入法** (`com.xiaomi.type`)、**常用语/剪贴板服务** (`com.miui.phrase`)、**系统界面** (`com.android.systemui`，用于截图自动复制与键盘弹出时的导航栏过渡) |
-| **验证宿主** | 超级小爱输入法 0.2.1358.a9d5eb78。0.2.1571.b691a20a 已完成静态适配，待真机验证。 |
+| **验证宿主** | 超级小爱输入法 0.2.1358.a9d5eb78。0.2.1571.b691a20a、[0.2.1788.e355a8f2](docs/2026-12-18_host-21788-compat.md) 已做静态适配，待真机验证。 |
 
 > [!TIP]
 > **小版本自适配**：大部分依赖宿主混淆名的功能接入 DexKit 指纹与缓存。宿主或模块更新后重新扫描，结果保存到各进程自己的 `/data/user_de/0/<包名>/cache/xatype-*symbols.json`，按完整 ZIP 条目元数据标识并校验。接口找不到或不唯一时跳过对应功能，并在首页适配状态中展示。指纹已在 0.2.701 ~ 0.2.1358、0.2.1448 和 0.2.1571 的 DEX 上核对。可用 `scripts/verify-host-fingerprints.ps1` 对宿主 APK 检查，检查剪贴板时加 `-Table PhraseSymbols`。[DexKit](https://github.com/LuckyPray/DexKit)
