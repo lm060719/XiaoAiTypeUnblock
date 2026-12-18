@@ -48,13 +48,9 @@ object KeyboardShortcutsHook {
     // Resolve the monitor's read-only StateFlow once. Only test whether a suggestion exists.
     private fun clipboardSuggestion(host: Class<*>): ((InputMethodService) -> Boolean)? = runCatching {
         val monitor = host.imeMethod("getClipboardMonitor")
-        val entry = monitor.returnType.declaredMethods.single {
-            it.parameterCount == 0 && !it.returnType.isPrimitive &&
-                it.returnType.methods.any { getter -> getter.name == "getValue" && getter.parameterCount == 0 }
-        }.apply { isAccessible = true }
-        val value = entry.returnType.getMethod("getValue")
+        val hasSuggestion = clipboardEntryReader(monitor.returnType)
         val visible: (InputMethodService) -> Boolean = { ime ->
-            value.invoke(entry.invoke(monitor.invoke(ime))) != null
+            hasSuggestion(monitor.invoke(ime)!!)
         }
         visible
     }.getOrNull()
