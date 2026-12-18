@@ -213,7 +213,9 @@ class KeyboardPositionsTest {
             e(1f, listOf(key(-1, "↑", f.SHIFT), gap) + letters("zxcvbnm") +
                 listOf(gap, key(-2, "⌫", f.BACKSPACE)), null),
             e(1f, bottom, null)))
-        val split = layouts.reorder(original, splitGap = 140f) { null } as g
+        fun switchMode(current: g, floating: Boolean?) =
+            layouts.reorder(current, splitGap = landscapeSplitGap(800, floating)) { null } as g
+        val split = switchMode(original, false)
         assertEquals(140f, split.h)
         assertEquals(true, layouts.isSplit(split))
         val nativePanel = g("symbols", "", split.c, emptyList(), null, null, true, 140f, false)
@@ -228,7 +230,11 @@ class KeyboardPositionsTest {
             assertEquals(true, half.all { it.d == null })
         }
         assertEquals(3, split.c.last().c!!.last().r)
-        assertSame(original, layouts.reorder(split) { null })
+        val floating = switchMode(split, true)
+        assertSame(original, floating)
+        assertEquals(false, layouts.isSplit(floating))
+        assertSame(original, switchMode(split, null))
+        assertEquals(true, layouts.isSplit(switchMode(floating, false)))
         assertSame(original, layouts.reorder(original, splitGap = null) { null })
         val incomplete = layout("qwerty", original.c.dropLast(1))
         assertSame(incomplete, layouts.reorder(incomplete, splitGap = 140f) { null })

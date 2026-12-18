@@ -8,6 +8,7 @@ import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardPositionsHostLayout
+import io.mo.xatype.keyboard.landscapeSplitGap
 import io.mo.xatype.util.XposedUtils
 
 internal object KeyboardPositionsHook {
@@ -44,6 +45,8 @@ internal object KeyboardPositionsHook {
         val service = abi.type("com.mi.ime.MiInputMethodService")
         val context = manager.declaredFields.single { service.isAssignableFrom(it.type) }
             .apply { isAccessible = true }
+        val uiManager = HostSymbols.method(HostSymbols.UI_MANAGER)
+        val floating = HostSymbols.method(HostSymbols.UI_FLOATING)
         val setLayout = manager.declaredMethods.single {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(layouts.layout))
         }.apply { isAccessible = true }
@@ -56,7 +59,12 @@ internal object KeyboardPositionsHook {
                 val config = host.resources.configuration
                 val gap = if (ConfigManager.isLandscapeSplitEnabled() &&
                     config.orientation == Configuration.ORIENTATION_LANDSCAPE
-                ) config.screenWidthDp * 0.175f else null
+                ) {
+                    val isFloating = runCatching {
+                        uiManager?.invoke(host)?.let { floating?.invoke(it) as? Boolean }
+                    }.getOrNull()
+                    landscapeSplitGap(config.screenWidthDp, isFloating)
+                } else null
                 if (gap != null && insets == null) {
                     fun dimen(name: String) = host.resources.getIdentifier(name, "dimen", host.packageName)
                     insets = SplitInsets(dimen("keyboard_phone_landscape_content_padding"),

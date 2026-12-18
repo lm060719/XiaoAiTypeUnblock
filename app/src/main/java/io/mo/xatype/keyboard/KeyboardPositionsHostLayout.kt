@@ -8,6 +8,10 @@ import io.mo.xatype.keyboard18.Keyboard18Keys
 import java.lang.ref.WeakReference
 import java.util.IdentityHashMap
 
+// A screen-wide gap is safe only when the host confirms the keyboard is docked.
+internal fun landscapeSplitGap(screenWidthDp: Int, floating: Boolean?): Float? =
+    if (floating == false) screenWidthDp * 0.175f else null
+
 /** Transform an already built layout, after the host has resolved editor actions and key sizes. */
 internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi) {
     private val keys = KeyboardShortcutHostLayout(loader, abi)
