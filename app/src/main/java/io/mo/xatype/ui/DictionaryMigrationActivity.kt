@@ -1,6 +1,11 @@
 package io.mo.xatype.ui
 
 import android.app.Dialog
+import android.net.Uri
+import android.util.AtomicFile
+import androidx.activity.result.contract.ActivityResultContracts
+import io.mo.xatype.dict.DictionaryText
+import java.io.File
 import android.content.Context
 import android.content.res.ColorStateList
 import android.os.Bundle
@@ -68,6 +73,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
         IFLYTEK("讯飞候选", "读取讯飞词库", "讯飞输入法小米版", IflytekMigrationSource::read),
         PALM("手心候选", "读取手心词库", "手心输入法", PalmMigrationSource::read),
         XIAO_AI("小爱词库", "读取小爱词库"),
+        FILE("文件与备份", "选择文件", "文件"),
     }
     private data class Row(val word: String, val detail: String = "", val editable: Boolean = false)
     private lateinit var kit: SettingsKit
@@ -103,7 +109,15 @@ class DictionaryMigrationActivity : SettingsActivity() {
     private var hostRequest: String? = null
     private var hostProgress: DictionaryMigration.Progress? = null
     private var scanningSourceName: String? = null
-    private val sourceBusy get() = scanningSourceName != null
+    private var saving: String? = null
+    private val sourceBusy get() = scanningSourceName != null || saving != null
+    private val backup by lazy { AtomicFile(File(noBackupFilesDir, "dictionary.txt")) }
+    private val openFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) loadFile(uri)
+    }
+    private val createFile = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) saveWords(uri)
+    }
     private var notice = ""
     private var noticePage: Page? = null
     private var shownKeyboard = false
@@ -140,7 +154,10 @@ class DictionaryMigrationActivity : SettingsActivity() {
         selector.addView(kit.navRow("当前词库", R.drawable.ic_nav_keyboard_outline, value = selectedDictionary) {
             selector.showChoicePopup(Page.entries.map { it.tabLabel }, page.ordinal) { show(Page.entries[it]) }
         })
-        val card = kit.group(controls, null, listOf(selector))
+        val files = kit.navRow("词库备份与导入导出", R.drawable.ic_shape_import) {
+            if (!sourceBusy && hostRequest == null) fileActions()
+        }
+        val card = kit.group(controls, null, listOf(selector, files))
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(side, 0, side, side)
@@ -213,10 +230,14 @@ class DictionaryMigrationActivity : SettingsActivity() {
         root.requestFocus()
         SettingsWindow.applyPage(window, root, toolbar, onBack = ::finish)
         MigrationMailbox.status()?.let { stored ->
+            if (savedInstanceState?.getString("saveRequest") == stored.request.id) {
+                pendingSave = savedInstanceState.getString("saveMode")?.let(SaveMode::valueOf)
+            }
             if (stored.result != null) {
                 target = stored.result.words
                 notice = stored.result.message
                 lastVerification = verification(stored.result)
+                afterRead(stored.result.ok)
             } else if (stored.error == null) {
                 hostRequest = stored.request.id
                 hostProgress = stored.progress
@@ -228,6 +249,10 @@ class DictionaryMigrationActivity : SettingsActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        pendingSave?.let {
+            outState.putString("saveRequest", hostRequest)
+            outState.putString("saveMode", it.name)
+        }
         outState.putString("page", page.name)
         outState.putString("query", search.text.toString())
         super.onSaveInstanceState(outState)
@@ -254,8 +279,90 @@ class DictionaryMigrationActivity : SettingsActivity() {
         setHintTextColor(kit.color(R.color.text_secondary))
     }
 
+    private fun fileActions() {
+        InfoSheet.choose(this, "小爱记忆词库", listOf("备份到本机", "恢复本机备份", "导入文本词库", "导出文本词库")) {
+            when (it) {
+                1 -> loadFile(null)
+                2 -> chooseFile()
+                else -> {
+                    show(Page.XIAO_AI)
+                    requestHost()
+                    if (hostRequest != null) pendingSave = if (it == 3) SaveMode.EXPORT else SaveMode.BACKUP
+                }
+            }
+        }
+    }
+
+    private fun chooseFile() {
+        show(Page.FILE)
+        openFile.launch(arrayOf("text/*", "application/octet-stream"))
+    }
+
+    private fun loadFile(uri: Uri?) {
+        show(Page.FILE)
+        search.text?.clear()
+        scan(Page.FILE, if (uri == null) "本机备份" else "文件") { context ->
+            val input = if (uri == null) {
+                try { backup.openRead() } catch (_: java.io.FileNotFoundException) { error("暂无本机备份") }
+            } else checkNotNull(context.contentResolver.openInputStream(uri)) { "无法打开词库文件" }
+            input.use(DictionaryText::read)
+        }
+    }
+
+    private enum class SaveMode { BACKUP, EXPORT }
+    private var pendingSave: SaveMode? = null
+
+    private fun afterRead(ok: Boolean) {
+        val mode = pendingSave ?: return
+        pendingSave = null
+        if (!ok) return
+        page = Page.XIAO_AI
+        if (target.isNullOrEmpty()) {
+            notice = "小爱词库为空，未保存"
+        } else if (mode == SaveMode.EXPORT) {
+            createFile.launch("小爱词库-${System.currentTimeMillis()}.txt")
+        } else if (backup.baseFile.exists()) {
+            confirmAction("更新本机备份", "将用当前 ${target?.size} 个词条覆盖上一次备份。", "覆盖备份") {
+                saveWords(null)
+            }
+        } else saveWords(null)
+    }
+
+    private fun saveWords(uri: Uri?) {
+        val words = target.orEmpty()
+        val label = if (uri == null) "备份" else "导出"
+        saving = label
+        noticePage = Page.XIAO_AI
+        render()
+        worker.execute {
+            val result = runCatching {
+                val bytes = DictionaryText.encode(words)
+                if (uri == null) {
+                    val stream = backup.startWrite()
+                    try {
+                        stream.write(bytes)
+                        backup.finishWrite(stream)
+                        check(backup.readFully().contentEquals(bytes)) { "备份校验失败" }
+                    } catch (e: Exception) {
+                        backup.failWrite(stream)
+                        throw e
+                    }
+                } else {
+                    checkNotNull(contentResolver.openOutputStream(uri, "wt")) { "无法写入文件" }.use { it.write(bytes) }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                saving = null
+                notice = result.fold({ "已$label ${words.size} 个词条" }, { "${label}失败，${it.message.orEmpty()}" })
+                render()
+            }
+        }
+    }
+
     private fun readCurrentDictionary() {
         when (val source = page) {
+            Page.FILE -> chooseFile()
             Page.XIAO_AI -> requestHost()
             Page.SOGOU -> chooseEdition(source, SogouMigrationSource.editions, SogouMigrationSource::read)
             Page.BAIDU -> chooseEdition(source, BaiduMigrationSource.editions, BaiduMigrationSource::read)
@@ -313,7 +420,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 result.onSuccess { previews[source] = it }
                 sourceNotices[source] = if (result.isSuccess) "${name}词库已读取"
                     else result.exceptionOrNull()?.message ?: "读取${name}词库失败"
-                if (result.getOrNull()?.candidates?.isNotEmpty() == true && target == null && page == source) {
+                if (result.getOrNull()?.candidates?.isNotEmpty() == true && (target == null || source == Page.FILE) && page == source) {
                     requestHost()
                 } else {
                     render()
@@ -380,6 +487,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
                 if (state?.request?.action != Action.READ) target = null
                 notice = state?.error ?: "小爱连接已结束，请重新读取词库"
             }
+            afterRead(result?.ok == true)
             render()
         }
     }
@@ -485,11 +593,14 @@ class DictionaryMigrationActivity : SettingsActivity() {
         actionsState = Actions(page, !busy, writeLabel, canWrite)
         summary.text = if (sourceName != null) {
             val source = preview
-            if (source == null && (page == Page.SOGOU || page == Page.BAIDU)) "从${sourceName}普通版或小米版读取本地记忆词，读取需 Root。"
+            if (source == null && page == Page.FILE) "UTF-8 文本，每行一个词条"
+            else if (source == null && (page == Page.SOGOU || page == Page.BAIDU)) "从${sourceName}普通版或小米版读取本地记忆词，读取需 Root。"
             else if (source == null) "从本机${sourceName}读取已学习的用户词，读取需 Root。"
             else buildString {
                 selectedEditions[page]?.let { append("来源 · ${it.label}\n") }
-                append("源词条 ${source.sourceCount} · 常用词 ${source.commonCount} · 格式不支持 ${source.unsupportedCount}")
+                append("源词条 ${source.sourceCount}")
+                if (page != Page.FILE) append(" · 常用词 ${source.commonCount}")
+                append(" · 格式不支持 ${source.unsupportedCount}")
                 append("\n重复 ${source.duplicateCount} · 小爱已收录 ")
                 append(if (target == null) "待核对" else (source.candidates.size - candidateCount).toString())
                 append(" · 候选 $candidateCount")
@@ -521,6 +632,7 @@ class DictionaryMigrationActivity : SettingsActivity() {
             DictionaryMigration.Stage.VERIFYING -> "正在核对新增词条和原有词条…"
             null -> when {
                 hostRequest != null -> notice
+                saving != null -> "正在${saving}词库…"
                 scanningSourceName != null -> "正在读取${scanningSourceName}的本地词库…"
                 notice.isNotBlank() && (noticePage == page || noticePage == null) -> notice
                 else -> sourceNotices[page].orEmpty()

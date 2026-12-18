@@ -17,6 +17,36 @@ import java.util.zip.CRC32C
 class DictionaryMigrationTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    @Test fun textBackupMergesSingleLongAndEnglishWordsWithoutDeletingExistingWords() {
+        val words = setOf("已有", "字", "小爱记忆词库迁移", "Android", "新词")
+        val preview = DictionaryText.read(DictionaryText.encode(words).inputStream())
+        val engine = Engine("已有", "保留")
+        val result = DictionaryMigration(engine, temporary.root).import(
+            DictionaryMigration.digest(engine.data), preview.candidates.map { it.text },
+        ) { true }
+        assertTrue(result.ok)
+        assertEquals(4, result.added)
+        assertEquals(words + "保留", result.words)
+        assertEquals(1, engine.imports)
+    }
+
+    @Test fun textPreviewCountsDuplicatesAndInvalidLines() {
+        val preview = DictionaryText.read("\uFEFF 词条\r\n\r\n词条\n123\nHello\n".byteInputStream())
+        assertEquals(listOf("词条", "Hello"), preview.candidates.map { it.text })
+        assertEquals(4, preview.sourceCount)
+        assertEquals(1, preview.unsupportedCount)
+        assertEquals(1, preview.duplicateCount)
+    }
+
+    @Test fun refusesEmptyBackupAndInvalidFiles() {
+        assertThrows(IllegalArgumentException::class.java) { DictionaryText.encode(emptySet()) }
+        assertThrows(IllegalArgumentException::class.java) { DictionaryText.read("  ".byteInputStream()) }
+        assertThrows(IllegalStateException::class.java) { DictionaryText.read(byteArrayOf(-1).inputStream()) }
+        assertThrows(IllegalArgumentException::class.java) {
+            DictionaryText.read(ByteArray(4 * 1024 * 1024 + 1).inputStream())
+        }
+    }
+
     @Test fun stalePreviewNeverWrites() {
         val engine = Engine("原有词")
         val result = DictionaryMigration(engine, temporary.root).import(

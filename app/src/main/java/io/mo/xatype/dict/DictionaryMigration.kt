@@ -69,7 +69,7 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
         progress(Progress(Stage.CHECKING))
         val before = current()
         check(requested.size <= TOTAL_LIMIT &&
-            requested.distinct().size == requested.size && requested.all(RimeWordExtractor::isImportable)) {
+            requested.distinct().size == requested.size && requested.all(::isValidNewWord)) {
             "迁移候选校验失败，请重新预览"
         }
         if (digest(before) != expectedDigest) {
@@ -98,7 +98,7 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
                     progress(Progress(Stage.RESTORING, total = planned.size))
                     // Remove only entries just added by this migration before trying to restore old words.
                     runCatching { engine.delete(attempted.filter { it in after }) }
-                    lost.filter(RimeWordExtractor::isImportable).chunked(BATCH_SIZE).forEach { batch ->
+                    lost.filter(::isValidNewWord).chunked(BATCH_SIZE).forEach { batch ->
                         runCatching { write(file, batch) }
                     }
                     verified = 0
@@ -136,8 +136,11 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
     }
 
     private fun write(file: File, batch: Collection<String>): Boolean {
+        val (bulk, individual) = batch.partition(RimeWordExtractor::isImportable)
+        individual.forEach(engine::learnWord)
+        if (bulk.isEmpty()) return true
         file.bufferedWriter().use { out ->
-            for (word in batch) {
+            for (word in bulk) {
                 out.write(word)
                 out.write(" ")
                 out.write(OnlineDictStore.WORD_TYPE.toString())
