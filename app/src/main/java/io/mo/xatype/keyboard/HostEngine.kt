@@ -64,6 +64,8 @@ class HostEngine @JvmOverloads constructor(
     fun withCandidates(result: Any, candidates: List<Any>): Any = resultConstructor.newInstance(
         *resultFields.mapIndexed { index, field -> if (index == 2) candidates else field.get(result) }.toTypedArray())
 
+    fun composingOf(result: Any): String = resultFields[1].get(result) as String
+
     fun commitOf(result: Any): String? = resultFields[3].get(result) as String?
 
     @Suppress("UNCHECKED_CAST")
