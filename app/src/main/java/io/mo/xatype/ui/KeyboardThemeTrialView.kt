@@ -394,8 +394,12 @@ internal class KeyboardThemeTrialView(
             val bitmap = images.get(style.background?.image)
             val surface = if (theme.artwork == null) configuration.surface else colors.base
             val color = drawing.labelColor(style, bitmap, native, surface, configuration.text)
-            drawing.geometry(area, style.shape, if (cell.sidebar) 0f else kit.dimen(R.dimen.radius_sm).toFloat())
-            drawing.fill(canvas, style.background, bitmap, native)
+            if (cell.sidebar && theme.continuousSidebar) {
+                drawing.sidebarFill(canvas, area, KeycapKeys.t9Sidebar.indexOf(key), style, bitmap, native)
+            } else {
+                drawing.geometry(area, style.shape, if (cell.sidebar) 0f else kit.dimen(R.dimen.radius_sm).toFloat())
+                drawing.fill(canvas, style.background, bitmap, native)
+            }
             if (isPressed) drawing.feedback(canvas, resolved.background, 1f, color)
             if (isPressed && fill == null) drawing.pressHighlight(canvas, color, 1f)
             if (drawKeyLegend(canvas, area, style.label, text.toString(), color, images.get(style.label?.icon))) return

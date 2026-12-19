@@ -96,7 +96,7 @@ internal object KeycapStyleHook {
     }
 
     private class SidebarRender(val style: KeycapStyle, val bitmap: Any?, val surface: Int, val text: Int,
-                                val themed: Boolean, val native: Int, val outline: Float, val caption: String, val icon: Any?) {
+                                val themed: Boolean, val native: Int, val outline: Float, val caption: String, val icon: Any?, val row: Int) {
         var attached = false
     }
 
@@ -185,7 +185,8 @@ internal object KeycapStyleHook {
             return SidebarRender(resolved, imageCache(composer).state(resolved.background?.image),
                 if (styles.artwork == null) native else base, paletteColor(colors, "keyTextColor"),
                 styles.artwork != null || !style.empty, native, bridge.view(composer).resources.displayMetrics.density,
-                caption, imageCache(composer).state(resolved.label?.icon))
+                caption, imageCache(composer).state(resolved.label?.icon),
+                if (styles.continuousSidebar) KeycapKeys.t9Sidebar.indexOfFirst { it.label == caption } else -1)
         }
 
         fun renderSidebar(render: SidebarRender, proceed: () -> Any?): Any? {
@@ -264,7 +265,7 @@ internal object KeycapStyleHook {
                 if (!ConfigManager.isStyleEnabled() || layout() != KeycapLayout.T9) return@intercept chain.proceed()
                 val id = KeycapKeys.t9SidebarId((chain.getArg(1) as Char).code) ?: return@intercept chain.proceed()
                 val styles = KeyboardThemeRuntime.styles()
-                val style = styles.get(id)
+                val style = styles.sidebarCell(id)
                 if (styles.artwork == null && style.empty) return@intercept chain.proceed()
                 val colors = chain.getArg(3)!!
                 val cell = sidebarStyle(style, styles, colors, chain.getArg(8)!!, chain.getArg(1).toString())
@@ -280,10 +281,10 @@ internal object KeycapStyleHook {
                 if (!ConfigManager.isStyleEnabled() || layout() != KeycapLayout.T9 ||
                     (chain.getArg(5) as List<*>).isEmpty()) return@intercept chain.proceed()
                 val styles = KeyboardThemeRuntime.styles()
-                val background = styles.t9SidebarBackground
-                if (background == null && styles.artwork == null) return@intercept chain.proceed()
+                val panelStyle = styles.sidebarPanel
+                if (panelStyle.empty && styles.artwork == null) return@intercept chain.proceed()
                 val colors = chain.getArg(1)!!
-                val style = KeycapStyle(background = background,
+                val style = panelStyle.copy(
                     label = if (styles.artwork == null) KeycapLabel() else null)
                 val render = sidebarStyle(style, styles, colors, chain.getArg(12)!!)
                 renderSidebar(render) { chain.proceed() }
@@ -423,8 +424,11 @@ internal object KeycapStyleHook {
             bridge.drawBounds(scope, bounds)
             if ((bitmap != null || cell.themed) && !bounds.isEmpty) {
                 val canvas = bridge.hostCanvas(scope)
-                drawing.geometry(bounds, cell.style.shape, 0f)
-                drawing.fill(canvas, cell.style.background, bitmap, cell.native)
+                if (cell.row >= 0) drawing.sidebarFill(canvas, bounds, cell.row, cell.style, bitmap, cell.native)
+                else {
+                    drawing.geometry(bounds, cell.style.shape, 0f)
+                    drawing.fill(canvas, cell.style.background, bitmap, cell.native)
+                }
                 if (cell.style.label?.mode != KeycapText.DEFAULT || cell.style.label.outline || cell.style.label.custom) {
                     val color = drawing.labelColor(cell.style, bitmap, cell.native, cell.surface, cell.text)
                     if (drawKeyLegend(canvas, bounds, cell.style.label, cell.caption, color,

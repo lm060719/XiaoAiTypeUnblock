@@ -18,6 +18,7 @@ import android.view.ViewConfiguration
 import android.view.Window
 import android.view.inputmethod.InputConnection
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.keyboard.HandwritingPinyin
 import io.mo.xatype.keyboard.HandwritingRecognizer
 import io.mo.xatype.util.XposedUtils
 import java.lang.ref.WeakReference
@@ -25,6 +26,7 @@ import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.util.concurrent.ForkJoinPool
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -91,6 +93,8 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     private var area: RectF? = null
     private var letters: RectF? = null
     private var candidates: List<String> = emptyList()
+    private val readings = HandwritingPinyin { module.moduleApplicationInfo.sourceDir }
+    private var firstReading: String? = null
     private var committed: String? = null
     private var strip: RectF? = null
     private val items = ArrayList<Pair<RectF, Int>>()
@@ -394,15 +398,22 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         val view = decor.get() ?: return
         val density = density()
         val location = IntArray(2).also(view::getLocationOnScreen)
-        val height = STRIP_HEIGHT_DP * density
+        val scaled = view.resources.displayMetrics.scaledDensity
+        ink.text.textSize = STRIP_TEXT_SP * scaled
+        ink.pinyin.textSize = 11f * scaled
+        val first = words.first()
+        val han = HandwritingPinyin.startsWithHan(first)
+        val height = if (han) max(STRIP_HEIGHT_DP * density,
+            ink.text.descent() - ink.text.ascent() + ink.pinyin.descent() - ink.pinyin.ascent() + 5 * density)
+        else STRIP_HEIGHT_DP * density
         val margin = 4 * density
         val top = if (keys.top - height - margin >= location[1]) keys.top - height - margin else keys.top + margin
         val bar = RectF(keys.left + margin, top, keys.right - margin, top + height)
-        ink.text.textSize = STRIP_TEXT_SP * view.resources.displayMetrics.scaledDensity
         items.clear()
         val padding = 14 * density
         var left = bar.left + 6 * density
         for ((index, word) in words.withIndex()) {
+            ink.text.isFakeBoldText = index == 0
             val width = ink.text.measureText(word) + padding * 2
             if (left + width > bar.right - 6 * density) break
             items += RectF(left, bar.top, left + width, bar.bottom) to index
@@ -410,12 +421,25 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         }
         candidates = words
         strip = bar
+        firstReading = null
         invalidate()
+        if (han && items.isNotEmpty()) {
+            ForkJoinPool.commonPool().execute {
+                val reading = runCatching { readings.firstSyllable(first) }.getOrNull() ?: return@execute
+                main.post {
+                    if (strip === bar) {
+                        firstReading = reading
+                        invalidate()
+                    }
+                }
+            }
+        }
     }
 
     private fun hideStrip() {
         if (strip == null) return
         strip = null
+        firstReading = null
         items.clear()
         candidates = emptyList()
         invalidate()
@@ -442,6 +466,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
+        val pinyin = Paint(text).apply { color = ACCENT_COLOR }
         private val path = Path()
         private val location = IntArray(2)
 
@@ -474,7 +499,11 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
                     else -> 0xFF1F1F1F.toInt()
                 }
                 text.isFakeBoldText = index == 0
-                canvas.drawText(candidates[index], rect.centerX() + dx, baseline, text)
+                val word = candidates[index]
+                val reading = firstReading
+                if (index == 0 && reading != null) {
+                    HandwritingLabel.draw(canvas, text, pinyin, word, reading, rect.centerX() + dx, baseline, density)
+                } else canvas.drawText(word, rect.centerX() + dx, baseline, text)
             }
         }
 

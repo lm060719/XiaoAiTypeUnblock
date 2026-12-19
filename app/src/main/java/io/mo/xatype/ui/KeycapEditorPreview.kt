@@ -26,6 +26,7 @@ internal open class KeycapEditorPreview(context: Context, private val images: Ke
     var style = KeycapStyle()
         set(value) { field = value; invalidate() }
     var sample = ""
+    var sidebar = false
     var surface = Color.WHITE
     var nativeFill = Color.WHITE
     var nativeText = Color.BLACK
@@ -65,11 +66,12 @@ internal open class KeycapEditorPreview(context: Context, private val images: Ke
         val background = if (showPressed) style.pressed ?: style.background else style.background
         val bitmap = images.get(background?.image)
         canvas.drawColor(surface)
-        drawing.geometry(bounds, style.shape, resources.getDimension(R.dimen.radius_sm))
+        drawing.geometry(bounds, style.shape, if (sidebar) 0f else resources.getDimension(R.dimen.radius_sm))
         drawing.fill(canvas, background, bitmap, nativeFill)
         val effective = style.copy(background = background)
         val textColor = drawing.labelColor(effective, bitmap, nativeFill, surface, nativeText)
-        if (!drawKeyLegend(canvas, bounds, style.label, sample, textColor, images.get(style.label?.icon))) {
+        if (sidebar) drawing.sidebarLabels(canvas, bounds, style.label, textColor)
+        else if (!drawKeyLegend(canvas, bounds, style.label, sample, textColor, images.get(style.label?.icon))) {
             paint.textSize = resources.getDimension(R.dimen.settings_chord_preview_size)
             paint.color = textColor
             val baseline = bounds.centerY() - (paint.ascent() + paint.descent()) / 2

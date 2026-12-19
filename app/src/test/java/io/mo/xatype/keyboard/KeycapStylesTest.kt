@@ -6,6 +6,26 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun sidebarOverridesOnlyT9PunctuationAndKeepsCandidateBackground() {
+        val id = checkNotNull(KeycapKeys.t9SidebarId('，'.code))
+        val old = KeycapStyle(background = KeycapBackground(KeycapFill.CLEAR))
+        val bar = KeycapStyle(shape = KeycapShape(), background = KeycapBackground(KeycapFill.IMAGE,
+            image = "c".repeat(64)), label = KeycapLabel(KeycapText.CUSTOM, -42, bold = true))
+        val original = KeycapStyles().with(id, old).with(KeycapStyles.FUNCTIONS, old)
+        assertTrue(original.resolve(KeycapStyles.SIDEBAR, false).empty)
+        val theme = KeycapStyles.parse(original.with(KeycapStyles.SIDEBAR, bar).encode())
+        assertTrue(theme.continuousSidebar)
+        assertEquals(setOf("c".repeat(64)), theme.imageIds())
+        assertEquals(bar.copy(label = null), theme.sidebarPanel)
+        for (key in KeycapKeys.t9Sidebar) {
+            assertEquals(bar, theme.sidebarCell(checkNotNull(KeycapKeys.t9SidebarId(key.id))))
+        }
+        assertEquals(old, theme.resolve("T9:48", false))
+        assertEquals(original, theme.with(KeycapStyles.SIDEBAR, KeycapStyle()))
+        assertEquals(old, original.sidebarCell(id))
+    }
+
+    @Test
     fun toolbarIconsTransferIndependentlyAndCollectSharedAssetsOnce() {
         val image = "a".repeat(64)
         val theme = KeycapStyles(toolbarIcons = mapOf(ToolbarIcon.APPS to image, ToolbarIcon.EMOJI to image))

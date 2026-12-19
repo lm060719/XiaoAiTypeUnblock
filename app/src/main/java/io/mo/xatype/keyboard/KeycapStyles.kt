@@ -163,6 +163,19 @@ internal data class KeycapStyles(
     /** The candidate sidebar has its own row count, so it uses the unbroken column crop. */
     val t9SidebarBackground: KeycapBackground? by lazy { joinT9SidebarSlices() }
 
+    val sidebarPanel by lazy {
+        val bar = get(SIDEBAR)
+        KeycapStyle(shape = bar.shape, background = bar.background ?: t9SidebarBackground)
+    }
+
+    fun sidebarCell(id: String): KeycapStyle {
+        val bar = get(SIDEBAR)
+        return if (continuousSidebar) bar.copy(background = sidebarPanel.background).inherit(get(id))
+        else bar.inherit(get(id))
+    }
+
+    val continuousSidebar get() = get(SIDEBAR).let { it.background != null || it.shape != null }
+
     private fun joinT9SidebarSlices(): KeycapBackground? {
         val backgrounds = KeycapKeys.t9Sidebar.map { key ->
             styles[KeycapKeys.t9SidebarId(key.id)]?.background ?: return null
@@ -181,6 +194,7 @@ internal data class KeycapStyles(
     }
 
     fun resolve(id: String, letter: Boolean): KeycapStyle {
+        if (id == SIDEBAR) return get(id)
         val defaults = get(if (letter) LETTERS else FUNCTIONS)
         // Hidden legends can be baked into the tile. The separator needs its own
         // caption, so only inherit a Shift slice meant for a separate legend.
@@ -274,6 +288,7 @@ internal data class KeycapStyles(
     }
 
     companion object {
+        const val SIDEBAR = "T9:sidebar"
         const val LETTERS = "letters"
         const val FUNCTIONS = "functions"
         const val MAX_BYTES = 96 * 1024
