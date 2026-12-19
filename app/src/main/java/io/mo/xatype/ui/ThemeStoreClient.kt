@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import io.mo.xatype.config.AppearanceSchemeFile
 import org.json.JSONObject
+import java.io.File
+import android.util.AtomicFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -15,7 +17,9 @@ internal class ThemeStoreClient(context: Context) {
     companion object {
         const val HOST = "xatype.taiofsw.online"
         const val SITE = "https://$HOST"
-        private const val MAX_PACKAGE = 3 * 1024 * 1024
+        private val refreshLock = Any()
+        private val sessionLock = Any()
+        const val MAX_PACKAGE = 3 * 1024 * 1024
         private val themeId = Regex("[a-fA-F0-9-]{36}")
         fun installId(uri: Uri?): String? {
             if (uri?.scheme != "xiaoai-theme" || uri.host != "install") return null
@@ -33,12 +37,13 @@ internal class ThemeStoreClient(context: Context) {
 
     data class Theme(
         val id: String, val title: String, val author: String, val description: String,
-        val previews: List<String>, val downloads: Int, val likes: Int
+        val previews: List<String>, val downloads: Int, val likes: Int, val liked: Boolean, val comments: Int,
+        val tags: String, val status: String, val reason: String
     )
     data class Page(val themes: List<Theme>, val nextCursor: String?)
 
-    fun list(query: String, cursor: String? = null): Page {
-        val path = "/api/v1/themes?limit=20&q=${Uri.encode(query)}" +
+    fun list(query: String, cursor: String?, sort: String): Page {
+        val path = "/api/v1/themes?limit=12&sort=$sort&mine=${if (sort == "mine") 1 else 0}&q=${Uri.encode(query)}" +
             (cursor?.let { "&cursor=${Uri.encode(it)}" } ?: "")
         val data = json(path)
         val items = data.getJSONArray("items")
@@ -58,7 +63,10 @@ internal class ThemeStoreClient(context: Context) {
             author.optString("nickname").ifBlank { author.optString("username") },
             data.optString("description"),
             List(previews?.length() ?: 0) { previews!!.getString(it) },
-            data.optInt("downloadCount"), data.optInt("likeCount"))
+            data.optInt("downloadCount"), data.optInt("likeCount"), data.optBoolean("liked"),
+            data.optInt("commentCount"), data.optJSONArray("tags")?.let { tags ->
+                (0 until tags.length()).joinToString("   ") { "#" + tags.getString(it) }
+            }.orEmpty(), data.optString("status"), if (data.isNull("rejectReason")) "" else data.getString("rejectReason"))
     }
 
     fun preview(path: String): Bitmap? {
@@ -81,13 +89,96 @@ internal class ThemeStoreClient(context: Context) {
         return AppearanceSchemeFile.read(app, bytes.inputStream())
     }
 
-    private fun json(path: String, method: String = "GET"): JSONObject {
-        val response = JSONObject(String(request(path, 1024 * 1024, method), Charsets.UTF_8))
+    private val sessionFile = File(app.noBackupFilesDir, "store-session.json")
+    private val session: JSONObject?
+        get() = synchronized(sessionLock) {
+            runCatching { JSONObject(String(AtomicFile(sessionFile).readFully(), Charsets.UTF_8)) }.getOrNull()
+        }
+    val user get() = session?.optJSONObject("user")
+
+    private fun save(tokens: JSONObject) {
+        tokens.put("expiresAt", System.currentTimeMillis() + tokens.getLong("expiresIn") * 1000)
+        val file = AtomicFile(sessionFile)
+        val out = file.startWrite()
+        try {
+            out.write(tokens.toString().toByteArray())
+            file.finishWrite(out)
+        } catch (e: Exception) {
+            file.failWrite(out)
+            throw e
+        }
+    }
+
+    fun authenticate(username: String, password: String, register: Boolean) {
+        val route = if (register) "register" else "login"
+        val tokens = post("/api/v1/auth/$route", JSONObject().put("username", username).put("password", password))
+        synchronized(sessionLock) { save(tokens) }
+    }
+
+    fun logout() {
+        val previous = synchronized(sessionLock) {
+            session.also { AtomicFile(sessionFile).delete() }
+        } ?: return
+        post("/api/v1/auth/logout", JSONObject().put("refreshToken", previous.getString("refreshToken")))
+    }
+
+    private fun accessToken(): String? {
+        val current = session ?: return null
+        if (current.getLong("expiresAt") > System.currentTimeMillis() + 30000) return current.getString("accessToken")
+        synchronized(refreshLock) {
+            val latest = session ?: return null
+            if (latest.getLong("expiresAt") > System.currentTimeMillis() + 30000) return latest.getString("accessToken")
+            val refresh = latest.getString("refreshToken")
+            val tokens = try {
+                post("/api/v1/auth/refresh", JSONObject().put("refreshToken", refresh))
+            } catch (e: StoreError) {
+                synchronized(sessionLock) {
+                    if (e.status in listOf(401, 403) && session?.optString("refreshToken") == refresh)
+                        AtomicFile(sessionFile).delete()
+                }
+                throw e
+            }
+            synchronized(sessionLock) {
+                check(session?.optString("refreshToken") == refresh) { "登录状态已改变" }
+                save(tokens.put("user", latest.getJSONObject("user")))
+            }
+            return tokens.getString("accessToken")
+        }
+    }
+
+    fun like(id: String) = json("/api/v1/themes/$id/like", "POST")
+
+    fun comments(id: String, cursor: String?) =
+        json("/api/v1/themes/$id/comments?limit=15&cursor=" + Uri.encode(cursor ?: "0"))
+
+    fun comment(id: String, content: String, parent: String?) =
+        post("/api/v1/themes/$id/comments", JSONObject().put("content", content).put("parentId", parent))
+
+    fun deleteComment(id: String) = json("/api/v1/comments/$id", "DELETE")
+
+    fun submit(upload: ThemeUpload): JSONObject {
+        val bytes = request("/api/v1/themes", 1024 * 1024, "POST", upload.contentType) { upload.write(it) }
+        return response(bytes)
+    }
+
+    private fun post(path: String, body: JSONObject) =
+        response(request(path, 1024 * 1024, "POST", "application/json") { it.write(body.toString().toByteArray()) })
+
+    private fun json(path: String, method: String = "GET") =
+        response(request(path, 1024 * 1024, method))
+
+    private fun response(bytes: ByteArray): JSONObject {
+        val response = JSONObject(String(bytes, Charsets.UTF_8))
         check(response.optBoolean("ok")) { response.optJSONObject("error")?.optString("message") ?: "请求失败" }
         return response.getJSONObject("data")
     }
 
-    private fun request(path: String, maxBytes: Int, method: String = "GET"): ByteArray {
+    private class StoreError(val status: Int, message: String) : Exception(message)
+
+    private fun request(
+        path: String, maxBytes: Int, method: String = "GET", type: String? = null,
+        write: ((java.io.OutputStream) -> Unit)? = null
+    ): ByteArray {
         require(path.startsWith("/api/v1/"))
         val connection = URL(SITE + path).openConnection() as HttpURLConnection
         try {
@@ -96,13 +187,22 @@ internal class ThemeStoreClient(context: Context) {
             connection.readTimeout = 30000
             connection.requestMethod = method
             connection.setRequestProperty("X-Client-Id", clientId)
+            if (!path.startsWith("/api/v1/auth/") && !path.startsWith("/api/v1/previews/")) {
+                accessToken()?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            }
+            if (write != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", type)
+                connection.setChunkedStreamingMode(8192)
+                connection.outputStream.use(write)
+            }
             val status = connection.responseCode
             if (status !in 200..299) {
                 val message = runCatching {
                     connection.errorStream?.bufferedReader()?.use { JSONObject(it.readText()) }
                         ?.optJSONObject("error")?.optString("message")
                 }.getOrNull()
-                error(message ?: "请求失败 ($status)")
+                throw StoreError(status, message ?: "请求失败 ($status)")
             }
             return connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
