@@ -69,6 +69,18 @@ internal object FeatureCatalog {
     val disableEnglishPrediction = Feature(
         ConfigManager.KEY_DISABLE_ENGLISH_PREDICTION, "关闭英文联想预测"
     )
+    val inlinePinyin = Feature(
+        ConfigManager.KEY_INLINE_PINYIN, "内联拼音",
+        Detail(
+            "打拼音时把字母以下划线组词的形式直接显示在输入框里，选词后替换为汉字，效果类似 iPhone 自带拼音输入法。",
+            notes = listOf(
+                "适用于中文拼音输入和普通文本框；密码框、数字/电话等非文本输入框以及英文键盘不会同步字母。",
+                "依赖宿主候选栏的文字排版，不同输入法版本上可能失效；失效时不影响正常打字。",
+                "输入法自行组词时，本功能在当次输入会话中自动停用，避免与宿主冲突。",
+                "键盘与输入法服务分进程运行时需要模块配置 Provider 转发候选，修改后请重启输入法。"
+            )
+        )
+    )
     val emojiCandidates = Feature(ConfigManager.KEY_EMOJI_CANDIDATES, "显示 Emoji 候选")
 
     val bottomSpacing = Feature(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, "自定义键盘底部间距")

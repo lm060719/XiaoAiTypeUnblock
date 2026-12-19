@@ -21,6 +21,7 @@ import io.mo.xatype.hooks.CloudBlacklistHook
 import io.mo.xatype.hooks.HyperOsVersionHook
 import io.mo.xatype.hooks.InputDiagnosticsHook
 import io.mo.xatype.hooks.EnglishAutoSpaceHook
+import io.mo.xatype.hooks.InlinePinyinHook
 import io.mo.xatype.hooks.EmojiCandidateHook
 import io.mo.xatype.hooks.Keyboard18Hook
 import io.mo.xatype.hooks.KeyboardBottomSpacingHook
@@ -262,6 +263,12 @@ class XiaoAiTypeModule : XposedModule() {
             EnglishAutoSpaceHook.install(this, classLoader)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "English auto-space control unavailable for this host", t)
+        }
+
+        try {
+            InlinePinyinHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "Inline pinyin unavailable for this host", t)
         }
 
         try {
