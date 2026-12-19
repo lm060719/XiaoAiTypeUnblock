@@ -20,28 +20,6 @@ class InlinePinyinLogicTest {
         assertFalse(InlinePinyinLogic.isPinyinLike(null))
     }
 
-    @Test fun continuationCoversTypingBackspaceCorrectionAndPartialCommit() {
-        assertTrue(InlinePinyinLogic.isContinuation("ni", "nih"))
-        assertTrue(InlinePinyinLogic.isContinuation("n", "ni"))
-        assertTrue(InlinePinyinLogic.isContinuation("nihao", "niha"))
-        assertTrue(InlinePinyinLogic.isContinuation("nihao", "nihao"))
-        assertTrue(InlinePinyinLogic.isContinuation("nihaoma", "ma"))
-        assertTrue(InlinePinyinLogic.isContinuation("nihao", "hao"))
-        assertTrue(InlinePinyinLogic.isContinuation("nihao", "nihaoo"))
-        assertFalse(InlinePinyinLogic.isContinuation("apple", "apply"))
-        assertFalse(InlinePinyinLogic.isContinuation("hello", "world"))
-        assertFalse(InlinePinyinLogic.isContinuation("nihao", "xiexie"))
-        assertFalse(InlinePinyinLogic.isContinuation("", "ni"))
-        assertFalse(InlinePinyinLogic.isContinuation("n", "nihaoma"))
-    }
-
-    @Test fun promoteHasNoRestrictions() {
-        assertTrue(InlinePinyinLogic.shouldPromote(0, true, "n"))
-        assertTrue(InlinePinyinLogic.shouldPromote(0, true, "ni"))
-        assertTrue(InlinePinyinLogic.shouldPromote(0, false, "hello"))
-        assertTrue(InlinePinyinLogic.shouldPromote(0, false, "a".repeat(200)))
-    }
-
     @Test fun eligibleInputTypesExcludePasswordsAndNonText() {
         assertTrue(InlinePinyinLogic.isEligibleInputType(InputType.TYPE_CLASS_TEXT))
         assertTrue(InlinePinyinLogic.isEligibleInputType(
@@ -59,45 +37,6 @@ class InlinePinyinLogicTest {
         assertFalse(InlinePinyinLogic.isEligibleInputType(InputType.TYPE_CLASS_PHONE))
     }
 
-    @Test fun drawCandidateRejectsKeyLabelsAndHanziInPreCheck() {
-        assertTrue(InlinePinyinLogic.isDrawCandidate("nihao"))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("ni hao"))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("n"))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("a".repeat(200)))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("ni'hao"))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("n'"))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("xni'haoy", 1, 7))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("nihao".toCharArray(), 0, 5))
-        assertTrue(InlinePinyinLogic.isDrawCandidate("xnihaoy".toCharArray(), 1, 5))
-        assertFalse(InlinePinyinLogic.isDrawCandidate("你好"))
-        assertFalse(InlinePinyinLogic.isDrawCandidate("Hello"))
-        assertFalse(InlinePinyinLogic.isDrawCandidate(" ni"))
-        assertFalse(InlinePinyinLogic.isDrawCandidate("你好世界", 0, 4))
-        assertFalse(InlinePinyinLogic.isDrawCandidate("nihao", 0, 99))
-        assertFalse(InlinePinyinLogic.isDrawCandidate(null as CharSequence?, 0, 2))
-        assertFalse(InlinePinyinLogic.isDrawCandidate("nihao".toCharArray(), 3, 5))
-        assertFalse(InlinePinyinLogic.isDrawCandidate("你好".toCharArray(), 0, 2))
-    }
-
-    @Test fun everySightingSyncsImmediately() {
-        val tracker = InlinePinyinLogic.SequenceTracker()
-        assertTrue(tracker.feed("n", 0, 4000))
-        assertTrue(tracker.feed("ni", 100, 4000))
-        assertTrue(tracker.feed("nih", 200, 4000))
-        assertTrue(tracker.feed("niha", 300, 4000))
-        assertTrue(tracker.feed("nihao", 400, 4000))
-        assertTrue(tracker.feed("niha", 500, 4000))
-        assertTrue(tracker.feed("nih", 600, 4000))
-        assertTrue(tracker.feed("ni", 700, 4000))
-        assertTrue(tracker.feed("n", 800, 4000))
-        tracker.reset()
-        assertTrue(tracker.feed("n", 0, 4000, false))
-
-        val english = InlinePinyinLogic.SequenceTracker()
-        assertTrue(english.feed("hello", 0, 4000))
-        assertTrue(english.feed("helloworld", 100, 4000))
-    }
-
     @Test fun hostClearScheduleOnlyWhenOurLettersArePresent() {
         assertTrue(InlinePinyinLogic.shouldScheduleClearOnHostClear(true, false, 2))
         assertTrue(InlinePinyinLogic.shouldScheduleClearOnHostClear(true, false, 1))
@@ -106,10 +45,68 @@ class InlinePinyinLogicTest {
         assertFalse(InlinePinyinLogic.shouldScheduleClearOnHostClear(false, false, 2))
     }
 
-    @Test fun categorizeReportsCategoriesOnly() {
-        assertEquals("lower+sep", InlinePinyinLogic.categorize("ni'hao"))
-        assertEquals("hanzi", InlinePinyinLogic.categorize("你好"))
-        assertEquals("lower+upper+digit+hanzi", InlinePinyinLogic.categorize("Ni好1"))
-        assertEquals("empty", InlinePinyinLogic.categorize(""))
+    @Test fun onlyMainPinyinCallbackMaySupplyLetters() {
+        val main = Any()
+        for (label in listOf("a", "hello")) {
+            assertEquals(null, InlinePinyinLogic.candidate(main, Any(), "PINYIN", label))
+            assertEquals(null, InlinePinyinLogic.candidate(null, null, "PINYIN", label))
+            assertEquals(null, InlinePinyinLogic.candidate(main, main, "ENGLISH", label))
+            assertEquals(label, InlinePinyinLogic.candidate(main, main, "PINYIN", label))
+        }
+        assertEquals("ni", InlinePinyinLogic.candidate(main, main, "T9", "ni"))
+        assertEquals(null, InlinePinyinLogic.candidate(main, main, "PINYIN", "你好"))
+    }
+
+    private fun composing() = InlinePinyinSession(Any(), true).apply { applied(candidate("ni")!!) }
+
+    @Test fun nextCandidateEvenIfIdenticalCancelsDelayedClear() {
+        for (next in listOf("ni", "nin")) {
+            val session = composing()
+            val clear = session.clear()!!
+            session.candidate(next)?.let(session::applied)
+            assertFalse(session.valid(clear, session.connection))
+        }
+    }
+
+    @Test fun commitAndHostCompositionInvalidateQueuedWrites() {
+        for (host in listOf(false, true)) {
+            val session = composing()
+            val clear = session.clear()!!
+            session.hostEdit(host)
+            assertFalse(session.valid(clear, session.connection))
+            assertEquals(null, session.clear())
+            assertEquals(!host, session.candidate("ma") != null)
+        }
+    }
+
+    @Test fun oldSessionCannotWriteEvenWhenConnectionIsReused() {
+        for (text in listOf("", "hao")) {
+            val old = composing()
+            val pending = old.candidate(text)!!
+            assertFalse(old.valid(pending, Any()))
+            val next = InlinePinyinSession(old.connection, true)
+            next.candidate("n")
+            next.candidate("ni")
+            assertFalse(next.valid(pending, old.connection))
+        }
+    }
+
+    @Test fun swallowedFinishReturnsBooleanAndClearsOnlyOnce() {
+        val session = composing()
+        val clear = session.clear()!!
+        assertEquals(true, InlinePinyinLogic.interceptClear({ true }, { error("must not finish") }))
+        assertTrue(session.valid(clear, session.connection))
+        session.applied(clear)
+        assertEquals(null, session.clear())
+        assertEquals(false, InlinePinyinLogic.interceptClear({ false }, { false }))
+    }
+
+    @Test fun subtypeRoundTripRechecksEditor() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertTrue(InlinePinyinLogic.eligible(text, "zh-CN"))
+        assertFalse(InlinePinyinLogic.eligible(text, "en_US"))
+        assertFalse(InlinePinyinLogic.eligible(text, "en-GB"))
+        assertTrue(InlinePinyinLogic.eligible(text, "zh_CN"))
+        assertFalse(InlinePinyinLogic.eligible(text or InputType.TYPE_TEXT_VARIATION_PASSWORD, "zh"))
     }
 }

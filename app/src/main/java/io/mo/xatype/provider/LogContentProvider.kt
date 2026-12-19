@@ -19,7 +19,6 @@ import io.mo.xatype.keyboard18.Keyboard18Store
 import io.mo.xatype.shape.ShapeStore
 import io.mo.xatype.keyboard.KeycapImages
 import io.mo.xatype.keyboard.KeycapStyles
-import io.mo.xatype.keyboard.InlinePinyinRelay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -37,7 +36,6 @@ class LogContentProvider : ContentProvider() {
         const val BG_IMAGE_FILENAME = "bg_image.png"
         private const val BG_IMAGE_PATH = "/$BG_IMAGE_FILENAME"
         private const val KEYCAP_IMAGES_PATH = "keycaps"
-        private const val INLINE_RELAY_PREFS = "inline_pinyin_relay"
         internal fun keycapUri(id: String): Uri = CONTENT_URI.buildUpon()
             .appendPath(KEYCAP_IMAGES_PATH).appendPath(id).build()
     }
@@ -82,32 +80,6 @@ class LogContentProvider : ContentProvider() {
                 if (side == 0 && last in 1..2) editor.putInt(ConfigManager.KEY_ONE_HAND_LAST_SIDE, last)
                 check(editor.commit())
                 Bundle()
-            }
-            InlinePinyinRelay.METHOD_CANDIDATE -> {
-                ProviderAccess.require(context, ProviderAccess.IME_ONLY)
-                val ctx = checkNotNull(context)
-                // Only pinyin-shaped, bounded strings may be relayed between IME processes.
-                val text = InlinePinyinRelay.sanitize(extras?.getString(InlinePinyinRelay.EXTRA_TEXT))
-                if (text != null) {
-                    ctx.getSharedPreferences(INLINE_RELAY_PREFS, Context.MODE_PRIVATE).edit()
-                        .putString(InlinePinyinRelay.EXTRA_TEXT, text)
-                        .putLong(InlinePinyinRelay.EXTRA_AT, extras?.getLong(InlinePinyinRelay.EXTRA_AT) ?: 0L)
-                        .apply()
-                    ctx.contentResolver.notifyChange(InlinePinyinRelay.URI, null)
-                }
-                Bundle()
-            }
-            InlinePinyinRelay.METHOD_GET_CANDIDATE -> {
-                ProviderAccess.require(context, ProviderAccess.IME_ONLY)
-                val ctx = checkNotNull(context)
-                val prefs = ctx.getSharedPreferences(INLINE_RELAY_PREFS, Context.MODE_PRIVATE)
-                val candidate = Bundle().apply {
-                    putString(InlinePinyinRelay.EXTRA_TEXT, prefs.getString(InlinePinyinRelay.EXTRA_TEXT, ""))
-                    putLong(InlinePinyinRelay.EXTRA_AT, prefs.getLong(InlinePinyinRelay.EXTRA_AT, 0L))
-                }
-                // Read once, then clear: the relay only holds one transient candidate.
-                prefs.edit().remove(InlinePinyinRelay.EXTRA_TEXT).remove(InlinePinyinRelay.EXTRA_AT).apply()
-                candidate
             }
             else -> super.call(method, arg, extras)
         }
