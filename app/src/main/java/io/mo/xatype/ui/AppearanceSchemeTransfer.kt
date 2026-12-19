@@ -36,6 +36,11 @@ class AppearanceSchemeTransfer : ViewModel() {
         }
     }
 
+    fun importTheme(context: Context, id: String) {
+        val app = context.applicationContext
+        submit("下载") { Result.Imported(ThemeStoreClient(app).download(id)) }
+    }
+
     fun exportFile(context: Context, uri: Uri, scheme: AppearancePresetStore.Scheme) {
         val app = context.applicationContext
         val resolver = app.contentResolver

@@ -127,6 +127,8 @@ class AppearancePage(
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         // A scheme name or snapshot is metadata, not a live keyboard change.
         if (overlay.visibility == View.VISIBLE && key != AppearancePresetStore.STORAGE_KEY) panelChanged = true
+        if (key == AppearancePresetStore.STORAGE_KEY && overlay.visibility == View.VISIBLE &&
+            panelTitle.text.toString() == SCHEME_PANEL_TITLE) showSchemes(panelContent)
         refresh()
     }
 
@@ -259,6 +261,9 @@ class AppearancePage(
                     if (prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)) " · 跟随系统" else "") },
                 ::buildProfilePanel)),
             presetRow(),
+            kit.navRow("主题商店", R.drawable.ic_nav_palette) {
+                activity.startActivity(Intent(activity, ThemeStoreActivity::class.java))
+            },
             optionRow(Option(SCHEME_PANEL_TITLE, Focus.NONE, build = ::buildSchemePanel))
         ))
 
