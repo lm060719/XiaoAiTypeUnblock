@@ -403,8 +403,10 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         ink.pinyin.textSize = 11f * scaled
         val first = words.first()
         val han = HandwritingPinyin.startsWithHan(first)
+        // Reserve the row before the async reading arrives so the candidates never jump.
+        ink.readingHeight = if (han) ink.pinyin.descent() - ink.pinyin.ascent() + density else 0f
         val height = if (han) max(STRIP_HEIGHT_DP * density,
-            ink.text.descent() - ink.text.ascent() + ink.pinyin.descent() - ink.pinyin.ascent() + 5 * density)
+            ink.text.descent() - ink.text.ascent() + ink.readingHeight + 4 * density)
         else STRIP_HEIGHT_DP * density
         val margin = 4 * density
         val top = if (keys.top - height - margin >= location[1]) keys.top - height - margin else keys.top + margin
@@ -466,6 +468,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         }
+        var readingHeight = 0f
         val pinyin = Paint(text).apply { color = ACCENT_COLOR }
         private val path = Path()
         private val location = IntArray(2)
@@ -490,8 +493,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             fill.strokeWidth = density
             fill.color = if (night) 0x33FFFFFF else 0x1F000000
             canvas.drawRoundRect(bar.left + dx, bar.top + dy, bar.right + dx, bar.bottom + dy, radius, radius, fill)
-            val metrics = text.fontMetrics
-            val baseline = (bar.top + bar.bottom) / 2f - (metrics.ascent + metrics.descent) / 2f + dy
+            val baseline = HandwritingLabel.baseline(bar.centerY() + dy, text, readingHeight)
             for ((rect, index) in items) {
                 text.color = when {
                     index == 0 -> ACCENT_COLOR
@@ -499,11 +501,8 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
                     else -> 0xFF1F1F1F.toInt()
                 }
                 text.isFakeBoldText = index == 0
-                val word = candidates[index]
-                val reading = firstReading
-                if (index == 0 && reading != null) {
-                    HandwritingLabel.draw(canvas, text, pinyin, word, reading, rect.centerX() + dx, baseline, density)
-                } else canvas.drawText(word, rect.centerX() + dx, baseline, text)
+                HandwritingLabel.draw(canvas, text, pinyin, candidates[index],
+                    if (index == 0) firstReading else null, rect.centerX() + dx, baseline, density)
             }
         }
 
