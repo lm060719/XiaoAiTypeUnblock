@@ -370,8 +370,10 @@ class OnlineDictActivity : SettingsActivity() {
     }
 
     private fun install(source: OnlineDictSource) = runTask("正在获取发布信息…") {
-        val release = OnlineDictClient.fetchLatest(source)
-        OnlineDictStore.saveCheck(this, release)
+        val release = OnlineDictClient.forDownload(source)
+        if (cancelled.get()) return@runTask null
+        if (release.version.isEmpty()) setBusy("正在直连下载词库…")
+        else OnlineDictStore.saveCheck(this, release)
         downloadAndQueue(source, release)
         null
     }
@@ -379,7 +381,7 @@ class OnlineDictActivity : SettingsActivity() {
     private fun downloadAndQueue(source: OnlineDictSource, release: OnlineDictClient.Release) {
         val archive = OnlineDictStore.archiveFile(this).also { it.parentFile?.mkdirs() }
         try {
-            OnlineDictClient.download(release, archive, { done, total ->
+            val downloaded = OnlineDictClient.download(release, archive, { done, total ->
                 val mb = done / 1048576.0
                 val progress = if (total > 0) (done * 1000 / total).toInt().coerceIn(0, 1000) else null
                 setBusy(if (total > 0) "正在下载 %.1f / %.1f MB · %d%%".format(mb, total / 1048576.0, progress!! / 10)
@@ -390,7 +392,7 @@ class OnlineDictActivity : SettingsActivity() {
                 RimeWordExtractor.extract(it, source.dictFiles, OnlineDictApplier.TOTAL_LIMIT,
                     { n -> setBusy("正在整理词条… $n") }, cancelled::get)
             }
-            OnlineDictStore.install(this, source, release, words)
+            OnlineDictStore.install(this, source, downloaded, words)
         } finally {
             archive.delete()
         }

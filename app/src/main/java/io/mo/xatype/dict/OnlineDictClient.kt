@@ -15,7 +15,7 @@ import javax.net.ssl.SSLException
 
 /** Talks to GitHub Releases for the selected [OnlineDictSource]. Runs on a worker thread. */
 object OnlineDictClient {
-    class Release(
+    data class Release(
         /** Compared to detect updates. */
         val version: String,
         /** Shown to the user. */
@@ -28,11 +28,29 @@ object OnlineDictClient {
     private const val USER_AGENT = "XiaoAiTypeUnblock-OnlineDict"
     private const val MAX_ARCHIVE_BYTES = 120L shl 20
 
+    /** Only explicit downloads may fall back. An update check needs real release metadata. */
+    internal fun forDownload(source: OnlineDictSource, lookup: (OnlineDictSource) -> Release = ::fetchLatest): Release {
+        try {
+            return lookup(source)
+        } catch (error: Exception) {
+            if (error !is IOException && error !is JSONException) throw error
+            val path = when (source) {
+                OnlineDictSource.RIME_ICE -> "latest/download"
+                OnlineDictSource.WANXIANG -> "download/dict-nightly"
+            }
+            return Release("", "直连版", "https://github.com/${source.repository}/releases/$path/${source.assetName}", -1, null)
+        }
+    }
+
     fun fetchLatest(source: OnlineDictSource): Release {
         val connection = open(source.releaseApi, json = true)
         try {
             val code = connection.responseCode
-            if (code == 403 || code == 429) throw IOException("GitHub 请求过于频繁，请稍后再试")
+            if (code == 429 || (code == 403 && (connection.getHeaderField("X-RateLimit-Remaining") == "0" ||
+                    connection.getHeaderField("Retry-After") != null))) {
+                throw IOException("GitHub 请求过于频繁，请稍后再试")
+            }
+            if (code == 403) throw IOException("GitHub 拒绝访问发布信息（HTTP 403）")
             if (code != 200) throw IOException("检查更新失败（HTTP $code）")
             val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val assets = release.getJSONArray("assets")
@@ -56,7 +74,7 @@ object OnlineDictClient {
 
     /** Downloads to [target] through a temporary file; a failed or cancelled download leaves [target] untouched. */
     fun download(release: Release, target: File, onProgress: (done: Long, total: Long) -> Unit,
-                 isCancelled: () -> Boolean) {
+                 isCancelled: () -> Boolean): Release {
         require(release.url.startsWith("https://")) { "只允许 HTTPS 下载" }
         val temp = File(target.path + ".part")
         val connection = open(release.url, json = false)
@@ -83,13 +101,14 @@ object OnlineDictClient {
                 }
             }
             if (total > 0 && done != total) throw IOException("下载不完整，请重试")
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
             release.sha256?.let { expected ->
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
                 if (!actual.equals(expected, ignoreCase = true)) throw IOException("文件校验失败，已丢弃")
             }
             onProgress(done, total)
             if (target.exists() && !target.delete()) throw IOException("无法替换旧的下载文件")
             if (!temp.renameTo(target)) throw IOException("无法保存下载文件")
+            return if (release.version.isEmpty()) release.copy(version = "sha256:$actual") else release
         } finally {
             connection.disconnect()
             if (temp.exists()) temp.delete()

@@ -91,7 +91,13 @@ object OnlineDictStore {
     }
 
     fun saveCheck(context: Context, release: OnlineDictClient.Release) {
-        prefs(context).edit().putString(LATEST_VERSION, release.version).putString(LATEST_LABEL, release.label)
+        val sp = prefs(context)
+        val editor = sp.edit()
+        // Reconcile a direct download when GitHub supplies the same archive digest again.
+        if (release.sha256 != null && sp.getString(VERSION, null) == "sha256:${release.sha256}") {
+            editor.putString(VERSION, release.version).putString(LABEL, release.label)
+        }
+        editor.putString(LATEST_VERSION, release.version).putString(LATEST_LABEL, release.label)
             .putLong(CHECK_TIME, System.currentTimeMillis()).apply()
     }
 
@@ -120,6 +126,7 @@ object OnlineDictStore {
             .putBoolean(LOCAL, local)
             .putString(ACTION, ACTION_IMPORT).putLong(REVISION, sp.getLong(REVISION, 0) + 1)
             .putString(LATEST_VERSION, release.version).putString(LATEST_LABEL, release.label)
+            .apply { if (release.version.startsWith("sha256:")) remove(CHECK_TIME) }
             .apply { if (local) {
                 putBoolean(AUTO_UPDATE, false)
                 remove(LATEST_VERSION); remove(LATEST_LABEL); remove(CHECK_TIME)
