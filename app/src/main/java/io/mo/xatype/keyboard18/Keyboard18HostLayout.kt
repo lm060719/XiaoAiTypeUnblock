@@ -36,8 +36,8 @@ class Keyboard18HostLayout(loader: ClassLoader, private val abi: KeyboardAbi = K
     /** Generated private codes keep grouped styling even when the slot supplies a different hint. */
     fun groupOf(instance: Any): String? {
         if (!key.isInstance(instance) || fields.getValue("f").get(instance) !== charKind) return null
-        val code = fields.getValue("a").getInt(instance)
-        val label = fields.getValue("b").get(instance)
+        val label = fields.getValue("b").get(instance) as String
+        val code = GroupedKeys.engineCode(fields.getValue("a").getInt(instance), label)
         val hint = fields.getValue("g").get(instance)
         // Plain letter codes keep the original 18-key fallback only; 14-key hints such as "?"
         // also appear on native 26-key letters, which must keep native styling.
@@ -87,7 +87,7 @@ class Keyboard18HostLayout(loader: ClassLoader, private val abi: KeyboardAbi = K
                 val popup = group.map { if (uppercase) it.uppercaseChar().toString() else it.toString() } +
                     listOf(hint).filter { it.length == 1 } +
                     if (!uppercase && semicolon && group == keys.semicolonGroup) listOf(";") else emptyList()
-                newKey(keys.code(group),
+                newKey(keys.hostCode(group),
                     Keyboard18Style.label(group, true), Keyboard18Style.weight(group), hint, popup)
             }.toMutableList()
             // Every letter row spans the keyboard width; shorter rows are widened to match.

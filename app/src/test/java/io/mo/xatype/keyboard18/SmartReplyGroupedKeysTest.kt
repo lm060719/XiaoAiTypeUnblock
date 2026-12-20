@@ -4,24 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmartReplyGroupedKeysTest {
-    private val scope = SmartReplyGroupedKeys()
-
     companion object {
         fun checkNihao(engine: Keyboard18Engine) {
-            val scope = SmartReplyGroupedKeys()
             val layout = engine.keys
             for (letter in "nihao") {
-                val code = layout.code(layout.groups.single { letter in it })
-                val key = Any()
-                scope.dispatch(key, layout, code, "CHAR") {
-                    // Simulate the panel committing candidate zero before punctuation.
-                    if (engine.raw.isNotEmpty() && !code.toChar().isLetterOrDigit() && !scope.matches(key)) {
-                        fail("Premature commit before $letter on ${layout.title}")
-                    }
-                    assertFalse(scope.matches(Any()))
-                    assertNull(engine.input(code.toChar()).commit)
-                }
-                assertFalse(scope.matches(key))
+                val group = layout.groups.single { letter in it }
+                val host = layout.hostCode(group)
+                assertTrue(Character.isLetterOrDigit(host.toChar()))
+                val code = GroupedKeys.engineCode(host, Keyboard18Style.label(group, true))
+                assertNull(engine.input(code.toChar()).commit)
             }
             assertEquals(5, engine.raw.length)
             val index = engine.candidates.indexOfFirst { it.text == "你好" }
@@ -30,20 +21,18 @@ class SmartReplyGroupedKeysTest {
         }
     }
 
-    @Test fun `native keys and other layouts keep host behavior even in nested calls`() {
-        val key = Any()
-        val layout = Keyboard18Keys
-        val code = layout.code("bn")
-        assertThrows(IllegalStateException::class.java) {
-            scope.dispatch(key, layout, code, "CHAR") {
-                for (other in listOf('a'.code, '1'.code, ','.code, '\''.code, -8, -2, -1, Keyboard14Keys.code("qw"))) {
-                    scope.dispatch(key, layout, other, "CHAR") { assertFalse(scope.matches(key)) }
-                }
-                scope.dispatch(key, layout, code, "BACKSPACE") { assertFalse(scope.matches(key)) }
-                assertTrue(scope.matches(key))
-                error("Interrupted dispatch")
+    @Test fun everyGroupSurvivesHostClassificationAndRoundTrips() {
+        val seen = mutableSetOf<Int>()
+        for (layout in GroupedKeys.all) for (group in layout.groups) {
+            val host = layout.hostCode(group)
+            assertTrue(seen.add(host))
+            assertTrue(Character.isLetterOrDigit(host.toChar()))
+            val label = Keyboard18Style.label(group, true)
+            assertEquals(layout.code(group), GroupedKeys.engineCode(host, label))
+            assertEquals(host, GroupedKeys.engineCode(host, host.toChar().toString()))
+            for (native in listOf(group.first().code, 39, 44, -8, -2, -1, layout.code(group))) {
+                assertEquals(native, GroupedKeys.engineCode(native, label))
             }
         }
-        assertFalse(scope.matches(key))
     }
 }

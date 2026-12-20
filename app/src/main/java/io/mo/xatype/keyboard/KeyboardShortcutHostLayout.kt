@@ -3,6 +3,7 @@ package io.mo.xatype.keyboard
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiField
+import io.mo.xatype.keyboard18.GroupedKeys
 import io.mo.xatype.keyboard18.Keyboard14Keys
 import io.mo.xatype.keyboard18.Keyboard18Keys
 
@@ -24,7 +25,7 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
         Boolean::class.javaPrimitiveType, Integer::class.java,
         *fields.drop(18).map { it.type }.toTypedArray())
     fun label(instance: Any) = fields[1].get(instance) as String
-    internal fun code(instance: Any) = fields[0].getInt(instance)
+    internal fun code(instance: Any) = GroupedKeys.engineCode(fields[0].getInt(instance), label(instance))
     internal fun kind(instance: Any) = (fields[5].get(instance) as Enum<*>).name
 
     internal fun placeholder(template: Any, weight: Float): Any {
@@ -80,7 +81,7 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
     }
     fun action(instance: Any, layout: KeyboardShortcutLayout): String? {
         if ((fields[5].get(instance) as Enum<*>).name != "CHAR") return null
-        val code = fields[0].getInt(instance)
+        val code = code(instance)
         if (layout == KeyboardShortcutLayout.T9) {
             val letters = label(instance).filterNot(Char::isWhitespace).lowercase()
             if (code !in '2'.code..'9'.code || KeyboardShortcuts.t9Letters[code.toChar()] != letters) return null

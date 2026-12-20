@@ -40,7 +40,25 @@ open class GroupedKeys(
     /** Group typed by [letter], also when the host reports the representative letter instead of the private code. */
     fun groupOf(code: Int): String? = group(code) ?: groups.firstOrNull { it.first() == code.toChar().lowercaseChar() }
 
+    // AI expression checks Character.isLetterOrDigit before dispatch, even before our
+    // engine sees the key. Fullwidth letters distinguish taps from ASCII popup choices.
+    // Keep the original private codes for engine input, saved positions and learning.
+    fun hostCode(group: String): Int =
+        (if (separatorKey) 'Ａ' else 'ａ').code + (group.first() - 'a')
+
     companion object {
+        fun engineCode(code: Int, label: String): Int {
+            val layout = when (code) {
+                in 'ａ'.code..'ｚ'.code -> Keyboard18Keys
+                in 'Ａ'.code..'Ｚ'.code -> Keyboard14Keys
+                else -> return code
+            }
+            val group = layout.groups.firstOrNull { layout.hostCode(it) == code } ?: return code
+            // A literal fullwidth character from a symbol panel must stay literal.
+            return if (label == Keyboard18Style.label(group, true) || label == Keyboard18Style.label(group))
+                layout.code(group) else code
+        }
+
         val all: List<GroupedKeys> get() = listOf(Keyboard18Keys, Keyboard14Keys)
         /** The layout owning a private-use group [code], or null for ordinary characters. */
         fun of(code: Int): GroupedKeys? = all.firstOrNull { it.group(code) != null }
