@@ -1,6 +1,10 @@
 package io.mo.xatype.ui
 
 import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
 import android.graphics.BitmapFactory
 import android.provider.OpenableColumns
 import android.text.InputFilter
@@ -9,6 +13,7 @@ import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.doOnNextLayout
 import androidx.core.widget.doAfterTextChanged
 import org.json.JSONObject
 import android.content.Intent
@@ -35,9 +40,19 @@ class ThemeStoreActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private lateinit var body: LinearLayout
     private lateinit var content: LinearLayout
-    private lateinit var search: AppCompatEditText
+    private var signedInUser by mutableStateOf(false)
+    private var search by mutableStateOf<AppCompatEditText?>(null)
+    private lateinit var pageHeader: View
     private val client by lazy { ThemeStoreClient(this) }
     private var query = ""
+    private data class Listing(val query: String, val sort: String)
+    private data class Position(val pages: Int, val y: Int)
+    private val positions = object : LinkedHashMap<Listing, Position>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Listing, Position>?) = size > 8
+    }
+    private var listingKey: Listing? = null
+    private var pageCount = 0
+    private var shelfIds = emptySet<String>()
     private var cursor: String? = null
     private var selected: String? = null
     private var loadJob: Job? = null
@@ -57,7 +72,7 @@ class ThemeStoreActivity : SettingsActivity() {
         val toolbar = Toolbar(this).apply {
             title = "主题商店"
             setTitleTextColor(style.primary)
-            setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+            setNavigationIcon(R.drawable.ic_arrow_back)
             navigationIcon?.setTint(style.primary)
             setNavigationContentDescription("返回")
             setNavigationOnClickListener { back() }
@@ -69,10 +84,18 @@ class ThemeStoreActivity : SettingsActivity() {
             setPadding(side, side, side, side)
         }
         scroll = NestedScrollView(this).apply { addView(body) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val stage = ComposeView(this).apply {
+            setContent {
+                StoreStage(scroll, search, sort, signedInUser, ::onBarHeight,
+                    ::back, ::submitSearch, ::chooseSort, ::navigate)
+            }
+        }
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         root.requestFocus()
-        SettingsWindow.applyPage(window, root, toolbar, onBack = ::back)
+        if (kit.miuiX) SettingsWindow.applyPage(window, root, toolbar, onBack = ::back)
+        else SettingsWindow.apply(window, root)
+        pageHeader = root.getChildAt(0)
         onBackPressedDispatcher.addCallback(this) { back() }
         draft.result.observe(this) { outcome ->
             if (outcome == null) return@observe
@@ -135,7 +158,7 @@ class ThemeStoreActivity : SettingsActivity() {
     private val inset get() = kit.dimen(R.dimen.space_lg)
     private val touch get() = kit.dimen(R.dimen.settings_touch_height)
     private lateinit var scroll: NestedScrollView
-    private var sort = "hot"
+    private var sort by mutableStateOf("hot")
     private var composing = false
     private val draft by lazy { ViewModelProvider(this)[ThemeSubmission::class.java] }
     private val chooseFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -213,7 +236,28 @@ class ThemeStoreActivity : SettingsActivity() {
         }
     }
 
-    private fun reset(id: String? = null) {
+    private var listTop = 0
+    private var listBottom = 0
+
+    // Compose measures the bars after the AndroidView. Apply changes outside that
+    // measure pass and reuse the last insets before laying out a cached list.
+    private fun onBarHeight(top: Boolean, height: Int) {
+        if (top) listTop = height else listBottom = height
+        body.post {
+            if (listingKey != null) body.setPadding(inset, listTop, inset, listBottom)
+        }
+    }
+
+    private fun reset(id: String? = null, listing: Boolean = false) {
+        listingKey?.let { key ->
+            if (pageCount > 0) positions[key] = Position(pageCount, scroll.scrollY)
+        }
+        listingKey = null
+        pageCount = 0
+        pageHeader.visibility = if (listing) View.GONE else View.VISIBLE
+        search = null
+        if (listing) body.setPadding(inset, listTop, inset, listBottom)
+        else body.setPadding(inset, inset, inset, inset)
         selected = id
         composing = false
         loadJob?.cancel()
@@ -224,62 +268,58 @@ class ThemeStoreActivity : SettingsActivity() {
             .hideSoftInputFromWindow(body.windowToken, 0)
     }
 
-    private fun search() {
-        query = search.text.toString().trim()
+    private fun submitSearch() {
+        query = search?.text?.toString()?.trim().orEmpty()
         showList()
+    }
+
+    private fun chooseSort(value: String) {
+        SettingsKit.tickHaptic(body)
+        if (sort == value) client.refreshList(query, sort)
+        sort = value
+        submitSearch()
+    }
+
+    private fun navigate(index: Int) {
+        when (index) {
+            0 -> { query = ""; sort = "hot"; showList() }
+            1 -> signedIn { query = ""; sort = "mine"; showList() }
+            2 -> signedIn { showSubmission() }
+            3 -> account()
+            4 -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ThemeStoreClient.SITE))) }
+                .onFailure { toast("无法打开浏览器") }
+        }
     }
 
     private fun showList(append: Boolean = false) {
         if (downloading || draft.busy) return
         if (!append) {
-            reset()
+            reset(listing = true)
+            listingKey = Listing(query, sort)
             cursor = null
-            val user = client.user
-            val tools = row()
-            tools.item(action(user?.optString("nickname") ?: "登录 / 注册") { account() }.apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, 1f)
-            tools.item(action("网页版") {
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ThemeStoreClient.SITE))) }
-                    .onFailure { toast("无法打开浏览器") }
-            })
-            tools.item(action("＋ 投稿", true) { signedIn { showSubmission() } }, 0.8f)
-            body.addView(tools)
+            shelfIds = emptySet()
+            signedInUser = client.user != null
             search = field("搜索主题或标签", 100, query).apply {
-                background = kit.rounded(R.color.surface_light, R.dimen.radius_lg)
+                background = null
+                setPadding(0, 0, 0, 0)
                 imeOptions = EditorInfo.IME_ACTION_SEARCH
                 setOnEditorActionListener { _, code, _ ->
-                    if (code == EditorInfo.IME_ACTION_SEARCH) { search(); true } else false
+                    if (code == EditorInfo.IME_ACTION_SEARCH) { submitSearch(); true } else false
                 }
             }
-            body.addView(row().apply {
-                setPadding(0, inset, 0, gap)
-                item(search, 1f)
-                item(action("搜索") { search() })
-            })
-            val tabs = row()
-            for ((key, title) in mapOf("hot" to "热门", "latest" to "最新", "likes" to "高赞", "mine" to "我的投稿")) {
-                tabs.item(action(title, sort == key) {
-                    val select = {
-                        SettingsKit.tickHaptic(body)
-                        sort = key
-                        search()
-                    }
-                    if (key == "mine") signedIn(select) else select()
-                }.apply { if (sort != key) background = kit.selectableBackground() }, if (key == "mine") 1.6f else 1f)
-            }
-            body.addView(tabs)
             body.addView(content)
         } else content.removeViewAt(content.childCount - 1)
-        val progress = kit.sectionHeader("正在加载…")
-        content.addView(progress)
         val next = cursor
         val filter = sort
         val keyword = query
+        val cached = client.cachedList(keyword, next, filter)
+        val position = if (!append && cached != null) positions[listingKey] else null
+        val progress = if (cached == null) kit.sectionHeader("正在加载…").also { content.addView(it) } else null
         loadJob = lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { client.list(keyword, next, filter) } }
-            content.removeView(progress)
+            val result = if (cached != null) Result.success(cached) else withContext(Dispatchers.IO) {
+                runCatching { client.list(keyword, next, filter) }
+            }
+            if (progress != null) content.removeView(progress)
             result.onSuccess { page ->
                 cursor = page.nextCursor
                 if (!append && page.themes.isEmpty()) {
@@ -289,18 +329,103 @@ class ThemeStoreActivity : SettingsActivity() {
                         else -> "暂无主题，点此刷新"
                     }) {
                         if (query.isEmpty() && sort == "mine") showSubmission()
-                        else { query = ""; showList() }
+                        else { client.refreshList(query, sort); query = ""; showList() }
                     })
                 }
-                page.themes.forEach { theme ->
-                    val card = panel(content)
-                    addPreview(card, theme.previews.firstOrNull())
-                    metadata(card, theme)
-                    card.foreground = kit.selectableBackground()
-                    card.setOnClickListener { showDetail(theme.id) }
+                if (!append && filter == "hot" && keyword.isEmpty() && page.themes.size > 6) {
+                    showRecommendations(page.themes)
+                } else {
+                    showGallery(page.themes.filterNot { it.id in shelfIds },
+                        single = !append && cursor == null && page.themes.size == 1)
+                }
+                pageCount++
+                if (position != null) {
+                    while (pageCount < position.pages) {
+                        val more = client.cachedList(keyword, cursor ?: break, filter) ?: break
+                        showGallery(more.themes.filterNot { it.id in shelfIds })
+                        cursor = more.nextCursor
+                        pageCount++
+                    }
+                    val restored = content
+                    scroll.doOnNextLayout {
+                        if (content === restored) scroll.scrollTo(0, position.y)
+                    }
                 }
                 if (cursor != null) content.addView(action("加载更多") { showList(true) })
             }.onFailure { failure(content, it) { showList(append) } }
+        }
+    }
+
+    private suspend fun showRecommendations(themes: List<ThemeStoreClient.Theme>) {
+        val top = themes.take(6)
+        showGallery(top)
+        val latest = (client.cachedList("", null, "latest")?.themes ?: withContext(Dispatchers.IO) {
+            runCatching { client.list("", null, "latest").themes }.getOrDefault(emptyList())
+        }).filterNot { item -> top.any { it.id == item.id } }.take(6)
+        shelfIds = latest.map { it.id }.toSet()
+        val remaining = themes.drop(6).filterNot { it.id in shelfIds }
+        if (latest.isNotEmpty()) {
+            content.addView(row().apply {
+                item(kit.label("上新专区", 18f, R.color.text_primary, true), 1f)
+                item(action("查看更多  ›") { chooseSort("latest") }.apply {
+                    background = kit.selectableBackground()
+                    setTextColor(kit.color(R.color.text_secondary))
+                })
+            })
+            showGallery(latest)
+            if (remaining.isNotEmpty() || cursor != null) {
+                content.addView(kit.label("更多主题", 18f, R.color.text_primary, true).apply {
+                    setPadding(0, gap, 0, inset)
+                })
+            }
+        }
+        showGallery(remaining)
+    }
+
+    private fun showGallery(themes: List<ThemeStoreClient.Theme>, single: Boolean = false) {
+        val columns = when {
+            single -> 1
+            resources.configuration.screenWidthDp >= 720 -> 6
+            else -> 3
+        }
+        themes.chunked(columns).forEach { group ->
+            val line = row().apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL }
+            content.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = inset })
+            group.forEach { theme ->
+                val tile = column()
+                if (single) line.addView(tile, LinearLayout.LayoutParams(
+                    minOf(kit.dp(420), resources.displayMetrics.widthPixels - 2 * inset), -2))
+                else line.item(tile, 1f)
+                val preview = object : androidx.appcompat.widget.AppCompatImageView(this) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        val w = MeasureSpec.getSize(widthMeasureSpec)
+                        setMeasuredDimension(w, if (single) w else w * 4 / 3)
+                    }
+                }.apply {
+                    background = kit.rounded(R.color.surface_light, R.dimen.radius_lg)
+                    clipToOutline = true
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageResource(R.drawable.ic_shape_keyboard)
+                }
+                tile.addView(preview, LinearLayout.LayoutParams(-1, -2))
+                theme.previews.firstOrNull()?.let { loadPreview(preview, it, !single) }
+                tile.addView(kit.label(theme.title, 15f, R.color.text_primary).apply {
+                    setPadding(gap, gap, gap, 0)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                if (theme.status != "approved") {
+                    val status = when (theme.status) {
+                        "pending" -> "审核中"
+                        "rejected" -> "已退回  ${theme.reason}"
+                        else -> "已下架"
+                    }
+                    tile.addView(kit.label(status, 13f, R.color.text_secondary))
+                }
+                tile.foreground = kit.selectableBackground()
+                tile.setOnClickListener { showDetail(theme.id) }
+            }
+            repeat(columns - group.size) { line.item(View(this), 1f) }
         }
     }
 
@@ -327,11 +452,13 @@ class ThemeStoreActivity : SettingsActivity() {
         if (downloading) return
         reset(id)
         body.addView(content)
-        val progress = kit.sectionHeader("正在加载…")
-        content.addView(progress)
+        val cached = client.cachedDetail(id)
+        val progress = if (cached == null) kit.sectionHeader("正在加载…").also { content.addView(it) } else null
         loadJob = lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { client.detail(id) } }
-            content.removeView(progress)
+            val result = if (cached != null) Result.success(cached) else withContext(Dispatchers.IO) {
+                runCatching { client.detail(id) }
+            }
+            if (progress != null) content.removeView(progress)
             result.onSuccess { theme ->
                 val card = panel(content)
                 theme.previews.forEach { addPreview(card, it) }
@@ -423,12 +550,14 @@ class ThemeStoreActivity : SettingsActivity() {
     }
 
     private fun loadComments(id: String, parent: LinearLayout, cursor: String?) {
-        val loading = kit.sectionHeader("正在加载评论…", true)
-        parent.addView(loading)
+        val cached = client.cachedComments(id, cursor)
+        val loading = if (cached == null) kit.sectionHeader("正在加载评论…", true).also { parent.addView(it) } else null
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { client.comments(id, cursor) } }
+            val result = if (cached != null) Result.success(cached) else withContext(Dispatchers.IO) {
+                runCatching { client.comments(id, cursor) }
+            }
             if (selected != id || parent.parent !== content) return@launch
-            parent.removeView(loading)
+            if (loading != null) parent.removeView(loading)
             result.onSuccess { page ->
                 val items = page.getJSONArray("items")
                 if (cursor == null && items.length() == 0) parent.addView(kit.sectionHeader("暂无评论", true))
@@ -590,9 +719,16 @@ class ThemeStoreActivity : SettingsActivity() {
             clipToOutline = true
         }
         parent.addView(image, LinearLayout.LayoutParams(-1, -2))
+        loadPreview(image, path, false)
+    }
+
+    private fun loadPreview(image: ImageView, path: String, thumbnail: Boolean) {
+        val owner = content
         lifecycleScope.launch {
-            val bitmap = withContext(Dispatchers.IO) { runCatching { client.preview(path) }.getOrNull() }
-            if (bitmap != null && image.isAttachedToWindow) {
+            val bitmap = client.cachedPreview(path, thumbnail) ?: withContext(Dispatchers.IO) {
+                runCatching { client.preview(path, thumbnail) }.getOrNull()
+            }
+            if (bitmap != null && owner === content) {
                 image.setImageBitmap(bitmap)
                 image.visibility = View.VISIBLE
             }

@@ -17,6 +17,22 @@ internal class ThemeStoreClient(context: Context) {
     companion object {
         const val HOST = "xatype.taiofsw.online"
         const val SITE = "https://$HOST"
+        private const val DATA_TTL = 120_000L
+        private const val IMAGE_TTL = 30 * 60_000L
+        private val pages = StoreCache<ListKey, Page>(32, DATA_TTL)
+        private val details = StoreCache<String, Theme>(24, DATA_TTL)
+        private val discussions = StoreCache<String, JSONObject>(12, 60_000L)
+        private val images = StoreCache<String, ByteArray>(6 * 1024 * 1024, IMAGE_TTL, { it.size })
+        private val bitmaps = StoreCache<Pair<String, Boolean>, Bitmap>(
+            12 * 1024 * 1024, IMAGE_TTL, { it.allocationByteCount }
+        )
+
+        private fun invalidateData() {
+            pages.clear()
+            details.clear()
+            discussions.clear()
+        }
+
         private val refreshLock = Any()
         private val sessionLock = Any()
         const val MAX_PACKAGE = 3 * 1024 * 1024
@@ -42,8 +58,20 @@ internal class ThemeStoreClient(context: Context) {
     )
     data class Page(val themes: List<Theme>, val nextCursor: String?)
 
-    fun list(query: String, cursor: String?, sort: String): Page {
-        val path = "/api/v1/themes?limit=12&sort=$sort&mine=${if (sort == "mine") 1 else 0}&q=${Uri.encode(query)}" +
+    private data class ListKey(val query: String, val cursor: String?, val sort: String)
+
+    fun cachedList(query: String, cursor: String?, sort: String) = pages.peek(ListKey(query, cursor, sort))
+
+    fun refreshList(query: String, sort: String) {
+        pages.removeMatching { it.query == query && it.sort == sort }
+    }
+
+    fun list(query: String, cursor: String?, sort: String): Page =
+        pages.get(ListKey(query, cursor, sort)) { fetchList(query, cursor, sort) }
+
+    private fun fetchList(query: String, cursor: String?, sort: String): Page {
+        val order = if (sort == "featured") "hot" else sort
+        val path = "/api/v1/themes?limit=12&sort=$order&featured=${if (sort == "featured") 1 else 0}&mine=${if (sort == "mine") 1 else 0}&q=${Uri.encode(query)}" +
             (cursor?.let { "&cursor=${Uri.encode(it)}" } ?: "")
         val data = json(path)
         val items = data.getJSONArray("items")
@@ -51,9 +79,11 @@ internal class ThemeStoreClient(context: Context) {
             data.optString("nextCursor").takeUnless { data.isNull("nextCursor") || it.isBlank() })
     }
 
+    fun cachedDetail(id: String) = details.peek(id)
+
     fun detail(id: String): Theme {
         require(themeId.matches(id)) { "主题链接无效" }
-        return parseTheme(json("/api/v1/themes/$id"))
+        return details.get(id) { parseTheme(json("/api/v1/themes/$id")) }
     }
 
     private fun parseTheme(data: JSONObject): Theme {
@@ -69,10 +99,24 @@ internal class ThemeStoreClient(context: Context) {
             }.orEmpty(), data.optString("status"), if (data.isNull("rejectReason")) "" else data.getString("rejectReason"))
     }
 
-    fun preview(path: String): Bitmap? {
+    fun cachedPreview(path: String, thumbnail: Boolean) = bitmaps.peek(path to thumbnail)
+
+    fun preview(path: String, thumbnail: Boolean = false): Bitmap =
+        bitmaps.get(path to thumbnail) { decodePreview(path, thumbnail) }
+
+    private fun decodePreview(path: String, thumbnail: Boolean): Bitmap {
         require(path.startsWith("/api/v1/previews/"))
-        val bytes = request(path, 512 * 1024)
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bytes = images.get(path) { request(path, 512 * 1024) }
+        val options = BitmapFactory.Options()
+        if (thumbnail) {
+            options.inSampleSize = 1
+            options.inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            options.inJustDecodeBounds = false
+            val edge = maxOf(options.outWidth, options.outHeight)
+            while (edge / options.inSampleSize > 640) options.inSampleSize *= 2
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("预览图无效")
     }
 
     fun download(id: String): AppearanceSchemeFile.Document {
@@ -86,7 +130,7 @@ internal class ThemeStoreClient(context: Context) {
         require(bytes.size == size) { "主题包下载不完整" }
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         require(hash.equals(ticket.getString("sha256"), ignoreCase = true)) { "主题包校验失败" }
-        return AppearanceSchemeFile.read(app, bytes.inputStream())
+        return AppearanceSchemeFile.read(app, bytes.inputStream()).also { invalidateData() }
     }
 
     private val sessionFile = File(app.noBackupFilesDir, "store-session.json")
@@ -112,12 +156,12 @@ internal class ThemeStoreClient(context: Context) {
     fun authenticate(username: String, password: String, register: Boolean) {
         val route = if (register) "register" else "login"
         val tokens = post("/api/v1/auth/$route", JSONObject().put("username", username).put("password", password))
-        synchronized(sessionLock) { save(tokens) }
+        synchronized(sessionLock) { save(tokens); invalidateData() }
     }
 
     fun logout() {
         val previous = synchronized(sessionLock) {
-            session.also { AtomicFile(sessionFile).delete() }
+            session.also { AtomicFile(sessionFile).delete(); invalidateData() }
         } ?: return
         post("/api/v1/auth/logout", JSONObject().put("refreshToken", previous.getString("refreshToken")))
     }
@@ -133,8 +177,10 @@ internal class ThemeStoreClient(context: Context) {
                 post("/api/v1/auth/refresh", JSONObject().put("refreshToken", refresh))
             } catch (e: StoreError) {
                 synchronized(sessionLock) {
-                    if (e.status in listOf(401, 403) && session?.optString("refreshToken") == refresh)
+                    if (e.status in listOf(401, 403) && session?.optString("refreshToken") == refresh) {
                         AtomicFile(sessionFile).delete()
+                        invalidateData()
+                    }
                 }
                 throw e
             }
@@ -146,19 +192,26 @@ internal class ThemeStoreClient(context: Context) {
         }
     }
 
-    fun like(id: String) = json("/api/v1/themes/$id/like", "POST")
+    fun like(id: String) = json("/api/v1/themes/$id/like", "POST").also { invalidateData() }
 
-    fun comments(id: String, cursor: String?) =
-        json("/api/v1/themes/$id/comments?limit=15&cursor=" + Uri.encode(cursor ?: "0"))
+    private fun commentsPath(id: String, cursor: String?) =
+        "/api/v1/themes/$id/comments?limit=15&cursor=" + Uri.encode(cursor ?: "0")
+
+    fun cachedComments(id: String, cursor: String?) = discussions.peek(commentsPath(id, cursor))
+
+    fun comments(id: String, cursor: String?): JSONObject {
+        val path = commentsPath(id, cursor)
+        return discussions.get(path) { json(path) }
+    }
 
     fun comment(id: String, content: String, parent: String?) =
-        post("/api/v1/themes/$id/comments", JSONObject().put("content", content).put("parentId", parent))
+        post("/api/v1/themes/$id/comments", JSONObject().put("content", content).put("parentId", parent)).also { invalidateData() }
 
-    fun deleteComment(id: String) = json("/api/v1/comments/$id", "DELETE")
+    fun deleteComment(id: String) = json("/api/v1/comments/$id", "DELETE").also { invalidateData() }
 
     fun submit(upload: ThemeUpload): JSONObject {
         val bytes = request("/api/v1/themes", 1024 * 1024, "POST", upload.contentType) { upload.write(it) }
-        return response(bytes)
+        return response(bytes).also { invalidateData() }
     }
 
     private fun post(path: String, body: JSONObject) =
