@@ -16,7 +16,6 @@ internal class SmartReplyInlinePinyin(loader: ClassLoader, private val engine: H
     private val hostLoader = loader
     private val ime = type("com.mi.ime.MiInputMethodService")
     private val host = ime.imeMethod("getSmartReplyInputHost")
-    private val active = host.returnType.getMethod("a")
     private val panel = ime.imeMethod("getSmartReplyInput")
     private val flow = panel.returnType.getDeclaredField("a").apply { isAccessible = true }
     private val read = flow.type.getMethod("getValue")
@@ -54,9 +53,11 @@ internal class SmartReplyInlinePinyin(loader: ClassLoader, private val engine: H
     }
 
     private fun refresh(service: InputMethodService, sender: Any?, session: Any?, result: Any?) {
+        // On 21788 fm2.a() is false even while typing in AI Expression. Match the
+        // service's AI host here and the exact editor value in the render hook.
         val expected = host.invoke(service) ?: return
         if (sender !== expected) return
-        if (session == null || result == null || active.invoke(sender) != true ||
+        if (session == null || result == null ||
             !ConfigManager.isInlinePinyinEnabled()) return clear()
         val letters = InlinePinyinLogic.candidate(expected, sender, (mode.invoke(session) as Enum<*>).name,
             engine.composingOf(result))
