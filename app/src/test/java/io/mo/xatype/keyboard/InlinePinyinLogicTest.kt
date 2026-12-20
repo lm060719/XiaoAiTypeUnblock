@@ -7,6 +7,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InlinePinyinLogicTest {
+    @Test fun panelPreviewReplacesOnlyTheSelectionAndTracksBackspace() {
+        fun range(a: Int, b: Int = a) = (a.toLong() shl 32) or b.toLong()
+        val text = "🙂你好"
+        assertEquals("🙂ni'hao你好" to range(8), InlinePinyinLogic.preview(text, range(2), "ni'hao"))
+        assertEquals("🙂n你好" to range(3), InlinePinyinLogic.preview(text, range(2), "n"))
+        assertEquals("🙂ni" to range(4), InlinePinyinLogic.preview(text, range(4, 2), "ni"))
+        for (s in listOf("", "你好", "A", "1")) assertEquals(null, InlinePinyinLogic.preview(text, 0, s))
+        assertEquals(null, InlinePinyinLogic.preview(text, range(5), "ni"))
+    }
+
     @Test fun pinyinLikeAcceptsLowercaseSequencesAndSeparatorsOnly() {
         assertTrue(InlinePinyinLogic.isPinyinLike("nihao"))
         assertTrue(InlinePinyinLogic.isPinyinLike("ni'hao"))

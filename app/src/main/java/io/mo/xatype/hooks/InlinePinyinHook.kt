@@ -12,6 +12,8 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.compat.TargetCompatibility
+import io.mo.xatype.compat.TargetGeneration
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiMethod
@@ -34,6 +36,8 @@ object InlinePinyinHook {
     private val service get() = serviceRef?.get()
     @Volatile private var session: InlinePinyinSession<InputConnection>? = null
 
+    private var smartReply: SmartReplyInlinePinyin? = null
+
     private class Source(loader: ClassLoader) {
         private val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_ENGINE, HostSymbols.KEYBOARD_ACTIONS)
         val engine = HostEngine(abi)
@@ -47,6 +51,11 @@ object InlinePinyinHook {
 
     fun install(module: XposedInterface, loader: ClassLoader) {
         val source = Source(loader)
+        if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) {
+            runCatching {
+                smartReply = SmartReplyInlinePinyin(loader, source.engine).also { it.install(module) { service } }
+            }.onFailure { XposedUtils.logError(module, "AI inline pinyin unavailable", it) }
+        }
         fun lifecycle(name: String, vararg params: Class<*>, action: (InputMethodService, Any?) -> Unit) {
             val method = InputMethodService::class.java.getDeclaredMethod(name, *params)
             module.hook(method).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept { chain ->
@@ -105,6 +114,7 @@ object InlinePinyinHook {
 
     private fun end(ime: InputMethodService, clear: Boolean = true) {
         if (service !== ime) return
+        runCatching { smartReply?.clear() }
         // Never carry cleanup over a focus boundary, even if Android reuses a wrapper.
         if (clear) synchronized(lock) { session?.clear() }?.let(::applyWrite)
         synchronized(lock) {

@@ -67,6 +67,17 @@ object InlinePinyinLogic {
     inline fun interceptClear(enqueue: () -> Boolean, proceed: () -> Any?): Any? =
         if (enqueue()) true else proceed()
 
+    /** Compose TextRange packs two UTF-16 offsets, including backwards selections. */
+    fun preview(text: String, selection: Long, letters: String): Pair<String, Long>? {
+        if (!isPinyinLike(letters)) return null
+        val start = (selection shr 32).toInt()
+        val end = selection.toInt()
+        if (start !in 0..text.length || end !in 0..text.length) return null
+        val left = minOf(start, end)
+        val cursor = (left + letters.length).toLong()
+        return text.replaceRange(left, maxOf(start, end), letters) to ((cursor shl 32) or cursor)
+    }
+
     /** Only the IME's main engine callback may publish text, never UI or relay events. */
     fun candidate(main: Any?, sender: Any?, mode: String?, composing: String): String? {
         if (main == null || sender !== main || (mode != "PINYIN" && mode != "T9")) return null
