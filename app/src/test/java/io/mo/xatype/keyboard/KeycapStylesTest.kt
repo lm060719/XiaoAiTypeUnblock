@@ -6,6 +6,16 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun roundedSidebarReplacesNativePanelEvenWithoutCandidates() {
+        val plain = KeycapStyles()
+        val rounded = plain.with(KeycapStyles.SIDEBAR, KeycapStyle(shape = KeycapShape()))
+        assertEquals(false, plain.useSidebarPanel(hasCandidates = false))
+        assertTrue(rounded.useSidebarPanel(hasCandidates = false))
+        assertTrue(rounded.useSidebarPanel(hasCandidates = true))
+        assertEquals(KeycapShape(), rounded.sidebarPanel.shape)
+    }
+
+    @Test
     fun sidebarOverridesOnlyT9PunctuationAndKeepsCandidateBackground() {
         val id = checkNotNull(KeycapKeys.t9SidebarId('，'.code))
         val old = KeycapStyle(background = KeycapBackground(KeycapFill.CLEAR))

@@ -96,7 +96,7 @@ internal object KeycapStyleHook {
     }
 
     private class SidebarRender(val style: KeycapStyle, val bitmap: Any?, val surface: Int, val text: Int,
-                                val themed: Boolean, val native: Int, val outline: Float, val caption: String, val icon: Any?, val row: Int) {
+                                val themed: Boolean, val native: Int, val outline: Float, val caption: String, val icon: Any?, val row: Int, val panelOwnsFill: Boolean) {
         var attached = false
     }
 
@@ -178,6 +178,11 @@ internal object KeycapStyleHook {
 
         fun imageCache(composer: Any): Images = images ?: Images(bridge.view(composer), bridge).also { images = it }
 
+        val sidebarPanel = HostSymbols.method(HostSymbols.T9_SIDEBAR_PANEL)?.takeIf {
+            it.parameterTypes[0] == bridge.modifier && it.parameterTypes[1] == palette &&
+                it.parameterTypes[12] == abi.type("s0.p")
+        }
+
         fun sidebarStyle(style: KeycapStyle, styles: KeycapStyles, colors: Any, composer: Any, caption: String = ""): SidebarRender {
             val base = KeyboardThemeRuntime.colors().base
             val native = paletteColor(colors, "keyBackgroundSpecial")
@@ -186,7 +191,8 @@ internal object KeycapStyleHook {
                 if (styles.artwork == null) native else base, paletteColor(colors, "keyTextColor"),
                 styles.artwork != null || !style.empty, native, bridge.view(composer).resources.displayMetrics.density,
                 caption, imageCache(composer).state(resolved.label?.icon),
-                if (styles.continuousSidebar) KeycapKeys.t9Sidebar.indexOfFirst { it.label == caption } else -1)
+                if (styles.continuousSidebar && sidebarPanel == null) KeycapKeys.t9Sidebar.indexOfFirst { it.label == caption } else -1,
+                caption.isNotEmpty() && styles.continuousSidebar && sidebarPanel != null)
         }
 
         fun renderSidebar(render: SidebarRender, proceed: () -> Any?): Any? {
@@ -273,14 +279,11 @@ internal object KeycapStyleHook {
             }
             module.deoptimize(renderer)
         }
-        HostSymbols.method(HostSymbols.T9_SIDEBAR_PANEL)?.takeIf {
-            it.parameterTypes[0] == bridge.modifier && it.parameterTypes[1] == palette &&
-                it.parameterTypes[12] == abi.type("s0.p")
-        }?.let { panel ->
+        sidebarPanel?.let { panel ->
             module.hook(panel).intercept { chain ->
-                if (!ConfigManager.isStyleEnabled() || layout() != KeycapLayout.T9 ||
-                    (chain.getArg(5) as List<*>).isEmpty()) return@intercept chain.proceed()
+                if (!ConfigManager.isStyleEnabled() || layout() != KeycapLayout.T9) return@intercept chain.proceed()
                 val styles = KeyboardThemeRuntime.styles()
+                if (!styles.useSidebarPanel((chain.getArg(5) as List<*>).isNotEmpty())) return@intercept chain.proceed()
                 val panelStyle = styles.sidebarPanel
                 if (panelStyle.empty && styles.artwork == null) return@intercept chain.proceed()
                 val colors = chain.getArg(1)!!
@@ -425,7 +428,7 @@ internal object KeycapStyleHook {
             if ((bitmap != null || cell.themed) && !bounds.isEmpty) {
                 val canvas = bridge.hostCanvas(scope)
                 if (cell.row >= 0) drawing.sidebarFill(canvas, bounds, cell.row, cell.style, bitmap, cell.native)
-                else {
+                else if (!cell.panelOwnsFill) {
                     drawing.geometry(bounds, cell.style.shape, 0f)
                     drawing.fill(canvas, cell.style.background, bitmap, cell.native)
                 }

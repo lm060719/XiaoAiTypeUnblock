@@ -176,6 +176,9 @@ internal data class KeycapStyles(
 
     val continuousSidebar get() = get(SIDEBAR).let { it.background != null || it.shape != null }
 
+    // With no candidates the host shows scrollable punctuation over the same panel.
+    fun useSidebarPanel(hasCandidates: Boolean) = hasCandidates || continuousSidebar
+
     private fun joinT9SidebarSlices(): KeycapBackground? {
         val backgrounds = KeycapKeys.t9Sidebar.map { key ->
             styles[KeycapKeys.t9SidebarId(key.id)]?.background ?: return null
