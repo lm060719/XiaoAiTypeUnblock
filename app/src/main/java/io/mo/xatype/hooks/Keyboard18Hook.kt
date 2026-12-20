@@ -11,6 +11,8 @@ import android.os.Looper
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
+import io.mo.xatype.compat.TargetCompatibility
+import io.mo.xatype.compat.TargetGeneration
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
@@ -30,6 +32,7 @@ import io.mo.xatype.keyboard18.Keyboard18HostLayout
 import io.mo.xatype.keyboard18.Pinyin18Entry
 import io.mo.xatype.keyboard.ShuangpinScheme
 import io.mo.xatype.keyboard18.GroupedKeys
+import io.mo.xatype.keyboard18.SmartReplyGroupedKeys
 import io.mo.xatype.keyboard18.Keyboard14Keys
 import io.mo.xatype.keyboard18.Keyboard18Keys
 import io.mo.xatype.keyboard18.Keyboard18Store
@@ -265,6 +268,32 @@ object Keyboard18Hook {
             }.getOrDefault(original)
         }
         module.deoptimize(layoutFactory)
+        // 21788 checks for punctuation before calling the normal key handler.
+        // Keep the optional adapter independent of the main keyboard hooks.
+        if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) {
+            runCatching {
+                // Both key handlers take the same R8-narrowed ContinuationImpl (ej0).
+                val dispatch = Class.forName("xa4", false, loader).getDeclaredMethod(
+                    "E", hostService, keyClass, Map::class.java, keys.handler.parameterTypes.last())
+                val punctuation = Class.forName("da5", false, loader).getDeclaredMethod("i0", keyClass)
+                require(dispatch.returnType == Any::class.java && punctuation.returnType == Boolean::class.javaPrimitiveType)
+                require(listOf(dispatch, punctuation).all { java.lang.reflect.Modifier.isStatic(it.modifiers) })
+
+                val scope = SmartReplyGroupedKeys()
+                module.hook(punctuation).intercept { chain ->
+                    if (scope.matches(chain.getArg(0))) false else chain.proceed()
+                }
+                module.deoptimize(dispatch)
+                module.hook(dispatch).intercept { chain ->
+                    val key = chain.getArg(1)
+                    val layout = active?.dictionary?.keys
+                    if (key == null || layout == null) return@intercept chain.proceed()
+                    scope.dispatch(key, layout, codeField.getInt(key), (kindField.get(key) as Enum<*>).name) {
+                        chain.proceed()
+                    }
+                }
+            }.onFailure { XposedUtils.logError(module, "Smart reply grouped-key adapter unavailable", it) }
+        }
         // Optional presentation hooks must not prevent the input engine from installing.
         runCatching { Keyboard18HostAppearance(layouts).install(module, loader) }.onFailure {
             HostSymbols.markUnavailable(HostSymbols.KEYBOARD_LETTER_APPEARANCE, it)

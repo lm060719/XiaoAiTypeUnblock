@@ -12,6 +12,8 @@ class Keyboard14EngineTest {
     }.joinToString("")
     private fun engine() = Keyboard18Engine(dictionary)
 
+    @Test fun `smart reply keeps nihao in one composition`() = SmartReplyGroupedKeysTest.checkNihao(engine())
+
     @Test fun `layout pairs every letter exactly once in five five four rows`() {
         assertEquals(listOf(5, 5, 4), Keyboard14Keys.rows.map { it.size })
         assertEquals(('a'..'z').toList(), Keyboard14Keys.groups.joinToString("").toList().sorted())

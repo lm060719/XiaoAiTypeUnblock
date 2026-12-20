@@ -12,6 +12,8 @@ class Keyboard18EngineTest {
     private fun grouped(vararg groups: String) = groups.joinToString("") { Keyboard18Keys.code(it).toChar().toString() }
     private fun engine() = Keyboard18Engine(dictionary)
 
+    @Test fun `smart reply keeps nihao in one composition`() = SmartReplyGroupedKeysTest.checkNihao(engine())
+
     @Test fun `why is offered for the correct grouped initials and can be committed`() {
         val engine = engine()
         engine.inputText(grouped("we", "sd", "m"))
