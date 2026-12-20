@@ -255,7 +255,12 @@ internal class ThemeStoreClient(context: Context) {
                     connection.errorStream?.bufferedReader()?.use { JSONObject(it.readText()) }
                         ?.optJSONObject("error")?.optString("message")
                 }.getOrNull()
-                throw StoreError(status, message ?: "请求失败 ($status)")
+                val fallback = if (status == 413 && method == "POST" && path == "/api/v1/themes") {
+                    "投稿内容过大，请压缩主题包或减少预览图。主题包最大 3 MB，每张预览图最大 5 MB，总计不超过 25 MB。"
+                } else {
+                    "请求失败 ($status)"
+                }
+                throw StoreError(status, message?.takeIf { it.isNotBlank() } ?: fallback)
             }
             return connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
