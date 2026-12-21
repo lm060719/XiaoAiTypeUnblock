@@ -276,7 +276,8 @@ class AppearancePage(
             },
             Option("边缘高光", Focus.RIM, {
                 val level = stylePrefs().getInt(ConfigManager.KEY_RIM_HIGHLIGHT, 0)
-                val light = GlassRim.LIGHT_NAMES[stylePrefs().getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(0, 2)]
+                val light = if (stylePrefs().getInt(ConfigManager.KEY_RIM_POINT, -1) >= 0) "自由光源"
+                    else GlassRim.LIGHT_NAMES[stylePrefs().getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(0, 2)]
                 Summary(if (level > 0) "$level% · $light" else "关闭")
             }, ::buildRimPanel),
             Option("背景类型", Focus.BACKGROUND, {
@@ -678,9 +679,9 @@ class AppearancePage(
             level = it
             stylePrefs().edit().putInt(ConfigManager.KEY_RIM_HIGHLIGHT, it).apply()
         }
-        config.addView(kit.choiceRow("光源方向", R.drawable.ic_nav_palette, null, GlassRim.LIGHT_NAMES,
-            { stylePrefs().getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(GlassRim.LIGHT_NAMES.indices) }) { direction ->
-            stylePrefs().edit().putInt(ConfigManager.KEY_RIM_LIGHT, direction).apply()
+        config.addView(kit.navRow("重置光源位置") {
+            stylePrefs().edit().putInt(ConfigManager.KEY_RIM_POINT, -1)
+                .putInt(ConfigManager.KEY_RIM_LIGHT, 0).apply()
         })
     }
 
@@ -756,6 +757,9 @@ class AppearancePage(
     // ------------------------------------------------------- floating preview
 
     private fun initFloatingPreview() {
+        preview.onLightChanged = { point ->
+            stylePrefs().edit().putInt(ConfigManager.KEY_RIM_POINT, point).apply()
+        }
         floating = root.findViewById(R.id.floatingPreview)
         sizeButton = root.findViewById(R.id.btnPreviewSize)
         collapseButton = root.findViewById(R.id.btnPreviewCollapse)
@@ -955,7 +959,8 @@ class AppearancePage(
             keyPopupSelected = color(ConfigManager.KEY_KEY_POPUP_SELECTED),
             keyPopupText = color(ConfigManager.KEY_KEY_POPUP_TEXT),
             rimHighlight = p.getInt(ConfigManager.KEY_RIM_HIGHLIGHT, 0).coerceIn(0, 100),
-            rimLight = p.getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(0, 2)
+            rimLight = p.getInt(ConfigManager.KEY_RIM_LIGHT, 0).coerceIn(0, 2),
+            rimPoint = p.getInt(ConfigManager.KEY_RIM_POINT, -1)
         )
     }
 

@@ -114,6 +114,7 @@ object ConfigManager {
     const val DEFAULT_SCRIM_OPACITY = 35
     // Specular rim along the keyboard card edge, per profile. 0 turns it off.
     const val KEY_RIM_HIGHLIGHT = "pref_rim_highlight" // 0 to 100
+    const val KEY_RIM_POINT = "pref_rim_point"
     const val KEY_RIM_LIGHT = "pref_rim_light" // Light direction: 0 upper left, 1 top, 2 upper right
 
     /** The settings app notifies this URI after every write to the settings file. */
@@ -471,6 +472,7 @@ object ConfigManager {
     fun getScrimColor() = string(KEY_SCRIM_COLOR)
     fun getScrimOpacity() = int(KEY_SCRIM_OPACITY)
     fun getRimHighlight() = int(KEY_RIM_HIGHLIGHT)
+    fun getRimPoint() = int(KEY_RIM_POINT)
     fun getRimLight() = int(KEY_RIM_LIGHT)
 
     fun getLocalPrefs(context: Context): SharedPreferences {

@@ -3,6 +3,8 @@ package io.mo.xatype.hooks
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -12,6 +14,7 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import io.mo.xatype.config.ConfigManager
 import kotlin.math.cos
+import kotlin.math.roundToInt
 
 /**
  * A thin specular rim on the keyboard card, like the edge of a glass panel
@@ -38,6 +41,23 @@ internal object GlassRim {
         else -> LIGHT_ANGLE
     }
 
+    // Store both axes atomically, in thousandths of the keyboard bounds. -1 keeps legacy lighting.
+    data class Point(val x: Float, val y: Float) {
+        fun encode() = (x.coerceIn(0f, 1f) * 1000).roundToInt() * 1001 +
+            (y.coerceIn(0f, 1f) * 1000).roundToInt()
+
+        companion object {
+            fun decode(value: Int): Point? = if (value in 0..1002000)
+                Point((value / 1001) / 1000f, (value % 1001) / 1000f) else null
+
+            fun initial(direction: Int) = Point(when (direction) {
+                1 -> 0.5f
+                2 -> 0.85f
+                else -> 0.15f
+            }, 0f)
+        }
+    }
+
     private const val AMBIENT = 0.13f
     private const val COUNTER_REFLECTION = 0.4f
 
@@ -61,7 +81,8 @@ internal object GlassRim {
         val roundBottom: Boolean,
         val surfaceDark: Boolean,
         val density: Float,
-        val lightAngle: Float = LIGHT_ANGLE
+        val lightAngle: Float = LIGHT_ANGLE,
+        val point: Point? = null
     )
 
     /** White highlight alpha. A light surface needs more of it to read. */
@@ -86,7 +107,7 @@ internal object GlassRim {
             roundBottom,
             ReadabilityScrim.surfaceDark(view.context),
             density,
-            lightAngle(ConfigManager.getRimLight())
+            lightAngle(ConfigManager.getRimLight()), Point.decode(ConfigManager.getRimPoint())
         )
     }
 
@@ -96,6 +117,8 @@ internal object GlassRim {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.BUTT
         }
+        private val outline = Path()
+        private val radii = FloatArray(8)
         private val oval = RectF()
         private val sweepPositions = FloatArray(SWEEP_STOPS) { it / (SWEEP_STOPS - 1f) }
         private val sweepWeights = FloatArray(SWEEP_STOPS)
@@ -109,13 +132,21 @@ internal object GlassRim {
             val radius = spec.radiusPx.coerceIn(0f, if (spec.roundBottom) minOf(width, height) / 2 else width / 2)
             // A docked card continues below the window: keep its bottom edge out of view.
             val overshoot = if (spec.roundBottom) 0f else radius + 4 * d
-            val ring = Ring(left, top, right, bottom, overshoot, radius, spec)
-            if (spec.lightAngle != sweepLight) {
+            val source = spec.point
+            // Use one continuous field across the four edges and arcs. Even two points
+            // on the same bearing produce different falloff as the source moves closer.
+            val field = if (source == null) null else RadialGradient(
+                left + width * source.x, top + height * source.y,
+                maxOf(width, height) * 0.82f,
+                intArrayOf(white(255), white(186), white(64), white(22)),
+                floatArrayOf(0f, 0.26f, 0.65f, 1f), Shader.TileMode.CLAMP)
+            if (source == null && spec.lightAngle != sweepLight) {
                 sweepLight = spec.lightAngle
                 // Android sweeps clockwise from 3 o'clock with y down; the light angle runs counter-clockwise.
                 for (i in sweepWeights.indices) sweepWeights[i] = lightWeight(360f - 360f * sweepPositions[i], sweepLight)
             }
 
+            val ring = Ring(left, top, right, bottom, overshoot, radius, spec, field)
             var inset = 0f
             val hairline = hairlineAlpha(spec.intensity, spec.surfaceDark)
             if (hairline > 0) {
@@ -133,7 +164,7 @@ internal object GlassRim {
 
         private class Ring(
             val left: Float, val top: Float, val right: Float, val bottom: Float,
-            val overshoot: Float, val radius: Float, val spec: Spec
+            val overshoot: Float, val radius: Float, val spec: Spec, val field: Shader?
         )
 
         /**
@@ -150,7 +181,7 @@ internal object GlassRim {
             val l = ring.left + center
             val t = ring.top + center
             val r = ring.right - center
-            val b = if (spec.roundBottom) ring.bottom - center else ring.bottom + ring.overshoot
+            val b = if (spec.roundBottom || ring.field != null) ring.bottom - center else ring.bottom + ring.overshoot
             if (r <= l || b <= t) return
             val rr = (ring.radius - center).coerceIn(0f, minOf(r - l, b - t) / 2)
             // Square corners: let the horizontal edges cover the corner pixels.
@@ -161,6 +192,19 @@ internal object GlassRim {
                 return if (black) a shl 24 else white(a)
             }
             stroke.strokeWidth = lineWidth
+            if (ring.field != null) {
+                // Docked keyboards have square bottom corners. Keep the lower edge
+                // visible so a light below the keys can illuminate it too.
+                radii.fill(rr, 0, 4)
+                radii.fill(if (spec.roundBottom) rr else 0f, 4, 8)
+                outline.rewind()
+                outline.addRoundRect(l, t, r, b, radii, Path.Direction.CW)
+                stroke.shader = if (lit) ring.field else null
+                stroke.color = color(1f)
+                canvas.drawPath(outline, stroke)
+                stroke.shader = null
+                return
+            }
 
             stroke.shader = null
             stroke.color = color(lightWeight(90f, light))

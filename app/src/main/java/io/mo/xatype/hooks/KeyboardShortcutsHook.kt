@@ -226,15 +226,16 @@ object KeyboardShortcutsHook {
             if (uiManager == null || uiFloating == null) return false
             return runCatching { uiManager.invoke(ime)?.let(uiFloating::invoke) == true }.getOrDefault(false)
         }
-        swipe = ShortcutSwipeHostHook(floating = ::floating, enabled = {
+        fun swipeEnabled() =
             supported == true && ConfigManager.isKeyboardShortcutsEnabled() &&
                 service?.let { KeyboardSelectionHook.selected(it) in shortcutKeyboards } == true
-        }, layout = ::visibleLayout, geometry = {
-            handwriting != null && supported == true && ConfigManager.isKeyboardHandwritingEnabled()
-        }, suppress = { handwriting?.suppressing == true })
+        swipe = ShortcutSwipeHostHook(floating = ::floating, enabled = ::swipeEnabled,
+            layout = ::visibleLayout, geometry = {
+                handwriting != null && supported == true && ConfigManager.isKeyboardHandwritingEnabled()
+            }, suppress = { handwriting?.suppressing == true })
         swipe!!.install(module, loader)
         runCatching {
-            KeycapStyleHook.install(module, loader) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
+            KeycapStyleHook.install(module, loader, ::swipeEnabled) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
         }.onFailure { XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it) }
         XposedUtils.log(module, "Independent downward swipe shortcut hooks installed (resolved ABI)")
     }

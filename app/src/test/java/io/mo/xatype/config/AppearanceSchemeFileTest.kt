@@ -50,6 +50,7 @@ class AppearanceSchemeFileTest {
         AppearancePresetStore.applyPreset(source, true, AppearancePresetStore.OFFICIAL)
         AppearanceProfiles.forProfile(source, true).edit()
             .putInt(ConfigManager.KEY_CORNER_RADIUS, 32)
+            .putInt(ConfigManager.KEY_RIM_POINT, 812345)
             .putLong(ConfigManager.KEY_BG_IMAGE_VERSION, 123L).apply()
         source.edit().putBoolean(AppearanceProfiles.FOLLOW_SYSTEM, true)
             .putBoolean(AppearanceProfiles.MANUAL_DARK, true)
@@ -76,6 +77,8 @@ class AppearanceSchemeFileTest {
         assertTrue(AppearancePresetStore.applySaved(target, imported.id))
         assertEquals(snapshotValues(original.snapshot), snapshotValues(AppearancePresetStore.capture(target)))
         assertTrue(target.getBoolean(ConfigManager.KEY_AI_SAFETY, false))
+        assertEquals(812345, AppearanceProfiles.forProfile(target, true).getInt(ConfigManager.KEY_RIM_POINT, -1))
+        assertEquals(-1, AppearanceProfiles.forProfile(target, false).getInt(ConfigManager.KEY_RIM_POINT, -1))
         assertEquals(456L, AppearanceProfiles.forProfile(target, true)
             .getLong(ConfigManager.KEY_BG_IMAGE_VERSION, 0))
     }

@@ -17,6 +17,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import io.mo.xatype.hooks.BackgroundOpacity
 import io.mo.xatype.hooks.GlassRim
@@ -67,16 +68,21 @@ class KeyboardPreviewView @JvmOverloads constructor(
         val keyPopupSelected: Int? = null,
         val keyPopupText: Int? = null,
         val rimHighlight: Int = 0,
-        val rimLight: Int = 0
+        val rimLight: Int = 0,
+        val rimPoint: Int = -1
     )
 
     enum class Focus { NONE, CORNER, RIM, BACKGROUND, TEXT, SCRIM, LETTER_KEY, FUNCTION_KEY, MENU_CARD, CLIPBOARD_CARD, KEY_POPUP }
 
+    internal var onLightChanged: ((Int) -> Unit)? = null
+    private val sun = RimSun(this) { onLightChanged?.invoke(it) }
+    private val editingLight get() = focus == Focus.RIM && style.enabled && style.rimHighlight > 0
+
     var style = Style()
-        set(value) { field = value; invalidate() }
+        set(value) { field = value; sun.enable(editingLight); invalidate() }
 
     var focus = Focus.NONE
-        set(value) { field = value; invalidate() }
+        set(value) { field = value; sun.enable(editingLight); invalidate() }
     internal var keycapStyles = KeycapStyles()
         set(value) { field = value; invalidate() }
 
@@ -167,6 +173,14 @@ class KeyboardPreviewView @JvmOverloads constructor(
     private fun luma(color: Int) =
         (299 * Color.red(color) + 587 * Color.green(color) + 114 * Color.blue(color)) / 1000
 
+    override fun onTouchEvent(event: MotionEvent): Boolean =
+        if (editingLight) sun.touch(event, dp(14f)) else super.onTouchEvent(event)
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -189,7 +203,8 @@ class KeyboardPreviewView @JvmOverloads constructor(
         if (style.enabled && style.rimHighlight > 0) {
             rimPainter.draw(canvas, 0f, top, w, h, GlassRim.Spec(style.rimHighlight, radius,
                 roundBottom = false, surfaceDark = surfaceDark, density = resources.displayMetrics.density,
-                lightAngle = GlassRim.lightAngle(style.rimLight)))
+                lightAngle = GlassRim.lightAngle(style.rimLight),
+                point = sun.dragging ?: GlassRim.Point.decode(style.rimPoint)))
         }
         when (focus) {
             Focus.MENU_CARD -> drawMenu(canvas, w, h, top)
@@ -203,6 +218,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
         if (focus == Focus.KEY_POPUP) drawKeyPopup(canvas, w, h, top)
         canvas.restore()
 
+        if (editingLight) sun.draw(canvas, top)
         if (focus == Focus.CORNER) {
             stroke.color = accent
             stroke.strokeWidth = dp(2f)

@@ -5,6 +5,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassRimTest {
+    @Test fun pointLightPreservesBothAxesAndLegacyFallback() {
+        for (x in listOf(0f, 0.25f, 0.5f, 1f)) for (y in listOf(0f, 0.5f, 0.777f, 1f)) {
+            val point = GlassRim.Point(x, y)
+            assertEquals(point, GlassRim.Point.decode(point.encode()))
+        }
+        assertEquals(null, GlassRim.Point.decode(-1))
+        assertEquals(null, GlassRim.Point.decode(1002001))
+        assertEquals(GlassRim.Point(0f, 1f), GlassRim.Point.decode(GlassRim.Point(-1f, 2f).encode()))
+        assertEquals(listOf(0.15f, 0.5f, 0.85f), (0..2).map { GlassRim.Point.initial(it).x })
+    }
+
     @Test fun offDrawsNothing() {
         for (dark in listOf(false, true)) {
             assertEquals(0, GlassRim.highlightAlpha(0, dark))

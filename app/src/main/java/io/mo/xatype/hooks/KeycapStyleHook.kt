@@ -46,7 +46,7 @@ internal object KeycapStyleHook {
         val render = active.get() ?: return null
         val legend = render.legend ?: return null
         val offset = when {
-            text.equals(render.caption, ignoreCase = true) -> WechatQwerty.LETTER_Y
+            text.equals(render.caption, ignoreCase = true) -> legend.letterY
             text.isNotBlank() && text == legend.hint -> WechatQwerty.HINT_Y
             else -> return null
         }
@@ -61,7 +61,7 @@ internal object KeycapStyleHook {
                 val canvas = bridge.hostCanvas(scope)
                 val save = canvas.save()
                 try {
-                    canvas.translate(cap.centerX() - node.centerX(),
+                    canvas.translate(if (legend.hint == null) 0f else cap.centerX() - node.centerX(),
                         cap.centerY() + cap.height() * offset / 100f - node.centerY())
                     bridge.drawContent(scope)
                 } finally { canvas.restoreToCount(save) }
@@ -69,7 +69,7 @@ internal object KeycapStyleHook {
         }
     }
 
-    private class Legend(val hint: String) {
+    private class Legend(val hint: String?, val letterY: Int) {
         var cap: RectF? = null
     }
 
@@ -123,7 +123,8 @@ internal object KeycapStyleHook {
         }
     }
 
-    fun install(module: XposedInterface, loader: ClassLoader, layout: () -> KeycapLayout) {
+    fun install(module: XposedInterface, loader: ClassLoader, swipeEnabled: () -> Boolean,
+                layout: () -> KeycapLayout) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_SWIPE)
         val profile = checkNotNull(TargetCompatibility.modernKeyboardProfile(loader))
         val bridge = ShortcutSwipeHostBridge(loader, abi)
@@ -206,7 +207,8 @@ internal object KeycapStyleHook {
         module.hook(renderer).intercept { chain ->
             val themed = ConfigManager.isStyleEnabled()
             val wechat = ConfigManager.isWechatQwertyEnabled() || KeyboardPositionsHook.splitActive
-            if (drawFailureReported || (!themed && !wechat)) return@intercept chain.proceed()
+            val labels = ConfigManager.isShortcutLabelsEnabled() && ConfigManager.isKeyboardShortcutsEnabled()
+            if (drawFailureReported || (!themed && !wechat && !labels)) return@intercept chain.proceed()
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val source = chain.getArg(0)!!
             val keyKind = (kind.get(source) as Enum<*>).name
@@ -214,8 +216,9 @@ internal object KeycapStyleHook {
             val keyCode = code.getInt(source)
             val id = KeycapKeys.id(currentLayout, keyCode, keyKind) ?: return@intercept chain.proceed()
             val caption = if (keyKind == "CHAR") bridge.label(source) else ""
-            val stack = wechat && WechatQwerty.applies(currentLayout, keyKind, caption)
-            if (!themed && !stack) return@intercept chain.proceed()
+            val qwertyLetter = WechatQwerty.applies(currentLayout, keyKind, caption)
+            val stack = wechat && qwertyLetter
+            if (!themed && !stack && !(labels && qwertyLetter)) return@intercept chain.proceed()
             val isLetter = keyKind == "CHAR" && KeycapKeys.letter(currentLayout, keyCode, caption)
             val slot = styles.resolve(id, isLetter)
             // Some skins bake a static arrow into the Shift tile. Use the unlabelled
@@ -231,11 +234,18 @@ internal object KeycapStyleHook {
             val resolved = if (blank == null) slot else slot.copy(
                 background = slot.background?.copy(slice = blank.background?.slice), label = blank.label)
             val base = styles.artwork?.keyStyle(resolved) ?: resolved
-            val style = if (stack) WechatQwerty.arrange(base) else base
-            val legend = if (stack && style.label?.custom != true)
-                (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let(::Legend) else null
-            if (style.empty && legend == null) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composer)!!)
+            val shortcutLabels = qwertyLetter && labels &&
+                owner.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
+                swipeEnabled()
+            val style = if (stack) WechatQwerty.arrange(base, shortcutLabels) else base
+            val legend = if ((stack || shortcutLabels) && style.label?.custom != true) {
+                (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let {
+                    // Native layouts retain their horizontal alignment and hint position.
+                    Legend(if (stack) it else null, WechatQwerty.letterY(shortcutLabels))
+                }
+            } else null
+            if (style.empty && legend == null) return@intercept chain.proceed()
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
             val enter = keyKind == "ENTER"

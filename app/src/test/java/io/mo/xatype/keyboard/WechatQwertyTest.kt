@@ -22,6 +22,8 @@ class WechatQwertyTest {
             pressed = KeycapBackground(KeycapFill.CLEAR), label = label)
         assertEquals(base.copy(label = label.copy(x = 0, y = 6, hintX = 0, hintY = -31)),
             WechatQwerty.arrange(base))
+        assertEquals(base.copy(label = label.copy(x = 0, y = 0, hintX = 0, hintY = -31)),
+            WechatQwerty.arrange(base, shortcutLabels = true))
         for (other in listOf(null, label.copy(hidden = true), label.copy(icon = "icon"),
             label.copy(hint = ""))) {
             val style = base.copy(label = other)

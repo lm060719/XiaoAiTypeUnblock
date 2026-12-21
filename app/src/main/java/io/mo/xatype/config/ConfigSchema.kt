@@ -168,6 +168,7 @@ object ConfigSchema {
         add(Text(ConfigManager.KEY_SCRIM_COLOR, "", P))
         add(Int32(ConfigManager.KEY_SCRIM_OPACITY, ConfigManager.DEFAULT_SCRIM_OPACITY, PERCENT, P))
         add(Int32(ConfigManager.KEY_RIM_HIGHLIGHT, 0, PERCENT, P))
+        add(Int32(ConfigManager.KEY_RIM_POINT, -1, -1..1002000, P))
         add(Int32(ConfigManager.KEY_RIM_LIGHT, 0, 0..2, P))
         add(Int64(ConfigManager.KEY_BG_IMAGE_VERSION, 0L, P))
     }
