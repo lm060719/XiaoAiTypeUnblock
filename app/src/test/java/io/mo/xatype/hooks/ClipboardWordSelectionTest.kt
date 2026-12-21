@@ -19,6 +19,7 @@ class ClipboardWordSelectionTest {
         selection.toggle(91)
         selection.toggle(5)
         selection.toggle(33)
+        assertEquals(3, selection.count)
         assertEquals("文字123。", selection.text())
     }
 
@@ -26,12 +27,28 @@ class ClipboardWordSelectionTest {
         val selection = ClipboardWordSelection(listOf("/", "链接", "/"))
         assertTrue(selection.toggle(0))
         assertTrue(selection.toggle(2))
+        assertEquals(2, selection.count)
         assertEquals("//", selection.text())
         assertFalse(selection.toggle(0))
         assertTrue(2 in selection)
+        assertEquals(1, selection.count)
         assertEquals("/", selection.text())
         assertFalse(selection.toggle(2))
         assertFalse(selection.hasSelection)
+        assertEquals(0, selection.count)
         assertEquals("", selection.text())
+    }
+
+    @Test fun clearResetsAllSelectedIndices() {
+        val selection = ClipboardWordSelection(listOf("明天", "下午", "开会"))
+        assertFalse(selection.clear())
+        selection.toggle(0)
+        selection.toggle(2)
+        assertEquals(2, selection.count)
+        assertTrue(selection.clear())
+        assertFalse(selection.hasSelection)
+        assertEquals(0, selection.count)
+        assertEquals("", selection.text())
+        assertFalse(selection.clear())
     }
 }

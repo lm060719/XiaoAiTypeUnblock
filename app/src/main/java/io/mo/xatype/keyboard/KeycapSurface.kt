@@ -4,6 +4,16 @@ import android.graphics.*
 import io.mo.xatype.hooks.KeyboardContrast
 import kotlin.math.*
 
+// Legacy themes follow the diagonal. Explicit angles use screen coordinates, clockwise from up.
+internal fun shadowOffset(width: Float, height: Float, angle: Int?): Pair<Float, Float> {
+    if (angle == null) return width / 2f to height / 2f
+    val radians = Math.toRadians(angle.toDouble())
+    val x = sin(radians).toFloat()
+    val y = -cos(radians).toFloat()
+    val extent = (abs(x) * width + abs(y) * height) / 2f
+    return x * extent to y * extent
+}
+
 internal class KeycapSurface {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val src = Rect()
@@ -29,7 +39,10 @@ internal class KeycapSurface {
             c.clipPath(path)
             paint.style = Paint.Style.STROKE
             if (bg.light + bg.depth > 0) {
-                paint.shader = LinearGradient(b.left, b.top, b.right, b.bottom,
+                val (dx, dy) = shadowOffset(b.width(), b.height(), bg.depthAngle)
+                paint.shader = LinearGradient(
+                    b.centerX() - dx, b.centerY() - dy,
+                    b.centerX() + dx, b.centerY() + dy,
                     Color.argb((bg.light * 2.55f).roundToInt(), 255, 255, 255),
                     Color.argb((bg.depth * 1.8f).roundToInt(), 0, 0, 0), Shader.TileMode.CLAMP)
                 for (i in 3 downTo 1) {

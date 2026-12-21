@@ -7,8 +7,8 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.VelocityTracker
+import android.view.View
 import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.FrameLayout
@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 internal class ClipboardConfirmSlider(
     context: Context,
     trackColor: Int,
+    trackStroke: Int,
     trackText: Int,
     thumbColor: Int,
     thumbText: Int,
@@ -41,7 +42,16 @@ internal class ClipboardConfirmSlider(
         gravity = Gravity.CENTER
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(THUMB_SIZE + SLIDER_INSET), 0, dp(SLIDER_INSET), 0)
+        setPadding(dp(THUMB_SIZE + SLIDER_INSET * 2), 0, dp(THUMB_SIZE + SLIDER_INSET * 2), 0)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val chevrons = TextView(context).apply {
+        text = "› › ›"
+        textSize = CHEVRON_SIZE
+        setTextColor(trackText)
+        alpha = CHEVRON_ALPHA
+        gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        setPadding(0, 0, dp(CHEVRON_END_PADDING), 0)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val thumb = TextView(context).apply {
@@ -72,11 +82,12 @@ internal class ClipboardConfirmSlider(
         isFocusable = true
         setOnClickListener { onConfirm() }
         addView(View(context).apply {
-            background = capsule(trackColor)
+            background = capsule(trackColor, trackStroke)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LayoutParams(LayoutParams.MATCH_PARENT, dp(TRACK_HEIGHT), Gravity.CENTER_VERTICAL))
         addView(fill, LayoutParams(LayoutParams.MATCH_PARENT, dp(TRACK_HEIGHT), Gravity.CENTER_VERTICAL))
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, dp(TRACK_HEIGHT), Gravity.CENTER_VERTICAL))
+        addView(chevrons, LayoutParams(LayoutParams.MATCH_PARENT, dp(TRACK_HEIGHT), Gravity.CENTER_VERTICAL))
         addView(thumb, LayoutParams(dp(THUMB_SIZE), dp(THUMB_SIZE), Gravity.START or Gravity.CENTER_VERTICAL).apply {
             marginStart = dp(SLIDER_INSET)
         })
@@ -87,6 +98,8 @@ internal class ClipboardConfirmSlider(
         if (!available && velocity != null) finishDrag(0f, false)
         isEnabled = available
         thumb.alpha = if (available) 1f else DISABLED_THUMB_ALPHA
+        label.alpha = if (available) 1f else DISABLED_LABEL_ALPHA
+        chevrons.alpha = if (available) CHEVRON_ALPHA else DISABLED_CHEVRON_ALPHA
     }
 
     fun showConfirmed() {
@@ -156,7 +169,9 @@ internal class ClipboardConfirmSlider(
     private fun moveThumb(offset: Float) {
         thumb.translationX = offset.coerceIn(0f, travel)
         val progress = if (travel > 0) thumb.translationX / travel else 0f
-        label.alpha = 1f - progress
+        val fade = (1f - progress).coerceIn(0f, 1f)
+        label.alpha = if (isEnabled) fade else DISABLED_LABEL_ALPHA
+        chevrons.alpha = if (isEnabled) CHEVRON_ALPHA * fade else DISABLED_CHEVRON_ALPHA
         fillClip.set(0, 0, (fill.width * progress).roundToInt(), fill.height)
         fill.clipBounds = fillClip
     }
@@ -172,24 +187,30 @@ internal class ClipboardConfirmSlider(
         }
     }
 
-    private fun capsule(color: Int) = GradientDrawable().apply {
+    private fun capsule(color: Int, strokeColor: Int = 0) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(TRACK_HEIGHT / 2).toFloat()
+        if (strokeColor != 0) setStroke(dp(1), strokeColor)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
     private companion object {
-        const val TOUCH_HEIGHT = 48
-        const val TRACK_HEIGHT = 36
-        const val THUMB_SIZE = 30
-        const val SLIDER_INSET = 3
-        const val LABEL_SIZE = 13f
-        const val ARROW_SIZE = 19f
-        const val DISABLED_THUMB_ALPHA = 0.5f
-        const val FILL_ALPHA = 0.22f
+        const val TOUCH_HEIGHT = 44
+        const val TRACK_HEIGHT = 40
+        const val THUMB_SIZE = 32
+        const val SLIDER_INSET = 4
+        const val CHEVRON_END_PADDING = 16
+        const val LABEL_SIZE = 13.5f
+        const val CHEVRON_SIZE = 15f
+        const val ARROW_SIZE = 18f
+        const val DISABLED_THUMB_ALPHA = 0.4f
+        const val DISABLED_LABEL_ALPHA = 0.55f
+        const val CHEVRON_ALPHA = 0.55f
+        const val DISABLED_CHEVRON_ALPHA = 0.25f
+        const val FILL_ALPHA = 0.18f
         const val CONFIRM_FRACTION = 0.45f
-        const val MAX_CONFIRM_DISTANCE = 48
+        const val MAX_CONFIRM_DISTANCE = 56
         const val VERTICAL_TOLERANCE = 24
     }
 }

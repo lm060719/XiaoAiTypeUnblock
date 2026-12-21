@@ -5,6 +5,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeycapStylesTest {
+    @Test fun shadowDirectionIsIndependentOfKeyAspectRatio() {
+        for ((width, height) in listOf(120f to 40f, 40f to 120f)) {
+            val (x, y) = shadowOffset(width, height, 135)
+            assertEquals(40f, x, 0.001f)
+            assertEquals(x, y, 0.001f)
+            assertEquals(width / 2f to height / 2f, shadowOffset(width, height, null))
+            for (angle in listOf(0, 360)) {
+                val (dx, dy) = shadowOffset(width, height, angle)
+                assertEquals(0f, dx, 0.001f)
+                assertEquals(-height / 2f, dy, 0.001f)
+            }
+        }
+    }
+
+    @Test fun explicitDiagonalAndLegacyAutomaticShadowRemainDistinct() {
+        for (angle in listOf(null, 0, 135, 360)) {
+            val bg = KeycapBackground(KeycapFill.SOLID, depth = 32, depthAngle = angle)
+            val theme = KeycapStyles().with(KeycapStyles.FUNCTIONS, KeycapStyle(background = bg))
+            assertEquals(angle != null, theme.encode().contains("depthAngle"))
+            assertEquals(theme, KeycapStyles.parse(theme.encode()))
+        }
+    }
+
     @Test
     fun roundedSidebarReplacesNativePanelEvenWithoutCandidates() {
         val plain = KeycapStyles()
@@ -63,7 +86,7 @@ class KeycapStylesTest {
         val icon = "a".repeat(64)
         val sticker = KeySticker("b".repeat(64), angle = -35, flipX = true)
         val style = KeycapStyle(background = KeycapBackground(KeycapFill.SOLID, finish = Finish.GLASS,
-            light = 85, depth = 32, edge = -123, border = 3, effect = PressEffect.SPARK),
+            light = 85, depth = 32, depthAngle = 225, edge = -123, border = 3, effect = PressEffect.SPARK),
             pressed = KeycapBackground(KeycapFill.IMAGE, image = icon, patch = 22),
             label = KeycapLabel(text = "ABC", hint = "2", hintColor = -256, hintY = -40, icon = icon, bold = true))
         val theme = KeycapStyles(stickers = listOf(sticker, sticker.copy(x = 10)),
@@ -72,6 +95,7 @@ class KeycapStylesTest {
         assertEquals(setOf(icon, sticker.image), theme.imageIds())
         assertTrue(runCatching { KeycapStyles.parse(theme.copy(stickers = List(9) { sticker }).encode()) }.isFailure)
         assertTrue(runCatching { KeycapStyles.parse(theme.encode().replace("\"light\":85", "\"light\":101")) }.isFailure)
+        assertTrue(runCatching { KeycapStyles.parse(theme.encode().replace("\"depthAngle\":225", "\"depthAngle\":361")) }.isFailure)
     }
 
     @Test

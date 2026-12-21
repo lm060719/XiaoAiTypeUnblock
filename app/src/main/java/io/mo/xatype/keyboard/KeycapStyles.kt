@@ -79,6 +79,7 @@ internal data class KeycapBackground(
     val edge: Int = -1,
     val light: Int = 0,
     val depth: Int = 0,
+    val depthAngle: Int? = null,
     val patch: Int = 0,
     val effect: PressEffect = PressEffect.DEFAULT
 ) {
@@ -384,6 +385,7 @@ internal data class KeycapStyles(
                 if (value.edge != -1) put("edge", value.edge)
                 if (value.light != 0) put("light", value.light)
                 if (value.depth != 0) put("depth", value.depth)
+                value.depthAngle?.let { put("depthAngle", it) }
                 if (value.patch != 0) put("patch", value.patch)
                 if (value.effect != PressEffect.DEFAULT) put("effect", value.effect.name)
             }
@@ -405,6 +407,7 @@ internal data class KeycapStyles(
                 finish = Finish.valueOf(value.optString("finish", "FLAT")), end = value.optInt("end", 0xffabbfd4.toInt()),
                 border = value.inRange("border", 0, 0..10), edge = value.optInt("edge", -1),
                 light = value.inRange("light", 0, 0..100), depth = value.inRange("depth", 0, 0..100),
+                depthAngle = if (value.has("depthAngle")) value.inRange("depthAngle", -1, 0..360) else null,
                 patch = value.inRange("patch", 0, 0..45), effect = PressEffect.valueOf(value.optString("effect", "DEFAULT")))
         }
 

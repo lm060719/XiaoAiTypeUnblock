@@ -31,6 +31,7 @@ object ConfigManager {
     const val KEY_CLOUD_BLACKLIST = "pref_cloud_blacklist"
     const val KEY_CLIPBOARD_SENSITIVE = "pref_clipboard_sensitive"
     const val KEY_CLIPBOARD_PERMANENT = "pref_clipboard_permanent"
+    const val KEY_CLIPBOARD_SPLIT = "pref_clipboard_split"
     const val KEY_SCREENSHOT_CLIPBOARD = "pref_screenshot_clipboard"
     val SCREENSHOT_CONFIG_URI: Uri = Uri.parse("content://io.mo.xatype.logprovider/screenshot_config")
     const val KEY_OS_VERSION_UNBLOCK = "pref_os_version_unblock"
@@ -350,6 +351,7 @@ object ConfigManager {
     fun isCloudBlacklistEnabled() = bool(KEY_CLOUD_BLACKLIST)
     fun isClipboardSensitiveEnabled() = bool(KEY_CLIPBOARD_SENSITIVE)
     fun isClipboardPermanentEnabled() = bool(KEY_CLIPBOARD_PERMANENT)
+    fun isClipboardSplitEnabled() = bool(KEY_CLIPBOARD_SPLIT)
     fun isScreenshotClipboardEnabled() = bool(KEY_SCREENSHOT_CLIPBOARD)
     fun isOsVersionUnblockEnabled() = bool(KEY_OS_VERSION_UNBLOCK)
     fun isAiAbilityUnlockEnabled() = bool(KEY_AI_ABILITY_UNLOCK)

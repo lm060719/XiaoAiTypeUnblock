@@ -30,7 +30,12 @@ internal object FeatureCatalog {
         "剪贴板" to listOf(
             Feature(ConfigManager.KEY_CLIPBOARD_SENSITIVE, "保存剪贴板敏感内容"),
             Feature(ConfigManager.KEY_CLIPBOARD_PERMANENT, "剪贴板永久保存"),
-            Feature(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, "自动复制截图")
+            Feature(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, "自动复制截图"),
+            Feature(
+                ConfigManager.KEY_CLIPBOARD_SPLIT,
+                "剪贴板词组拆分",
+                Detail("长按剪贴板中的文本卡片打开拆分面板，点选或长按拖动连续选择词块，右滑即可按原文顺序输入。")
+            )
         ),
         "隐私" to listOf(
             Feature(ConfigManager.KEY_TELEMETRY_BLOCK, "拦截小米遥测与埋点")

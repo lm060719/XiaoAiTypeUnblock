@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.Toast
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 import java.util.Collections
@@ -69,7 +70,8 @@ internal object ClipboardSplitHook {
                 val popup = XposedUtils.getObjectField(instance, "mItemClickListener") as? PopupWindow
                 val service = XposedUtils.getObjectField(instance, "mInputMethodService") as? InputMethodService
                 val entryType = entry?.let { type.invoke(it) as Int }
-                if (entry == null || popup?.javaClass?.name != POPUP_CLASS || service == null ||
+                if (!ConfigManager.isClipboardSplitEnabled() ||
+                    entry == null || popup?.javaClass?.name != POPUP_CLASS || service == null ||
                     entryType !in textEntryTypes
                 ) {
                     if (splitCards.remove(card)) {
@@ -80,6 +82,7 @@ internal object ClipboardSplitHook {
                 }
                 if (card.isLongClickable && card !in splitCards) return@runCatching
                 card.setOnLongClickListener {
+                    if (!ConfigManager.isClipboardSplitEnabled()) return@setOnLongClickListener false
                     runCatching open@{
                         val original = text.invoke(null, entry) as? String ?: return@open false
                         showSplitPanel(module, popup, service, original)
@@ -99,6 +102,7 @@ internal object ClipboardSplitHook {
     private fun showSplitPanel(
         module: XposedInterface, popup: PopupWindow, service: InputMethodService, text: String
     ): Boolean {
+        if (!ConfigManager.isClipboardSplitEnabled()) return false
         val root = popup.contentView ?: return false
         val id = root.resources.getIdentifier("inside_view", "id", "com.miui.phrase")
         val inside = root.findViewById<View>(id) ?: return false

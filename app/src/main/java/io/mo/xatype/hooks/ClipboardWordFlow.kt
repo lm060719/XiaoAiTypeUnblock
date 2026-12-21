@@ -13,6 +13,7 @@ import kotlin.math.abs
 internal class ClipboardWordFlow(
     context: Context,
     private val columnGap: Int,
+    private val rowGap: Int = 0,
     private val onDragToggle: (Int, View) -> Unit
 ) : ViewGroup(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -124,7 +125,7 @@ internal class ClipboardWordFlow(
             val childHeight = child.measuredHeight
             if (x > 0 && x + childWidth > width) {
                 x = 0
-                y += rowHeight
+                y += rowHeight + rowGap
                 rowHeight = 0
             }
             if (place) {

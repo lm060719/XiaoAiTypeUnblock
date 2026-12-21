@@ -1182,6 +1182,9 @@ class KeycapEditorActivity : SettingsActivity() {
                 slider("描边宽度", value.border, 0, 10) { n -> changeBackground { it.copy(border = n) } }
                 slider("边缘高光", value.light, 0, 100) { n -> changeBackground { it.copy(light = n) } }
                 slider("内阴影", value.depth, 0, 100) { n -> changeBackground { it.copy(depth = n) } }
+                slider("内阴影角度", value.depthAngle ?: -1, -1, 360, unit = "°", minimumLabel = "自动") { n ->
+                    changeBackground { it.copy(depthAngle = n.takeIf { it >= 0 }) }
+                }
             }
             slider("不透明度", value.opacity, 0, 100) { opacity -> changeBackground { it.copy(opacity = opacity) } }
         }
@@ -1542,8 +1545,10 @@ class KeycapEditorActivity : SettingsActivity() {
         dialog.show()
     }
 
-    private fun slider(title: String, value: Int, min: Int, max: Int, mixed: Boolean = false, change: (Int) -> Unit) {
-        val initial = if (mixed) "$title  混合" else "$title  $value%"
+    private fun slider(title: String, value: Int, min: Int, max: Int, mixed: Boolean = false, unit: String = "%",
+                       minimumLabel: String? = null, change: (Int) -> Unit) {
+        fun caption(n: Int) = if (n == min && minimumLabel != null) "$title  $minimumLabel" else "$title  $n$unit"
+        val initial = if (mixed) "$title  混合" else caption(value)
         val label = kit.resourceLabel(initial, R.dimen.settings_description_size, R.color.text_secondary)
         panel.addView(label, spaced())
         panel.addView(kit.seekBar(max - min, value - min, title).apply {
@@ -1552,9 +1557,9 @@ class KeycapEditorActivity : SettingsActivity() {
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
                 override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val percent = progress + min
-                    label.text = "$title  $percent%"
-                    change(percent)
+                    val current = progress + min
+                    label.text = caption(current)
+                    change(current)
                 }
                 override fun onStopTrackingTouch(bar: SeekBar) {
                     SettingsKit.tickHaptic(bar)
