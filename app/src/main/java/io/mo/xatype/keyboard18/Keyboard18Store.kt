@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.util.AtomicFile
 import java.io.BufferedOutputStream
 import java.io.File
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import io.mo.xatype.keyboard.ShuangpinScheme
@@ -49,7 +50,7 @@ object Keyboard18Store {
         putString(STATUS, sp.getString(STATUS, "尚未接入输入法"))
         putLong(STATUS_TIME, sp.getLong(STATUS_TIME, 0))
     } }
-    private const val DICTIONARY_REVISION = 4
+    private const val DICTIONARY_REVISION = 5
 
     @Synchronized
     fun dictionaryFile(context: Context): File {
@@ -83,7 +84,7 @@ object Keyboard18Store {
                     val parts = line.split('\t')
                     if (parts.size == 3) {
                         val weight = parts[2].toIntOrNull() ?: 0
-                        val key = parts[0] + "\t" + parts[1]
+                        val key = parts[0] + "\t" + parts[1].lowercase(Locale.ROOT)
                         if (weight > (merged[key] ?: -1)) merged[key] = weight
                     }
                 }

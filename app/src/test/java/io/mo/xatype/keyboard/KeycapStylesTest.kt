@@ -5,6 +5,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeycapStylesTest {
+    @Test
+    fun sidebarStylesAreIndependentAfterReloadAndReset() {
+        val number = KeycapLayout.OTHER
+        val t9 = KeycapStyle(shape = KeycapShape())
+        val operators = KeycapStyle(background = KeycapBackground(KeycapFill.CLEAR))
+        val original = KeycapStyles().with(KeycapStyles.SIDEBAR, t9)
+        assertEquals(false, original.useSidebarPanel(false, number))
+        val id = checkNotNull(KeycapKeys.sidebarId(number, '+'.code))
+        assertTrue(original.sidebarCell(id, number).empty)
+        val saved = KeycapStyles.parse(original.with(KeycapStyles.sidebarId(number), operators).encode())
+        assertTrue(saved.useSidebarPanel(false, number))
+        assertEquals(operators, saved.sidebarCell(id, number))
+        assertEquals(operators, saved.sidebarPanel(number))
+        assertEquals(t9, saved.sidebarPanel(KeycapLayout.T9))
+        assertEquals(original, saved.with(KeycapStyles.sidebarId(number), KeycapStyle()))
+    }
+
     @Test fun shadowDirectionIsIndependentOfKeyAspectRatio() {
         for ((width, height) in listOf(120f to 40f, 40f to 120f)) {
             val (x, y) = shadowOffset(width, height, 135)
@@ -32,9 +49,9 @@ class KeycapStylesTest {
     fun roundedSidebarReplacesNativePanelEvenWithoutCandidates() {
         val plain = KeycapStyles()
         val rounded = plain.with(KeycapStyles.SIDEBAR, KeycapStyle(shape = KeycapShape()))
-        assertEquals(false, plain.useSidebarPanel(hasCandidates = false))
-        assertTrue(rounded.useSidebarPanel(hasCandidates = false))
-        assertTrue(rounded.useSidebarPanel(hasCandidates = true))
+        assertEquals(false, plain.useSidebarPanel(false, KeycapLayout.T9))
+        assertTrue(rounded.useSidebarPanel(false, KeycapLayout.T9))
+        assertTrue(rounded.useSidebarPanel(true, KeycapLayout.T9))
         assertEquals(KeycapShape(), rounded.sidebarPanel.shape)
     }
 
@@ -47,7 +64,7 @@ class KeycapStylesTest {
         val original = KeycapStyles().with(id, old).with(KeycapStyles.FUNCTIONS, old)
         assertTrue(original.resolve(KeycapStyles.SIDEBAR, false).empty)
         val theme = KeycapStyles.parse(original.with(KeycapStyles.SIDEBAR, bar).encode())
-        assertTrue(theme.continuousSidebar)
+        assertTrue(theme.continuousSidebar(KeycapLayout.T9))
         assertEquals(setOf("c".repeat(64)), theme.imageIds())
         assertEquals(bar.copy(label = null), theme.sidebarPanel)
         for (key in KeycapKeys.t9Sidebar) {
@@ -324,6 +341,41 @@ class KeycapStylesTest {
         assertEquals(null, saved.with(comma, KeycapStyle(background = fullColumn)).t9SidebarBackground)
         assertEquals(null, saved.with(comma, KeycapStyle(background = backgrounds.getValue(comma)
             .copy(image = "b".repeat(64)))).t9SidebarBackground)
+    }
+
+    @Test
+    fun numberPadLayoutMatchesHostKeysAndSidebarSlices() {
+        val layout = KeycapLayout.OTHER
+        val cells = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { null })
+        val sidebar = cells.filter { it.sidebar }
+        assertEquals(listOf("+", "-", "*", "/"), sidebar.map { it.key.label })
+        val main = cells.filterNot { it.sidebar }
+        val rows = main.groupBy { it.top }.values.toList()
+        assertEquals(listOf(4, 4, 4, 5), rows.map { it.size })
+        val bottom = rows.last()
+        assertEquals(listOf(PositionKeyCode.SYMBOLS, PositionKeyCode.RETURN, '0'.code,
+            PositionKeyCode.SPACE, PositionKeyCode.ENTER), bottom.map { it.key.id })
+        assertEquals(bottom.first().left, sidebar.first().left, .0001f)
+        assertEquals(bottom.first().right, sidebar.first().right, .0001f)
+        for (digit in '0'..'9') {
+            assertTrue(KeycapKeys.letter(layout, digit.code, digit.toString()))
+        }
+        assertEquals(false, KeycapKeys.letter(layout, PositionKeyCode.RETURN, "返回"))
+        assertEquals(false, KeycapKeys.letter(layout, '@'.code, "@"))
+
+        val image = "d".repeat(64)
+        val backgrounds = KeycapCollage.backgrounds(cells, image, 1440, 960, KeycapCollage.Framing())
+        assertEquals(21, backgrounds.size)
+        val slices = sidebar.map {
+            assertEquals(KeycapKeys.sidebarId(layout, it.key.id), it.id)
+            checkNotNull(backgrounds.getValue(it.id).slice)
+        }
+        slices.zipWithNext().forEach { (upper, lower) -> assertEquals(upper.bottom, lower.top) }
+        val saved = KeycapStyles.parse(KeycapStyles().withBackgrounds(backgrounds).encode())
+        val fullColumn = checkNotNull(saved.sidebarBackground(layout))
+        assertEquals(image, fullColumn.image)
+        assertEquals(slices.first().copy(bottom = slices.last().bottom), fullColumn.slice)
+        assertEquals(fullColumn, saved.sidebarPanel(layout).background)
     }
 
     @Test

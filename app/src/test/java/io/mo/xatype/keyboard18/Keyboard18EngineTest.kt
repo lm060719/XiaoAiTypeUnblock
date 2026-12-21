@@ -399,6 +399,8 @@ class Keyboard18EngineTest {
         assertFalse(mergedDictionary.entries.any { it.literal && it.text.all { c -> c in 'a'..'z' } &&
             it.text !in setOf("ai", "ok", "qq", "app", "api", "wx", "vx") })
         assertTrue(mergedDictionary.entries.any { it.text == "iPhone" })
+        assertTrue(mergedDictionary.entries.any { it.text == "Google" && it.spelling == "google" })
+        assertTrue(mergedDictionary.entries.any { it.text == "3D打印" && it.spelling == "san d da yin" })
     }
 
     private fun top(pinyin: String, count: Int): List<String> {

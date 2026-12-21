@@ -12,7 +12,9 @@ import android.view.View
 import io.mo.xatype.R
 import io.mo.xatype.keyboard.KeycapDrawing
 import io.mo.xatype.keyboard.KeycapImages
+import io.mo.xatype.keyboard.KeycapKeys
 import io.mo.xatype.keyboard.KeycapStyle
+import io.mo.xatype.keyboard.PositionKey
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -27,6 +29,7 @@ internal open class KeycapEditorPreview(context: Context, private val images: Ke
         set(value) { field = value; invalidate() }
     var sample = ""
     var sidebar = false
+    var sidebarKeys: List<PositionKey> = KeycapKeys.t9Sidebar
     var surface = Color.WHITE
     var nativeFill = Color.WHITE
     var nativeText = Color.BLACK
@@ -70,7 +73,7 @@ internal open class KeycapEditorPreview(context: Context, private val images: Ke
         drawing.fill(canvas, background, bitmap, nativeFill)
         val effective = style.copy(background = background)
         val textColor = drawing.labelColor(effective, bitmap, nativeFill, surface, nativeText)
-        if (sidebar) drawing.sidebarLabels(canvas, bounds, style.label, textColor)
+        if (sidebar) drawing.sidebarLabels(canvas, bounds, style.label, textColor, sidebarKeys)
         else if (!drawKeyLegend(canvas, bounds, style.label, sample, textColor, images.get(style.label?.icon))) {
             paint.textSize = resources.getDimension(R.dimen.settings_chord_preview_size)
             paint.color = textColor

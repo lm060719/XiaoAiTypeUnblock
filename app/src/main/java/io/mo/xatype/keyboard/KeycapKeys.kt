@@ -9,10 +9,13 @@ internal enum class KeycapLayout(val title: String, val positions: KeyboardPosit
     KEYBOARD18("18 键", KeyboardPositions.GROUPED18),
     KEYBOARD14("14 键", KeyboardPositions.GROUPED14),
     STROKE("笔画", KeyboardPositions.STROKE),
-    OTHER("数字与符号");
+    OTHER("数字键盘");
 
     val fullWidthRows: Boolean
-        get() = this != QWERTY && this != OTHER
+        get() = this != QWERTY
+
+    val hasSidebar: Boolean
+        get() = this == T9 || this == OTHER
 
     companion object {
         fun fromHost(layout: KeyboardShortcutLayout?, nativeId: String?): KeycapLayout = when (layout) {
@@ -32,6 +35,13 @@ internal enum class KeycapLayout(val title: String, val positions: KeyboardPosit
 
 internal object KeycapKeys {
     val t9Sidebar = "，。？！".map { PositionKey(it.code, it.toString()) }
+    val numberSidebar = "+-*/".map { PositionKey(it.code, it.toString()) }
+
+    fun sidebar(layout: KeycapLayout): List<PositionKey> = when (layout) {
+        KeycapLayout.T9 -> t9Sidebar
+        KeycapLayout.OTHER -> numberSidebar
+        else -> emptyList()
+    }
 
     // The QWERTY Shift slot turns into the segmentation key during Chinese composition.
     val collageSlotVariants = mapOf(
@@ -58,6 +68,7 @@ internal object KeycapKeys {
 
     fun letter(layout: KeycapLayout, code: Int, label: String): Boolean {
         if (layout == KeycapLayout.T9 && code in '2'.code..'9'.code) return true
+        if (layout == KeycapLayout.OTHER && code in '0'.code..'9'.code) return true
         val text = label.filterNot(Char::isWhitespace)
         return text.isNotEmpty() && text.all { it in 'A'..'Z' || it in 'a'..'z' }
     }
@@ -65,8 +76,10 @@ internal object KeycapKeys {
     fun previewLetter(layout: KeycapLayout, key: PositionKey): Boolean = key.id >= 0 &&
         letter(layout, key.id, key.label)
 
-    fun t9SidebarId(code: Int): String? = t9Sidebar.firstOrNull { it.id == code }
-        ?.let { id(KeycapLayout.T9, it.id, "CHAR") }
+    fun sidebarId(layout: KeycapLayout, code: Int): String? = sidebar(layout).firstOrNull { it.id == code }
+        ?.let { id(layout, it.id, "CHAR") }
+
+    fun t9SidebarId(code: Int): String? = sidebarId(KeycapLayout.T9, code)
 
     private val bottom = KeyboardPositions.QWERTY.rows.last().filterNotNull()
     // Relative widths of the phone's portrait numpad. Both rows total about 360 dp before gaps.
@@ -85,17 +98,32 @@ internal object KeycapKeys {
     private val symbols = listOf("1234567890", "@#$%&-+()", "!?/;:，。_=", "[]{}<>*'\"")
         .map { row -> row.map { PositionKey(it.code, it.toString()) } }
 
-    fun numberRows(): List<List<PositionKey>> {
-        fun keys(value: String) = value.map { PositionKey(it.code, it.toString()) }
-        return listOf(keys("+123") + delete, keys("-456."), keys("*789@"), listOf(
-            PositionKey(PositionKeyCode.SYMBOLS, "符号"), PositionKey(PositionKeyCode.LANGUAGE, "返回"),
-            PositionKey('0'.code, "0"), PositionKey(PositionKeyCode.SPACE, "空格"),
-            PositionKey(PositionKeyCode.ENTER, "↵", "回车")
-        ))
-    }
+    private val numberPadRows: List<List<PositionKey?>> = listOf(
+        listOf(null, PositionKey('1'.code, "1", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('2'.code, "2", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('3'.code, "3", weight = NUMPAD_LETTER_WIDTH),
+            delete.copy(weight = NUMPAD_SIDE_WIDTH)),
+        listOf(null, PositionKey('4'.code, "4", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('5'.code, "5", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('6'.code, "6", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey(PositionKeyCode.PERIOD, ".", weight = NUMPAD_SIDE_WIDTH)),
+        listOf(null, PositionKey('7'.code, "7", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('8'.code, "8", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('9'.code, "9", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('@'.code, "@", weight = NUMPAD_SIDE_WIDTH)),
+        listOf(
+            PositionKey(PositionKeyCode.SYMBOLS, "符号", weight = NUMPAD_SIDE_WIDTH),
+            PositionKey(PositionKeyCode.RETURN, "返回", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey('0'.code, "0", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey(PositionKeyCode.SPACE, "空格", weight = NUMPAD_LETTER_WIDTH),
+            PositionKey(PositionKeyCode.ENTER, "↵", "回车", weight = NUMPAD_SIDE_WIDTH)
+        )
+    )
+
+    fun symbolRows(): List<List<PositionKey>> = symbols + listOf(bottom)
 
     fun rows(layout: KeycapLayout, readOrder: (KeyboardPositions) -> String?): List<List<PositionKey?>> {
-        if (layout == KeycapLayout.OTHER) return symbols + listOf(bottom)
+        if (layout == KeycapLayout.OTHER) return numberPadRows
         val positions = checkNotNull(layout.positions)
         val order = positions.defaultOrder.zip(positions.decode(readOrder(positions))).toMap()
         val arranged = positions.rows.map { row ->
@@ -121,7 +149,7 @@ internal object KeycapKeys {
     }
 
     fun slotWeight(layout: KeycapLayout, key: PositionKey?): Float = key?.weight ?: when (layout) {
-        KeycapLayout.T9, KeycapLayout.STROKE -> NUMPAD_SIDE_WIDTH
+        KeycapLayout.T9, KeycapLayout.STROKE, KeycapLayout.OTHER -> NUMPAD_SIDE_WIDTH
         KeycapLayout.KEYBOARD14 -> GROUPED14_SIDE_GAP_WEIGHT
         else -> 1f
     }

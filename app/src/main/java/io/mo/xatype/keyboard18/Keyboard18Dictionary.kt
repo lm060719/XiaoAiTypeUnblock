@@ -1,6 +1,7 @@
 package io.mo.xatype.keyboard18
 
 import java.io.InputStream
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import io.mo.xatype.keyboard.ShuangpinScheme
 import kotlin.math.ln
@@ -164,8 +165,8 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
     companion object {
         private const val COMPLETIONS = 24
         private const val WORDS_PER_CODE = 48
-        /** yi alone has 300+ characters; this bounds only two-letter abbreviation nodes. */
-        private const val WHOLE_WORDS = 600
+        /** 14-key tu (ty+ui) merges yi/yu/ti/tu to 730+ entries; keep headroom for full paging. */
+        private const val WHOLE_WORDS = 800
         fun read(input: InputStream, scheme: ShuangpinScheme? = null, keys: GroupedKeys = Keyboard18Keys): Keyboard18Dictionary =
             build(entries(input, scheme), scheme, keys)
 
@@ -219,9 +220,10 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
                 if (parts.size != 3 || parts[0].isEmpty()) return@forEach
                 val weight = parts[2].toIntOrNull() ?: return@forEach
                 val literal = parts[0].any { it in 'a'..'z' || it in 'A'..'Z' }
-                val code = parts[1].replace(" ", "")
+                val spelling = parts[1].lowercase(Locale.ROOT)
+                val code = spelling.replace(" ", "")
                 if (code.isEmpty() || code.length > 48 || !code.all { it in 'a'..'z' }) return@forEach
-                val syllables = parts[1].split(' ')
+                val syllables = spelling.split(' ')
                 if (syllables.any { it.isEmpty() }) return@forEach
                 val english = literal && parts[0].all { it in 'a'..'z' || it in 'A'..'Z' }
                 val codes = if (scheme == null || english) syllables else syllables.map { syllable ->
@@ -233,7 +235,7 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
                 val aliases = if (english) emptyList() else alternateSpellings(syllables, codes, inputSpelling) {
                     alternateCodes.getOrPut(it) { alternateInputCode(it, scheme).orEmpty() }
                 }
-                rows.add(Pinyin18Entry(parts[0], parts[1], weight.coerceAtLeast(0), inputSpelling, literal, aliases))
+                rows.add(Pinyin18Entry(parts[0], spelling, weight.coerceAtLeast(0), inputSpelling, literal, aliases))
             }
             require(rows.isNotEmpty() && rows.size <= 300_000) { "拼音词库为空或过大" }
             return rows.sortedByDescending { it.weight }

@@ -12,6 +12,7 @@ internal object PositionKeyCode {
     const val SEPARATOR = Keyboard18HostLayout.SEPARATOR_CODE
     const val SYMBOLS = -9
     const val LANGUAGE = -10
+    const val RETURN = -12
     const val NUMBERS = -15
     const val SPACE = 32
     const val COMMA = 44

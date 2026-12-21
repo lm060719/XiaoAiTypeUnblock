@@ -38,15 +38,16 @@ internal object KeycapCollage {
                 }
             }
         }
-        if (layout != KeycapLayout.T9 || rows.size != 4 || rows.first().isEmpty()) return grid
+        val sidebarKeys = KeycapKeys.sidebar(layout)
+        if (sidebarKeys.isEmpty() || rows.size != 4 || rows.first().isEmpty() || rows.first().first() != null) return grid
         // Four stacked symbols share the space beside the top three rows.
         val left = gap
         val right = KeycapKeys.slotWeight(layout, rows.first().first()) / widths.first() - gap
         val top = VERTICAL_HALF_GAP / rows.size
         val bottom = (3 - VERTICAL_HALF_GAP) / rows.size
-        val height = (bottom - top) / KeycapKeys.t9Sidebar.size
-        val sidebar = KeycapKeys.t9Sidebar.mapIndexed { index, key ->
-            Cell(checkNotNull(KeycapKeys.t9SidebarId(key.id)), key, left, top + index * height,
+        val height = (bottom - top) / sidebarKeys.size
+        val sidebar = sidebarKeys.mapIndexed { index, key ->
+            Cell(checkNotNull(KeycapKeys.sidebarId(layout, key.id)), key, left, top + index * height,
                 right, top + (index + 1) * height, sidebar = true)
         }
         return sidebar + grid

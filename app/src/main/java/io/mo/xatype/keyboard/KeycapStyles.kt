@@ -162,27 +162,38 @@ internal data class KeycapStyles(
     fun get(id: String): KeycapStyle = styles[id] ?: KeycapStyle()
 
     /** The candidate sidebar has its own row count, so it uses the unbroken column crop. */
-    val t9SidebarBackground: KeycapBackground? by lazy { joinT9SidebarSlices() }
+    val t9SidebarBackground: KeycapBackground? by lazy { joinSidebarSlices(KeycapLayout.T9) }
+    private val numberSidebarBackground: KeycapBackground? by lazy { joinSidebarSlices(KeycapLayout.OTHER) }
 
-    val sidebarPanel by lazy {
-        val bar = get(SIDEBAR)
-        KeycapStyle(shape = bar.shape, background = bar.background ?: t9SidebarBackground)
+    fun sidebarBackground(layout: KeycapLayout): KeycapBackground? = when (layout) {
+        KeycapLayout.T9 -> t9SidebarBackground
+        KeycapLayout.OTHER -> numberSidebarBackground
+        else -> null
     }
 
-    fun sidebarCell(id: String): KeycapStyle {
-        val bar = get(SIDEBAR)
-        return if (continuousSidebar) bar.copy(background = sidebarPanel.background).inherit(get(id))
+    val sidebarPanel by lazy { sidebarPanel(KeycapLayout.T9) }
+
+    fun sidebarPanel(layout: KeycapLayout): KeycapStyle {
+        val bar = get(sidebarId(layout))
+        return KeycapStyle(shape = bar.shape, background = bar.background ?: sidebarBackground(layout))
+    }
+
+    fun sidebarCell(id: String, layout: KeycapLayout = KeycapLayout.T9): KeycapStyle {
+        val bar = get(sidebarId(layout))
+        return if (continuousSidebar(layout)) bar.copy(background = sidebarPanel(layout).background).inherit(get(id))
         else bar.inherit(get(id))
     }
 
-    val continuousSidebar get() = get(SIDEBAR).let { it.background != null || it.shape != null }
+    fun continuousSidebar(layout: KeycapLayout) = get(sidebarId(layout)).let { it.background != null || it.shape != null }
 
     // With no candidates the host shows scrollable punctuation over the same panel.
-    fun useSidebarPanel(hasCandidates: Boolean) = hasCandidates || continuousSidebar
+    fun useSidebarPanel(hasCandidates: Boolean, layout: KeycapLayout) = hasCandidates || continuousSidebar(layout)
 
-    private fun joinT9SidebarSlices(): KeycapBackground? {
-        val backgrounds = KeycapKeys.t9Sidebar.map { key ->
-            styles[KeycapKeys.t9SidebarId(key.id)]?.background ?: return null
+    private fun joinSidebarSlices(layout: KeycapLayout): KeycapBackground? {
+        val sidebarKeys = KeycapKeys.sidebar(layout)
+        if (sidebarKeys.isEmpty()) return null
+        val backgrounds = sidebarKeys.map { key ->
+            styles[KeycapKeys.sidebarId(layout, key.id)]?.background ?: return null
         }
         val first = backgrounds.first()
         val start = first.slice ?: return null
@@ -198,7 +209,7 @@ internal data class KeycapStyles(
     }
 
     fun resolve(id: String, letter: Boolean): KeycapStyle {
-        if (id == SIDEBAR) return get(id)
+        if (id == SIDEBAR || id == NUMBER_SIDEBAR) return get(id)
         val defaults = get(if (letter) LETTERS else FUNCTIONS)
         // Hidden legends can be baked into the tile. The separator needs its own
         // caption, so only inherit a Shift slice meant for a separate legend.
@@ -293,6 +304,8 @@ internal data class KeycapStyles(
 
     companion object {
         const val SIDEBAR = "T9:sidebar"
+        const val NUMBER_SIDEBAR = "OTHER:sidebar"
+        fun sidebarId(layout: KeycapLayout) = if (layout == KeycapLayout.OTHER) NUMBER_SIDEBAR else SIDEBAR
         const val LETTERS = "letters"
         const val FUNCTIONS = "functions"
         const val MAX_BYTES = 96 * 1024

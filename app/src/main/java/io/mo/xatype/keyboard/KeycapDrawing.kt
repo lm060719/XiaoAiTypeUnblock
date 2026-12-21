@@ -27,23 +27,26 @@ internal class KeycapDrawing {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val radii = FloatArray(8)
 
-    fun sidebarLabels(canvas: Canvas, area: RectF, label: KeycapLabel?, color: Int) {
-        val height = area.height() / KeycapKeys.t9Sidebar.size
+    fun sidebarLabels(canvas: Canvas, area: RectF, label: KeycapLabel?, color: Int,
+                      symbols: List<PositionKey> = KeycapKeys.t9Sidebar) {
+        if (symbols.isEmpty()) return
+        val height = area.height() / symbols.size
         val row = RectF(area.left, area.top, area.right, area.top + height)
         val base = label ?: KeycapLabel()
-        for (symbol in KeycapKeys.t9Sidebar) {
+        for (symbol in symbols) {
             drawKeyLegend(canvas, row, base.copy(text = symbol.label), symbol.label, color, null)
             row.offset(0f, height)
         }
     }
 
     // Each punctuation cell draws its clipped part of the same full-height column.
-    fun sidebarFill(canvas: Canvas, cell: RectF, index: Int, style: KeycapStyle, bitmap: Bitmap?, native: Int) {
+    fun sidebarFill(canvas: Canvas, cell: RectF, index: Int, style: KeycapStyle, bitmap: Bitmap?, native: Int,
+                    count: Int = KeycapKeys.t9Sidebar.size) {
         val save = canvas.save()
         try {
             canvas.clipRect(cell)
             val top = cell.top - index * cell.height()
-            geometry(RectF(cell.left, top, cell.right, top + KeycapKeys.t9Sidebar.size * cell.height()), style.shape, 0f)
+            geometry(RectF(cell.left, top, cell.right, top + count * cell.height()), style.shape, 0f)
             fill(canvas, style.background, bitmap, native)
         } finally {
             canvas.restoreToCount(save)

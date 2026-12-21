@@ -36,16 +36,30 @@ class Keyboard18CompositionStoreTest {
         }
     }
 
-    @Test fun `three identical compositions are learned and survive a reload`() {
+    @Test fun `eviction preserves learning order across restarts and reads legacy spellings`() {
+        val prefs = MemoryPreferences()
+        prefs.values["learned\u241flegacy\u241fword"] = "old spelling"
+        var store = Keyboard18CompositionStore(prefs)
+        assertEquals("old spelling", store.candidates("legacy").single().spelling)
+        repeat(512) {
+            if (it == 250 || it == 511) store = Keyboard18CompositionStore(prefs)
+            store.record("k$it", listOf("w", "$it"), listOf("a", "b"))
+        }
+        val restored = Keyboard18CompositionStore(prefs)
+        assertTrue(restored.candidates("legacy").isEmpty())
+        repeat(512) {
+            assertEquals(it >= 128, restored.candidates("k$it").isNotEmpty())
+            assertEquals(store.candidates("k$it"), restored.candidates("k$it"))
+        }
+    }
+
+    @Test fun `composed phrase is learned on first use and survives a reload`() {
         val prefs = MemoryPreferences()
         val store = Keyboard18CompositionStore(prefs)
-        repeat(2) { store.record("QUANPIN:bihai", listOf("你", "好"), listOf("ni", "hao")) }
-        assertTrue(store.candidates("QUANPIN:bihai").isEmpty())
         store.record("QUANPIN:bihai", listOf("你", "好"), listOf("ni", "hao"))
         val expected = listOf(Keyboard18CompositionStore.Learned("你好", "ni hao"))
         assertEquals(expected, store.candidates("QUANPIN:bihai"))
         assertTrue(store.candidates("XIAOHE:bihai").isEmpty())
-        // The pending counter is dropped once the phrase is learned.
         assertEquals(1, prefs.values.size)
         assertEquals(expected, Keyboard18CompositionStore(prefs).candidates("QUANPIN:bihai"))
     }
@@ -59,7 +73,7 @@ class Keyboard18CompositionStoreTest {
         assertEquals(1, prefs.reads)
     }
 
-    @Test fun `single picks are ignored and pending counts are capped`() {
+    @Test fun `single picks are ignored and stored entries are capped`() {
         val prefs = MemoryPreferences()
         val store = Keyboard18CompositionStore(prefs)
         store.record("QUANPIN:a", listOf("啊"), listOf("a"))
