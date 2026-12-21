@@ -99,6 +99,64 @@ class DictionaryMigrationTest {
         assertTrue(temporary.root.listFiles().orEmpty().isEmpty())
     }
 
+    @Test fun rejectsOneWordWithoutBlockingLaterBatches() {
+        val words = List(101) { "测试词" + (0x4e00 + it).toChar() }
+        val engine = Engine("原有词").apply {
+            onImport = { batch -> check(words.first() !in batch) }
+        }
+        val result = DictionaryMigration(engine, temporary.root).import(
+            DictionaryMigration.digest(engine.data), words,
+        ) { true }
+        assertFalse(result.ok)
+        assertEquals(100, result.added)
+        assertEquals(1, result.missing)
+        assertEquals(words.drop(1).toSet() + "原有词", result.words)
+        assertTrue("重试" in result.message)
+        assertTrue(engine.imports < 20)
+    }
+
+    @Test fun retriesOnlyMissingWordsAfterPartialFailure() {
+        val engine = Engine("原有词")
+        val batches = mutableListOf<List<String>>()
+        engine.onImport = { batch ->
+            batches.add(batch)
+            if (batches.size == 1) {
+                engine.data.add(batch.first())
+                error("partial")
+            }
+        }
+        val words = listOf("新增词", "另一个词")
+        val result = DictionaryMigration(engine, temporary.root).import(
+            DictionaryMigration.digest(engine.data), words,
+        ) { true }
+        assertTrue(result.ok)
+        assertEquals(listOf(words, words.takeLast(1)), batches)
+    }
+
+    @Test fun cancellationStopsBeforeRetry() {
+        val engine = Engine("原有词").apply { onImport = { error("failed") } }
+        val result = DictionaryMigration(engine, temporary.root).import(
+            DictionaryMigration.digest(engine.data), listOf("新增词", "另一个词"),
+        ) { engine.imports == 0 }
+        assertFalse(result.ok)
+        assertEquals(1, engine.imports)
+        assertEquals(setOf("原有词"), result.words)
+    }
+
+    @Test fun evictionDuringRetryRestoresAndStopsBeforeNextHalf() {
+        val engine = Engine("原有词")
+        engine.onImport = {
+            if (engine.imports == 1) error("failed")
+            if (engine.imports == 2) engine.data.remove("原有词")
+        }
+        val result = DictionaryMigration(engine, temporary.root).import(
+            DictionaryMigration.digest(engine.data), listOf("新增词", "另一个词"),
+        ) { true }
+        assertFalse(result.ok)
+        assertEquals(3, engine.imports)
+        assertEquals(setOf("原有词"), result.words)
+    }
+
     @Test fun namesPartialWritesAndDetectsMissingOriginalWords() {
         val engine = Engine("原有词").apply { dropOriginal = true }
         val progress = mutableListOf<DictionaryMigration.Progress>()
@@ -276,11 +334,14 @@ class DictionaryMigrationTest {
         val data = words.toMutableSet()
         var imports = 0
         var saves = 0
+        var onImport: (List<String>) -> Unit = {}
         var dropOriginal = false
         override fun words() = data.toList()
         override fun importFile(path: String): Int {
-            data.addAll(File(path).readLines().map { it.substringBefore(' ') })
+            val batch = File(path).readLines().map { it.substringBefore(' ') }
             imports++
+            onImport(batch)
+            data.addAll(batch)
             if (dropOriginal && imports == 1) data.remove("原有词")
             return 0
         }

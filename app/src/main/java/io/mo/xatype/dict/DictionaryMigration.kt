@@ -84,30 +84,54 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
         check(workDir.isDirectory || workDir.mkdirs()) { "无法准备导入文件" }
         val file = File.createTempFile("migration-", ".txt", workDir)
         val attempted = linkedSetOf<String>()
-        var writeFailed = false
+        var stopped: String? = null
         var verified = 0
+        var currentWords = before
+
+        fun tryBatch(batch: List<String>, isRetry: Boolean = false) {
+            if (stopped != null) return
+            val pending = batch.filterNot { it in currentWords }
+            if (pending.isEmpty()) return
+            if (!active()) {
+                stopped = "导入请求已结束"
+                return
+            }
+            attempted += pending
+            // Even a failed call can commit some words. Retry only what is absent.
+            runCatching { write(file, pending) }
+            currentWords = current()
+            if (!currentWords.containsAll(before)) {
+                val lost = before.filterNot { it in currentWords }
+                progress(Progress(Stage.RESTORING, total = planned.size))
+                runCatching { engine.delete(attempted.filter { it in currentWords }) }
+                lost.filter(::isValidNewWord).chunked(BATCH_SIZE).forEach { part ->
+                    runCatching { write(file, part) }
+                }
+                verified = 0
+                stopped = "检测到原词被挤出，已停止导入并尝试恢复"
+                return
+            }
+            val count = attempted.count { it in currentWords }
+            if (count != verified) {
+                verified = count
+                progress(Progress(Stage.IMPORTING, verified, planned.size))
+            }
+            val missing = pending.filterNot { it in currentWords }
+            if (missing.isEmpty()) return
+            if (missing.size == 1) {
+                if (!isRetry || pending.size > 1) tryBatch(missing, isRetry = true)
+                return
+            }
+            val middle = missing.size / 2
+            tryBatch(missing.take(middle), isRetry = true)
+            tryBatch(missing.drop(middle), isRetry = true)
+        }
+
         try {
             progress(Progress(Stage.IMPORTING, total = planned.size))
             for (part in planned.chunked(BATCH_SIZE)) {
-                if (!active()) { writeFailed = true; break }
-                attempted += part
-                val accepted = runCatching { write(file, part) }.getOrDefault(false)
-                val after = current()
-                if (!after.containsAll(before)) {
-                    val lost = before.filterNot { it in after }
-                    progress(Progress(Stage.RESTORING, total = planned.size))
-                    // Remove only entries just added by this migration before trying to restore old words.
-                    runCatching { engine.delete(attempted.filter { it in after }) }
-                    lost.filter(::isValidNewWord).chunked(BATCH_SIZE).forEach { batch ->
-                        runCatching { write(file, batch) }
-                    }
-                    verified = 0
-                    writeFailed = true
-                    break
-                }
-                verified = attempted.count { it in after }
-                progress(Progress(Stage.IMPORTING, verified, planned.size))
-                if (!accepted || !after.containsAll(part)) { writeFailed = true; break }
+                tryBatch(part)
+                if (stopped != null) break
                 if (part.last() != planned.last()) Thread.sleep(75)
             }
             progress(Progress(Stage.SAVING, verified, planned.size))
@@ -117,12 +141,12 @@ internal class DictionaryMigration(private val engine: EditableUserWordEngine, p
             val added = planned.count { it in after }
             val missing = planned.size - added
             val lost = before.count { it !in after }
-            val ok = saved && !writeFailed && missing == 0 && lost == 0
+            val ok = saved && stopped == null && missing == 0 && lost == 0
             val message = when {
                 lost > 0 -> "校验发现原有词条有缺失，已停止迁移"
                 !saved -> "小爱未能确认保存，请重新读取词库"
                 ok -> "导入完成，新增词条和原有词条均已通过校验"
-                else -> "已停止导入，下方为实际读回结果"
+                else -> stopped ?: "导入结束，重试后仍有 $missing 个词未写入"
             }
             return Result(after, message, before.size, planned.size, added, missing, lost, ok)
         } finally {
