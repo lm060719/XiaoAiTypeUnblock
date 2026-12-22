@@ -20,6 +20,7 @@ import io.mo.xatype.hooks.ClipboardSplitHook
 import io.mo.xatype.hooks.CloudBlacklistHook
 import io.mo.xatype.hooks.HyperOsVersionHook
 import io.mo.xatype.hooks.InputDiagnosticsHook
+import io.mo.xatype.hooks.DeleteSpeedHook
 import io.mo.xatype.hooks.EnglishAutoSpaceHook
 import io.mo.xatype.hooks.InlinePinyinHook
 import io.mo.xatype.hooks.EmojiCandidateHook
@@ -264,6 +265,12 @@ class XiaoAiTypeModule : XposedModule() {
         } catch (t: Throwable) {
             HostSymbols.markUnavailable(HostSymbols.T9_SHUANGPIN_INIT, t)
             XposedUtils.logError(this, "Nine-key ShuangPin unavailable for this host ABI", t)
+        }
+
+        try {
+            DeleteSpeedHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "Delete speed control unavailable for this host", t)
         }
 
         try {

@@ -387,7 +387,8 @@ internal class TextEditPanel(
                     stopRepeat()
                     keyPressFeedback()
                     onTrigger()
-                    activeRepeat = RepeatRunner(intervalMs) {
+                    val interval = if (kind == IconKind.BACKSPACE) DeleteSpeedHook.interval(intervalMs) else intervalMs
+                    activeRepeat = RepeatRunner(interval) {
                         keyPressFeedback()
                         onTrigger()
                     }.also { it.start() }

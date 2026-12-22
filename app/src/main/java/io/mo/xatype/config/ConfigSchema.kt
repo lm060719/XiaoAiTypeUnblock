@@ -124,6 +124,7 @@ object ConfigSchema {
             HANDWRITING_SIDE_DISTANCE_RANGE))
         add(Bool(ConfigManager.KEY_T9_SHUANGPIN, false))
         add(Text(ConfigManager.KEY_T9_SHUANGPIN_SCHEME, "XIAOHE"))
+        add(Int32(ConfigManager.KEY_DELETE_SPEED, 1, 0..2))
         add(Bool(ConfigManager.KEY_DISABLE_ENGLISH_AUTO_SPACE, false))
         add(Bool(ConfigManager.KEY_DISABLE_ENGLISH_PREDICTION, false))
         add(Bool(ConfigManager.KEY_INLINE_PINYIN, false))
