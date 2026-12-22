@@ -251,7 +251,11 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                     val cancelled = current.nativeCancelled
                     reset()
                     if (result == ShortcutSwipeGesture.Release.ACTION) runCatching {
-                        bridge.dispatch(current.key.callback, bridge.actionKey(current.key.slot, current.key.action!!))
+                        val action = current.key.action!!
+                        // Layout changes must not wait for the host's next key callback.
+                        val ime = if (OneHandPolicy.actionSide(action) != null) OneHandHook.service() else null
+                        if (ime != null) OneHandHook.perform(ime, action)
+                        else bridge.dispatch(current.key.callback, bridge.actionKey(current.key.slot, action))
                     }.onFailure { XposedUtils.logError(module, "Swipe shortcut failed: ${current.key.action}", it) }
                     return@intercept if (cancelled) true else chain.proceed()
                 }

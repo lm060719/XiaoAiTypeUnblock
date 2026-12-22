@@ -36,6 +36,7 @@ object OneHandHook {
                     else OneHandPolicy.toggle(current, side)
                 ConfigManager.setOneHandSide(service, target)
                 writeRevision!!.invoke(revision, ++revisionNumber)
+                service.window?.window?.decorView?.requestLayout()
             }.onFailure {
                 logger?.let { module -> XposedUtils.logError(module, "One-hand switch failed", it) }
                 Toast.makeText(service, "单手模式切换失败，请查看模块适配状态", Toast.LENGTH_SHORT).show()
@@ -108,16 +109,21 @@ object OneHandHook {
         module.hook(constructor).intercept { chain ->
             val args = chain.args.toTypedArray()
             val service = active.get()
-            if (service != null && ConfigManager.getOneHandSide() != OneHandPolicy.OFF) {
+            if (service != null) {
                 // Only the dimension object belonging to this layout, never unrelated constructions.
                 active.remove()
                 val geometry = runCatching {
+                    // Subscribe inside the geometry scope even at full width, so a skipped
+                    // child can refresh without waiting for input to invalidate its parent.
+                    readRevision?.invoke(revision)
+                    val side = ConfigManager.getOneHandSide()
+                    if (side == OneHandPolicy.OFF) return@runCatching null
                     val config = service.resources.configuration
                     val density = service.resources.displayMetrics.density
                     val windowWidth = service.window?.window?.decorView?.width ?: 0
                     val width = if (windowWidth > 0 && density > 0f) (windowWidth / density).toInt() else config.screenWidthDp
                     OneHandPolicy.geometry(width, ConfigManager.getOneHandWidth(),
-                        ConfigManager.getOneHandSide(), config.orientation == Configuration.ORIENTATION_PORTRAIT &&
+                        side, config.orientation == Configuration.ORIENTATION_PORTRAIT &&
                             !service.isFullscreenMode, floating.invoke(manager.invoke(service)) != false)
                 }.getOrElse { failure ->
                     if (!failureReported) {
