@@ -5,7 +5,7 @@ import io.mo.xatype.keyboard.ShuangpinScheme
 /**
  * [suggestion] marks associative completions that add letters the user has not typed;
  * [synthetic] marks stitched sentences containing Latin pieces; [learned] marks a phrase the
- * user composed word by word three times for exactly these taps. [code] holds the full reading
+ * user composed word by word once for exactly these taps. [code] holds the full reading
  * as typed under the active scheme, one space between syllables.
  */
 data class Pinyin18Candidate(val text: String, val spelling: String, val consumed: Int, val score: Double,
@@ -306,7 +306,7 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                     .thenBy { it.suggestion }
                     // Candidates covering every tap commit the whole input in one pick.
                     .thenByDescending { it.consumed == raw.length }
-                    // Within the same coverage, words picked three times or more solidify.
+                    // Within the same coverage, words picked even once solidify.
                     .thenByDescending { picked(it.text) }
                     .thenByDescending { it.score - PREFIX_PENALTY * (raw.length - it.consumed) }
             ).distinctBy { it.text to it.consumed }.take(MAX_CANDIDATES)
@@ -372,7 +372,7 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         private const val REPETITION_PENALTY = 6.0
         private const val MIN_COMPOSITION_WEIGHT = 32
         private const val MAX_CANDIDATES = 600
-        private const val LEARNED_THRESHOLD = 3
+        private const val LEARNED_THRESHOLD = 1
 
         /**
          * Storage key of a learned composition: the scheme plus the projected taps, so the same

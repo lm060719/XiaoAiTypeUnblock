@@ -102,17 +102,15 @@ class Keyboard18EngineTest {
         }
     }
 
-    @Test fun `three selections promote a lower frequency complete homophone`() {
+    @Test fun `one selection promotes a lower frequency complete homophone`() {
         val counts = mutableMapOf<String, Int>()
         val engine = Keyboard18Engine(testDictionary("你\tni\t100000\n妮\tni\t100\n"),
             { counts[it] ?: 0 }, { counts[it] = (counts[it] ?: 0) + 1 })
         engine.inputText("ni")
         assertEquals("你", engine.candidates.first().text)
-        repeat(3) {
-            engine.select(engine.candidates.indexOfFirst { it.text == "妮" })
-            engine.inputText("ni")
-        }
-        // Every pick adds weight, so even the third read must keep the picked homophone on top.
+        engine.select(engine.candidates.indexOfFirst { it.text == "妮" })
+        engine.inputText("ni")
+        // A single pick is enough to keep the selected homophone on top.
         assertEquals("妮", engine.candidates.first().text)
         assertEquals(listOf("ni"), engine.pinyinVariants())
     }
