@@ -13,6 +13,32 @@ class PersonalDictionaryTest {
     private fun proxy(native: Native, personal: () -> PersonalDictionary = { dictionary }) =
         bridge.create(native, { null }, { false }, personal = personal) { throw AssertionError(it) } as p
 
+    @Test fun `fuzzy pinyin combines both omissions and preserves native selection and space`() {
+        val native = Native().apply { words = listOf("岑", "城", "层"); splitRaw = true }
+        val engine = bridge.create(native, { null }, { false }, fuzzy = { true }) { throw AssertionError(it) } as p
+        val words = engine.d("cen").candidates.map { it.text }
+        assertEquals(listOf("岑", "成", "城"), words.take(3))
+        assertEquals(1, words.count { it == "城" })
+        assertEquals("层", engine.m(words.size, 1).single().text)
+        assertEquals("城", engine.b(2))
+        assertEquals(1, native.selected)
+        assertEquals("中", engine.d("zon").candidates[1].text)
+        assertEquals("中", engine.n(1, "中").first)
+        assertEquals(1, native.cleared)
+        engine.d("cen")
+        assertEquals("岑", engine.h(' ').commit)
+        for (mode in listOf(g.T9, g.SHUANGPIN, g.ENGLISH)) {
+            native.mode = mode
+            assertEquals(listOf("岑", "城"), engine.d("zon").candidates.map { it.text })
+        }
+        native.mode = g.PINYIN
+        native.words = emptyList()
+        assertEquals("中", engine.d("zon").candidates.first().text)
+        assertEquals("中", engine.i(32).commit)
+        assertTrue(FuzzyPinyin.lookup("中zon").isEmpty())
+        assertTrue(FuzzyPinyin.lookup("zon1").isEmpty())
+    }
+
     @Test fun `ordered dictionary round trips mixed phrases and matches only complete raw letters`() {
         val restored = PersonalDictionary.decode(dictionary.encode())
         assertEquals(dictionary.entries, restored.entries)

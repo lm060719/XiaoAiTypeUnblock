@@ -787,6 +787,7 @@ class MainActivity : SettingsActivity() {
             featureSwitch(FeatureCatalog.disableEnglishAutoSpace).view,
             featureSwitch(FeatureCatalog.disableEnglishPrediction).view,
             featureSwitch(FeatureCatalog.inlinePinyin).view,
+            featureSwitch(FeatureCatalog.fuzzyPinyin).view,
             featureSwitch(FeatureCatalog.emojiCandidates).view,
             predictionModeRow()
         ), first = true)

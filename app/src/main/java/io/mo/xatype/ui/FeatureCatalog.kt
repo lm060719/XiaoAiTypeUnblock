@@ -92,6 +92,7 @@ internal object FeatureCatalog {
             )
         )
     )
+    val fuzzyPinyin = Feature(ConfigManager.KEY_FUZZY_PINYIN, "模糊拼音增强")
     val emojiCandidates = Feature(ConfigManager.KEY_EMOJI_CANDIDATES, "显示 Emoji 候选")
 
     val bottomSpacing = Feature(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, "自定义键盘底部间距")

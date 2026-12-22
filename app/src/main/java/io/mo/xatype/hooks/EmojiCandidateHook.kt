@@ -51,7 +51,8 @@ object EmojiCandidateHook {
                         XposedUtils.logError(module, "English candidate filtering unavailable", failure)
                     }
                 }
-                if (!ConfigManager.isEmojiCandidatesEnabled() && !ConfigManager.isPersonalDictionaryEnabled() &&
+                if (!(kind == "PINYIN" && ConfigManager.isFuzzyPinyinEnabled()) &&
+                    !ConfigManager.isEmojiCandidatesEnabled() && !ConfigManager.isPersonalDictionaryEnabled() &&
                     ConfigManager.getPredictionMode() == PredictionMode.KEEP)
                     return@intercept original
                 if (ConfigManager.isEmojiCandidatesEnabled()) dictionary.getNow(null) // Load only for emoji enhancement.
@@ -75,6 +76,8 @@ object EmojiCandidateHook {
                     XposedUtils.logError(module, "Post-commit prediction control disabled for this session", failure)
                 }, observe = { message ->
                     if (BuildConfig.DEBUG) XposedUtils.log(module, "[Emoji] $message")
+                }, fuzzy = {
+                    kind == "PINYIN" && ConfigManager.isFuzzyPinyinEnabled() && textEditor()
                 }, personal = {
                     if (textEditor()) ConfigManager.personalDictionary() else PersonalDictionary.EMPTY
                 }, personalFailed = { failure ->

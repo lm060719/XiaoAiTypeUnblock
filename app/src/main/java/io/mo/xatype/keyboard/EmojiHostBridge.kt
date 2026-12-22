@@ -52,15 +52,16 @@ class EmojiHostBridge(
                predictionFailed: (Throwable) -> Unit = {},
                observe: (String) -> Unit = {},
                personal: () -> PersonalDictionary = { PersonalDictionary.EMPTY },
+               fuzzy: () -> Boolean = { false },
                personalFailed: (Throwable) -> Unit = {},
                failed: (Throwable) -> Unit): Any = Proxy.newProxyInstance(loader, arrayOf(extended),
-        Session(engine, dictionary, enabled, scheme, prediction, predictionFailed, observe, personal, personalFailed, null, failed))
+        Session(engine, dictionary, enabled, scheme, prediction, predictionFailed, observe, personal, personalFailed, fuzzy, null, failed))
 
     fun createEnglish(engine: Any, suppress: () -> Boolean, failed: (Throwable) -> Unit): Any {
         if ((getMode.invoke(engine) as? Enum<*>)?.name != "ENGLISH") return engine
         return Proxy.newProxyInstance(loader, arrayOf(extended),
             Session(engine, { null }, { false }, { null }, { PredictionMode.KEEP }, {}, {},
-                { PersonalDictionary.EMPTY }, {}, suppress, failed))
+                { PersonalDictionary.EMPTY }, {}, { false }, suppress, failed))
     }
 
     private inner class Session(
@@ -68,6 +69,7 @@ class EmojiHostBridge(
         val scheme: () -> ShuangpinScheme?, val prediction: () -> PredictionMode,
         val predictionFailed: (Throwable) -> Unit, val observe: (String) -> Unit,
         val personal: () -> PersonalDictionary, val personalFailed: (Throwable) -> Unit,
+        val fuzzy: () -> Boolean,
         val suppressEnglish: (() -> Boolean)?, val failed: (Throwable) -> Unit
     ) : InvocationHandler {
         private var nativeSize = 0
@@ -124,23 +126,38 @@ class EmojiHostBridge(
             } catch (failure: Exception) {
                 unavailable = true; failed(failure); emptyList()
             }
-            if (phrases.isEmpty() && additions.isEmpty()) return original
+            val alternatives = if (fuzzy() && (getMode.invoke(engine) as Enum<*>).name == "PINYIN" &&
+                scheme() == null) FuzzyPinyin.lookup(input) else emptyList()
+            if (phrases.isEmpty() && additions.isEmpty() && alternatives.isEmpty()) return original
             val merged = ArrayList<Any>()
             val mapping = ArrayList<Int?>()
             phrases.forEach { phrase ->
                 merged.add(host.candidate(phrase, null, 0, phrase)); mapping.add(null)
             }
             val duplicates = phrases.toHashSet()
+            // Keep the native default. Promote existing matches with their original selection index.
+            fun addAlternatives() {
+                if (alternatives.isEmpty()) return
+                val first = original.firstOrNull()?.let { textField.get(it) }
+                alternatives.asSequence().filter { it != first && it !in duplicates }.take(4).forEach { word ->
+                    val index = original.indexOfFirst { textField.get(it) == word }
+                    merged.add(original.getOrNull(index) ?: host.candidate(word, null, 0, word))
+                    mapping.add(index.takeIf { it >= 0 })
+                    duplicates.add(word)
+                }
+            }
+            if (original.isEmpty()) addAlternatives()
             original.forEachIndexed { index, candidate ->
                 if (textField.get(candidate) !in duplicates) {
                     merged.add(candidate); mapping.add(index)
                 }
+                if (index == 0) addAlternatives()
                 additions.filter { it.after == index && it.text !in duplicates }.forEach { addition ->
                     merged.add(host.candidate(addition.text, null, 0, addition.text)); mapping.add(null)
                 }
             }
             nativeSize = original.size; head = merged; indices = mapping; composition = input
-            shortcutFirst = phrases.firstOrNull()
+            shortcutFirst = phrases.firstOrNull() ?: alternatives.firstOrNull()?.takeIf { original.isEmpty() }
             trace("candidate enhancements: native=${original.size} personal=${phrases.size} emoji=${additions.size}")
             return merged
         }

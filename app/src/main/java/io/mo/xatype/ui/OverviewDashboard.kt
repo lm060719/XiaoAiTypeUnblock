@@ -106,7 +106,7 @@ internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
         val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.textEditPanel, FeatureCatalog.shortcutLabels,
             FeatureCatalog.disableEnglishAutoSpace,
             FeatureCatalog.disableEnglishPrediction, FeatureCatalog.inlinePinyin,
-            FeatureCatalog.keyboardHandwriting, FeatureCatalog.emojiCandidates,
+            FeatureCatalog.keyboardHandwriting, FeatureCatalog.fuzzyPinyin, FeatureCatalog.emojiCandidates,
             FeatureCatalog.wechatQwerty, FeatureCatalog.tabletQwerty, FeatureCatalog.landscapeSplit, FeatureCatalog.keyboardHeight, FeatureCatalog.matchExpandedCandidateTextSize, FeatureCatalog.toolbarHeight,
             FeatureCatalog.bottomSpacing, FeatureCatalog.t9Shuangpin).count { prefs.getBoolean(it.key, false) }
         val haptics = if (ConfigManager.keyboardHapticsMode(prefs) == KeyboardHaptics.Mode.OFF) 0 else 1
