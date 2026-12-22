@@ -8,6 +8,7 @@ import android.widget.Toast
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.BuildConfig
 import io.mo.xatype.compat.HostSymbols
+import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
 import java.lang.ref.WeakReference
 import java.lang.reflect.Proxy
@@ -16,10 +17,21 @@ import java.lang.reflect.Proxy
 internal object KeyboardToolbarMenuHook {
     private const val ONE_HAND_LABEL = -0x584101
     private const val SETTINGS_LABEL = -0x584102
+    private const val TEXT_EDIT_LABEL = -0x584103
+    private val textEditCandidateNames = listOf("UNDO", "DONE", "COLLAPSE", "CLIPBOARD", "EMOJI", "SWITCH_KEYBOARD")
 
-    // Tag the page that receives the extra card so native Settings cards keep their own action.
-    private class ModuleSettingsPage(items: List<*>) : ArrayList<Any?>(items)
-    private data class MenuPage(val close: Any, val hasModuleSettings: Boolean)
+    // Tag pages that receive extra cards so native cards keep their own actions.
+    private class CustomMenuPage(
+        items: List<*>,
+        val hasModuleSettings: Boolean,
+        val textEditItem: Any?
+    ) : ArrayList<Any?>(items)
+
+    private data class MenuPage(
+        val close: Any,
+        val hasModuleSettings: Boolean,
+        val textEditItem: Any?
+    )
 
     fun install(module: XposedInterface, loader: ClassLoader) {
         val grid = checkNotNull(HostSymbols.method(HostSymbols.ONE_HAND_MENU_GRID))
@@ -33,6 +45,7 @@ internal object KeyboardToolbarMenuHook {
         val oneHandTemplate = checkNotNull(items["KEYBOARD_LAYOUT"])
         // The host uses SETTINGS in a separate control outside the paginated card list.
         val settingsItem = items["SETTINGS"]
+        val textEditTemplate = items["CLIPBOARD"] ?: oneHandTemplate
         val manager = checkNotNull(HostSymbols.method(HostSymbols.UI_MANAGER))
         val mode = checkNotNull(HostSymbols.method(HostSymbols.UI_MODE)).returnType
         val mainMode = mode.enumConstants.single { (it as Enum<*>).name == "MAIN" }
@@ -56,6 +69,7 @@ internal object KeyboardToolbarMenuHook {
                 when (chain.getArg(0)) {
                     ONE_HAND_LABEL -> OneHandPolicy.MENU_ACTION
                     SETTINGS_LABEL -> "模块设置"
+                    TEXT_EDIT_LABEL -> "文字编辑"
                     else -> chain.proceed()
                 }
             }
@@ -72,15 +86,28 @@ internal object KeyboardToolbarMenuHook {
                 chain.proceed()
             } else {
                 val addSettings = settingsItem != null && settingsItem !in values
+                val textEditKey = if (ConfigManager.isTextEditPanelEnabled()) {
+                    textEditCandidateNames.mapNotNull(items::get)
+                        .firstOrNull { it !in values && it !== oneHandItem && it !== settingsItem }
+                        ?: itemType.enumConstants.firstOrNull {
+                            it !in values && it !== oneHandItem && it !== settingsItem
+                        }
+                } else null
                 val entries = buildList {
                     if (addSettings) add(settingsItem)
                     addAll(values)
+                    if (textEditKey != null) add(textEditKey)
                     if (OneHandHook.service() != null && oneHandItem !in values) add(oneHandItem)
                 }
                 val pages = chain.proceed(arrayOf(entries, chain.getArg(1))) as ArrayList<*>
                 // The host keeps these pages in Compose state and passes each list to the grid.
-                if (addSettings && pages.isNotEmpty()) {
-                    ArrayList<Any?>(pages).apply { this[0] = ModuleSettingsPage(first() as List<*>) }
+                if ((addSettings || textEditKey != null) && pages.isNotEmpty()) {
+                    ArrayList<Any?>(pages.size).apply {
+                        pages.forEachIndexed { index, raw ->
+                            val list = raw as List<*>
+                            add(CustomMenuPage(list, addSettings && index == 0, textEditKey))
+                        }
+                    }
                 } else {
                     pages
                 }
@@ -90,7 +117,8 @@ internal object KeyboardToolbarMenuHook {
             val close = chain.getArg(10)
             val previous = menuPage.get()
             if (chain.getArg(1) == false && close != null) {
-                menuPage.set(MenuPage(close, chain.getArg(0) is ModuleSettingsPage))
+                val custom = chain.getArg(0) as? CustomMenuPage
+                menuPage.set(MenuPage(close, custom?.hasModuleSettings == true, custom?.textEditItem))
             } else {
                 menuPage.remove()
             }
@@ -102,27 +130,51 @@ internal object KeyboardToolbarMenuHook {
             val item = chain.getArg(0)
             val page = menuPage.get()
             val openSettings = item === settingsItem && page?.hasModuleSettings == true
-            val service = if (openSettings) currentService.get() else OneHandHook.service()
-            if ((!openSettings && item !== oneHandItem) || page == null || service == null) chain.proceed()
+            val openTextEdit = item != null && item === page?.textEditItem
+            val openOneHand = item === oneHandItem
+            val service = when {
+                openSettings || openTextEdit -> currentService.get()
+                openOneHand -> OneHandHook.service()
+                else -> null
+            }
+            if ((!openSettings && !openTextEdit && !openOneHand) || page == null || service == null) chain.proceed()
             else {
                 val args = chain.args.toTypedArray()
-                val template = if (openSettings) settingsItem else oneHandTemplate
+                val template = when {
+                    openSettings -> settingsItem
+                    openTextEdit -> textEditTemplate
+                    else -> oneHandTemplate
+                }
+                val labelRes = when {
+                    openSettings -> SETTINGS_LABEL
+                    openTextEdit -> TEXT_EDIT_LABEL
+                    else -> ONE_HAND_LABEL
+                }
                 args[0] = template
                 args[3] = false
-                args[4] = mapOf(template to if (openSettings) SETTINGS_LABEL else ONE_HAND_LABEL)
+                args[4] = mapOf(template to labelRes)
                 args[5] = Proxy.newProxyInstance(callback.classLoader, arrayOf(callback)) { proxy, method, values ->
                     when (method.name) {
                         "equals" -> proxy === values?.get(0)
                         "hashCode" -> System.identityHashCode(proxy)
-                        "toString" -> if (openSettings) "XatypeModuleSettings" else "XatypeOneHandMenu"
+                        "toString" -> when {
+                            openSettings -> "XatypeModuleSettings"
+                            openTextEdit -> "XatypeTextEditMenu"
+                            else -> "XatypeOneHandMenu"
+                        }
                         else -> {
                             val result = invoke.invoke(page.close)
                             setMode.invoke(manager.invoke(service), mainMode, false)
-                            if (openSettings) {
-                                openModuleSettings(module, service)
-                            } else {
-                                service.window?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                OneHandHook.perform(service, OneHandPolicy.MENU_ACTION)
+                            when {
+                                openSettings -> openModuleSettings(module, service)
+                                openTextEdit -> {
+                                    service.window?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    TextEditHook.open(module, service)
+                                }
+                                else -> {
+                                    service.window?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    OneHandHook.perform(service, OneHandPolicy.MENU_ACTION)
+                                }
                             }
                             result
                         }

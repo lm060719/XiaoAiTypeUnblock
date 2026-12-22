@@ -103,7 +103,7 @@ private fun InfoLine(label: String, value: String) {
 internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
     fun read(): Map<Int, Int> {
         val purify = FeatureCatalog.purifyGroups.sumOf { (_, features) -> features.count { prefs.getBoolean(it.key, false) } }
-        val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.shortcutLabels,
+        val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.textEditPanel, FeatureCatalog.shortcutLabels,
             FeatureCatalog.disableEnglishAutoSpace,
             FeatureCatalog.disableEnglishPrediction, FeatureCatalog.inlinePinyin,
             FeatureCatalog.keyboardHandwriting, FeatureCatalog.emojiCandidates,

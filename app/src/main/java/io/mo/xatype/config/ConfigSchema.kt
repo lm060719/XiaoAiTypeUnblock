@@ -111,6 +111,7 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_WECHAT_QWERTY, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
+        add(Bool(ConfigManager.KEY_TEXT_EDIT_PANEL, false))
         add(Bool(ConfigManager.KEY_DISABLE_ANTI_MISTOUCH, false))
         add(Bool(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, false))
         add(Text(ConfigManager.KEY_KEYBOARD_HAPTICS_MODE, null))

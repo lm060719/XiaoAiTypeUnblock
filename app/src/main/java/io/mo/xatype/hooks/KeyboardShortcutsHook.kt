@@ -187,6 +187,7 @@ object KeyboardShortcutsHook {
             // Consume stale popup actions after disabling as well, never insert their labels.
             if (!ConfigManager.isKeyboardShortcutsEnabled()) return@intercept coroutines?.unit
             if (ClipboardShortcutHook.perform(module, ime, action)) return@intercept coroutines?.unit
+            if (TextEditHook.perform(module, ime, action)) return@intercept coroutines?.unit
             if (OneHandHook.perform(ime, action)) return@intercept coroutines?.unit
             if (coroutines == null) {
                 runCatching {

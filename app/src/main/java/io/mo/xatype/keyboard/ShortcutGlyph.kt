@@ -57,6 +57,17 @@ object ShortcutGlyph {
                     line(8f, 12f, 16f, 12f)
                     line(8f, 16f, 16f, 16f)
                 }
+                KeyboardShortcuts.TEXT_EDIT -> {
+                    line(12f, 4f, 12f, 20f)
+                    line(9.5f, 4f, 14.5f, 4f)
+                    line(9.5f, 20f, 14.5f, 20f)
+                    line(4f, 12f, 8.5f, 12f)
+                    line(4f, 12f, 6.8f, 9.2f)
+                    line(4f, 12f, 6.8f, 14.8f)
+                    line(20f, 12f, 15.5f, 12f)
+                    line(20f, 12f, 17.2f, 9.2f)
+                    line(20f, 12f, 17.2f, 14.8f)
+                }
                 KeyboardShortcuts.PHRASES -> {
                     val bubble = Path().apply {
                         moveTo(6f, 17f)

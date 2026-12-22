@@ -2114,7 +2114,7 @@ object KeyboardStyleHook {
         null
     }
 
-    private fun resolveKeyboardContentTop(
+    internal fun resolveKeyboardContentTop(
         service: android.inputmethodservice.InputMethodService,
         targetView: View
     ): Int? {

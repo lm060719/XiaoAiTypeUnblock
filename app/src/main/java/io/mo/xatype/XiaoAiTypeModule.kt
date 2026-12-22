@@ -40,6 +40,7 @@ import io.mo.xatype.hooks.ShapeInputHook
 import io.mo.xatype.hooks.SystemUiNavigationGuardHook
 import io.mo.xatype.hooks.ScreenshotClipboardHook
 import io.mo.xatype.hooks.TelemetryBlockHook
+import io.mo.xatype.hooks.TextEditHook
 import io.mo.xatype.hooks.T9ShuangpinHook
 import io.mo.xatype.hooks.VoiceModerationHook
 import io.mo.xatype.util.XposedUtils
@@ -196,6 +197,12 @@ class XiaoAiTypeModule : XposedModule() {
             ClipboardShortcutHook.install(this, classLoader)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "Clipboard shortcuts unavailable for this host", t)
+        }
+
+        try {
+            TextEditHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "Text edit panel unavailable for this host", t)
         }
 
         try {

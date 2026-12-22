@@ -57,11 +57,12 @@ enum class ShortcutKeyboard(
 object KeyboardShortcuts {
     const val CLIPBOARD = "剪贴板"
     const val PHRASES = "常用语"
+    const val TEXT_EDIT = "文字编辑"
 
     /** Every action, in the order offered by the settings editor. */
     val actionOrder = listOf("全选", "复制", "剪切", "粘贴", "段首", "段尾",
         "向左", "向右", "向上", "向下", "Esc", "撤销", "恢复", "Tab", "Enter",
-        CLIPBOARD, PHRASES,
+        CLIPBOARD, PHRASES, TEXT_EDIT,
         io.mo.xatype.hooks.OneHandPolicy.LEFT_ACTION, io.mo.xatype.hooks.OneHandPolicy.RIGHT_ACTION)
     val actions = actionOrder.toSet()
     fun canonicalAction(action: String) = when (io.mo.xatype.hooks.OneHandPolicy.actionSide(action)) {

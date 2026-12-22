@@ -72,8 +72,8 @@ class KeycapEditorActivity : SettingsActivity() {
     private data class CollageDraft(val layout: KeycapLayout, val image: String, val framing: KeycapCollage.Framing)
 
     private val prefs by lazy { ConfigManager.getLocalPrefs(this) }
-    private val dark by lazy { intent.getBooleanExtra(AppearanceProfiles.EXTRA_DARK, false) }
-    private val profile by lazy { AppearanceProfiles.forProfile(prefs, dark) }
+    private var dark = false
+    private val profile get() = AppearanceProfiles.forProfile(prefs, dark)
     private val kit by lazy { SettingsKit(this) }
     private val images by lazy { KeycapImages.Cache(this) }
     private val importer by lazy { ViewModelProvider(this)[ImageImport::class.java] }
@@ -82,6 +82,8 @@ class KeycapEditorActivity : SettingsActivity() {
     private val functions = Target(KeycapStyles.FUNCTIONS, "功能键", false)
     private var layout = KeycapLayout.QWERTY
     private var professional = false
+    private lateinit var toolbar: Toolbar
+    private lateinit var profileTabs: LinearLayout
     private lateinit var modeTabs: LinearLayout
     private lateinit var themeOptions: LinearLayout
     private var target = letters
@@ -171,6 +173,8 @@ class KeycapEditorActivity : SettingsActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppearanceProfiles.initialize(prefs)
+        dark = savedInstanceState?.getBoolean("dark")
+            ?: intent.getBooleanExtra(AppearanceProfiles.EXTRA_DARK, false)
         professional = savedInstanceState?.getBoolean("professional")
             ?: getPreferences(MODE_PRIVATE).getBoolean("professional", false)
         styles = KeycapStyles.decode(savedInstanceState?.getString("draft") ?:
@@ -202,7 +206,7 @@ class KeycapEditorActivity : SettingsActivity() {
         if (needsRestart) setResult(RESULT_OK)
 
         val root = column().apply { setBackgroundColor(kit.color(R.color.background_light)) }
-        val toolbar = Toolbar(this).apply {
+        toolbar = Toolbar(this).apply {
             title = "键盘主题"
             subtitle = if (dark) "深色配置" else "浅色配置"
             setTitleTextColor(kit.color(R.color.text_primary))
@@ -217,6 +221,8 @@ class KeycapEditorActivity : SettingsActivity() {
         val body = column().apply { setPadding(side, 0, side, side) }
         root.addView(NestedScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        profileTabs = tabGroup()
+        body.addView(profileTabs, spaced())
         modeTabs = tabGroup()
         body.addView(modeTabs, spaced())
         themeOptions = column()
@@ -329,6 +335,7 @@ class KeycapEditorActivity : SettingsActivity() {
             outState.putString("draft", styles.encode())
             outState.putBooleanArray("legacyEdits", legacyEdits.keys.toBooleanArray())
         }
+        outState.putBoolean("dark", dark)
         outState.putString("layout", layout.name)
         outState.putBoolean("professional", professional)
         outState.putString("section", section.name)
@@ -830,6 +837,47 @@ class KeycapEditorActivity : SettingsActivity() {
         }.show()
     }
 
+    private fun switchProfile(nextDark: Boolean) {
+        if (dark == nextDark) return
+        // Keep the destination profile stable until the result observer consumes the image.
+        if (pickerTarget != null || importer.loading) {
+            Toast.makeText(this, "???????????", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!dirty) {
+            applyProfileSwitch(nextDark)
+            return
+        }
+        val currentLabel = if (dark) "深色" else "浅色"
+        EditorDialog(
+            kit,
+            "切换前保存修改？",
+            message = "当前${currentLabel}配置有未应用的修改，切换前是否保存？",
+            confirm = "保存并切换",
+            cancel = "放弃并切换",
+            onCancelButton = { applyProfileSwitch(nextDark) }
+        ) {
+            if (commitDraft()) applyProfileSwitch(nextDark)
+        }.show()
+    }
+
+    private fun applyProfileSwitch(nextDark: Boolean) {
+        dark = nextDark
+        styles = KeycapStyles.decode(profile.getString(ConfigManager.KEY_KEYCAP_STYLES, "").orEmpty())
+        legacyEdits.clear()
+        undo.clear()
+        redo.clear()
+        dirty = false
+        selectingShapes = false
+        shapeSelection.clear()
+        pressed = false
+        toolbar.subtitle = if (dark) "深色配置" else "浅色配置"
+        keyboard.backgroundTintList = ColorStateList.valueOf(surface())
+        showMode()
+        showKeyboard()
+        showPanel()
+    }
+
     private fun switchMode(next: Boolean) {
         if (professional == next) return
         professional = next
@@ -845,6 +893,9 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun showMode() {
+        profileTabs.removeAllViews()
+        profileTabs.addView(tab("浅色配置", !dark) { switchProfile(false) }, weighted())
+        profileTabs.addView(tab("深色配置", dark) { switchProfile(true) }, weighted())
         modeTabs.removeAllViews()
         modeTabs.addView(tab("简易模式", !professional) { switchMode(false) }, weighted())
         modeTabs.addView(tab("专业模式", professional) { switchMode(true) }, weighted())

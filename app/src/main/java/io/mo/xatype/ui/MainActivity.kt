@@ -771,6 +771,7 @@ class MainActivity : SettingsActivity() {
         // Key shortcuts are independent of experimental keyboards and appearance.
         kit.group(root, "输入增强", listOf(
             featureSwitch(FeatureCatalog.keyboardShortcuts).view,
+            featureSwitch(FeatureCatalog.textEditPanel).view,
             kit.navRow("自定义快捷键", R.drawable.ic_nav_keyboard) {
                 startActivity(Intent(this, ShortcutKeysActivity::class.java))
             },

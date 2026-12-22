@@ -55,6 +55,12 @@ internal object FeatureCatalog {
     /** Hint text drawn on the same keys that carry the swipe action. */
     val shortcutLabels = Feature(ConfigManager.KEY_SHORTCUT_LABELS, "在按键上显示操作文字")
 
+    val textEditPanel = Feature(
+        ConfigManager.KEY_TEXT_EDIT_PANEL,
+        "文字编辑面板",
+        Detail("在键盘功能菜单中添加「文字编辑」入口，提供方向键移动光标、开始/结束选择、移至行首/行尾、全选、退格以及复制、剪切、粘贴操作；也可在「自定义快捷键」中绑定到按键下滑。")
+    )
+
     val keyboardHandwriting = Feature(ConfigManager.KEY_KEYBOARD_HANDWRITING, "键盘区域手写")
 
     val tabletQwerty = Feature(ConfigManager.KEY_TABLET_QWERTY, "平板使用手机 26 键布局")

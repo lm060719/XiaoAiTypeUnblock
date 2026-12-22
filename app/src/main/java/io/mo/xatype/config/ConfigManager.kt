@@ -45,6 +45,7 @@ object ConfigManager {
     const val KEY_ONE_HAND_LAST_SIDE = "pref_one_hand_last_side"
     const val KEY_ONE_HAND_WIDTH = "pref_one_hand_width"
     const val KEY_KEYBOARD_SHORTCUTS = "pref_keyboard_shortcuts"
+    const val KEY_TEXT_EDIT_PANEL = "pref_text_edit_panel"
     const val KEY_DISABLE_ANTI_MISTOUCH = "pref_disable_anti_mistouch"
     const val KEY_NATIVE_VIBRATION_LIMIT = "pref_native_vibration_limit"
     const val KEY_KEYBOARD_HAPTICS_MODE = "pref_keyboard_haptics_mode"
@@ -393,6 +394,7 @@ object ConfigManager {
     }
     fun getOneHandWidth() = int(KEY_ONE_HAND_WIDTH)
     fun isKeyboardShortcutsEnabled() = bool(KEY_KEYBOARD_SHORTCUTS)
+    fun isTextEditPanelEnabled() = bool(KEY_TEXT_EDIT_PANEL)
     fun isAntiMistouchDisabled() = bool(KEY_DISABLE_ANTI_MISTOUCH)
     fun keyboardHapticsMode(): KeyboardHaptics.Mode {
         val settings = current()
