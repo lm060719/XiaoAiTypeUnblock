@@ -75,6 +75,8 @@ object AdaptationStatus {
         HostSymbols.BOTTOM_SPACING_CALLERS to "键盘底部间距",
         HostSymbols.TOOLBAR_PAINTER to "自定义工具栏图标",
         HostSymbols.TOOLBAR_BITMAP to "自定义工具栏图标",
+        HostSymbols.TOOLBAR_PINS to "?????",
+        HostSymbols.TOOLBAR_PIN_STATE to "?????",
         HostSymbols.TOOLBAR_ROWS to "自定义工具栏图标",
         HostSymbols.TOOLBAR_HEIGHT to "顶部功能栏高度",
         HostSymbols.TOOLBAR_TOTAL_HEIGHT to "顶部功能栏高度",

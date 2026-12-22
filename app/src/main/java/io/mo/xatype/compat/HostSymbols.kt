@@ -1,7 +1,7 @@
 package io.mo.xatype.compat
 
 /** Members of the input method (com.xiaomi.type), located by [HostFingerprints]. */
-object HostSymbols : SymbolTable(23, HostFingerprints::resolve) {
+object HostSymbols : SymbolTable(24, HostFingerprints::resolve) {
     const val ONE_HAND_MENU_GRID = "keyboard.oneHandMenuGrid"
     const val ONE_HAND_MENU_CARD = "keyboard.oneHandMenuCard"
     const val ONE_HAND_MENU_PANEL = "keyboard.oneHandMenuPanel"
@@ -70,6 +70,8 @@ object HostSymbols : SymbolTable(23, HostFingerprints::resolve) {
     const val BOTTOM_SPACING_CALLERS = "keyboard.bottomSpacingCallers"
     const val TOOLBAR_PAINTER = "keyboard.toolbarPainter"
     const val TOOLBAR_BITMAP = "keyboard.toolbarBitmap"
+    const val TOOLBAR_PINS = "keyboard.toolbarPins"
+    const val TOOLBAR_PIN_STATE = "keyboard.toolbarPinState"
     const val TOOLBAR_ROWS = "keyboard.toolbarRows"
     const val TOOLBAR_HEIGHT = "keyboard.toolbarHeight"
     const val TOOLBAR_TOTAL_HEIGHT = "keyboard.toolbarTotalHeight"
@@ -85,7 +87,7 @@ object HostSymbols : SymbolTable(23, HostFingerprints::resolve) {
         OS_VERSION_GATE, HEIGHT_RECT, HEIGHT_CLAMP, HEIGHT_RECT_GETTER, HEIGHT_LAYOUT,
         HEIGHT_DRAG, HEIGHT_DRAG_KIND, MODERN_KEYBOARD,
         BOTTOM_SPACING, BOTTOM_SPACING_CONSUME, BOTTOM_SPACING_CALLERS,
-        TOOLBAR_PAINTER, TOOLBAR_BITMAP, TOOLBAR_ROWS,
+        TOOLBAR_PAINTER, TOOLBAR_BITMAP, TOOLBAR_ROWS, TOOLBAR_PINS, TOOLBAR_PIN_STATE,
         TOOLBAR_HEIGHT, TOOLBAR_TOTAL_HEIGHT, TOOLBAR_HEIGHT_CONSUME, TOOLBAR_HEIGHT_CALLERS,
         KEYBOARD_ENGINE, KEYBOARD_LAYOUT, KEYBOARD_ACTIONS, KEYBOARD_PICKER,
         KEYBOARD_SETTINGS, KEYBOARD_SWIPE, KEYBOARD_LETTER_APPEARANCE, KEYBOARD_SURFACE_TEXT,
@@ -106,6 +108,7 @@ object HostSymbols : SymbolTable(23, HostFingerprints::resolve) {
         }.getOrDefault(false)
         key == AI_SAFETY_PARSERS -> values.size >= 2 && super.validateValues(key, values)
         key == BOTTOM_SPACING_CALLERS -> super.validateValues(key, values)
+        key == TOOLBAR_PINS -> values.size >= 4 && super.validateValues(key, values)
         key == TOOLBAR_ROWS || key == TOOLBAR_HEIGHT_CALLERS || key == ANTI_MISTOUCH_CALLERS -> values.isNotEmpty() && super.validateValues(key, values)
         key == PANEL_CLOSE || key == KEYBOARD_KEY_PREVIEW_FILL ->
             values.isEmpty() || (values.size == 1 && super.validateValues(key, values))

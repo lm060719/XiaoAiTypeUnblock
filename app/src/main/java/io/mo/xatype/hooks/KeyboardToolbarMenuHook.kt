@@ -39,7 +39,7 @@ internal object KeyboardToolbarMenuHook {
         val panel = checkNotNull(HostSymbols.method(HostSymbols.ONE_HAND_MENU_PANEL))
         val chunk = checkNotNull(HostSymbols.method(HostSymbols.ONE_HAND_MENU_CHUNK))
         val itemType = card.parameterTypes[0]
-        val items = itemType.enumConstants.associateBy { (it as Enum<*>).name }
+        val items = checkNotNull(itemType.enumConstants).associateBy { (it as Enum<*>).name }
         // This toolbar-only item supplies a stable row key without extending the host enum.
         val oneHandItem = checkNotNull(items["APPS"])
         val oneHandTemplate = checkNotNull(items["KEYBOARD_LAYOUT"])
@@ -48,7 +48,7 @@ internal object KeyboardToolbarMenuHook {
         val textEditTemplate = items["CLIPBOARD"] ?: oneHandTemplate
         val manager = checkNotNull(HostSymbols.method(HostSymbols.UI_MANAGER))
         val mode = checkNotNull(HostSymbols.method(HostSymbols.UI_MODE)).returnType
-        val mainMode = mode.enumConstants.single { (it as Enum<*>).name == "MAIN" }
+        val mainMode = checkNotNull(mode.enumConstants).single { (it as Enum<*>).name == "MAIN" }
         val setMode = manager.returnType.declaredMethods.single {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(mode, Boolean::class.javaPrimitiveType))
         }.apply { isAccessible = true }
@@ -56,12 +56,21 @@ internal object KeyboardToolbarMenuHook {
         val createInputView = checkNotNull(XposedUtils.findMethodExact(serviceClass, "onCreateInputView"))
         var currentService = WeakReference<InputMethodService>(null)
         val menuPage = ThreadLocal<MenuPage>()
-        val extending = ThreadLocal<Boolean>()
+        val managing = ThreadLocal<Boolean>()
+        val pins = runCatching {
+            ToolbarPins.install(module, loader, oneHandTemplate, checkNotNull(items["CLIPBOARD"]),
+                ONE_HAND_LABEL, TEXT_EDIT_LABEL)
+        }.onFailure {
+            HostSymbols.markUnavailable(HostSymbols.TOOLBAR_PINS, it)
+            XposedUtils.logError(module, "Toolbar pinning unavailable", it)
+        }.getOrNull()
         val callback = card.parameterTypes[5]
         val invoke = callback.declaredMethods.single { it.parameterCount == 0 }
 
         module.hook(createInputView).intercept { chain ->
-            currentService = WeakReference(chain.thisObject as InputMethodService)
+            val service = chain.thisObject as InputMethodService
+            currentService = WeakReference(service)
+            pins?.onInputView(service)
             chain.proceed()
         }
         module.hook(Resources::class.java.getDeclaredMethod("getText", Int::class.javaPrimitiveType))
@@ -74,22 +83,27 @@ internal object KeyboardToolbarMenuHook {
                 }
             }
         module.hook(panel).intercept { chain ->
-            val previous = extending.get()
-            extending.set(chain.getArg(0) == false && currentService.get() != null)
+            val previous = managing.get()
+            managing.set(chain.getArg(0) as Boolean)
             try { chain.proceed() } finally {
-                if (previous == null) extending.remove() else extending.set(previous)
+                if (previous == null) managing.remove() else managing.set(previous)
             }
         }
         module.hook(chunk).intercept { chain ->
             val values = chain.getArg(0) as? List<*>
-            if (extending.get() != true || values.isNullOrEmpty() || values.any { !itemType.isInstance(it) }) {
+            if (managing.get() == null || currentService.get() == null || values.isNullOrEmpty() || values.any { !itemType.isInstance(it) }) {
                 chain.proceed()
             } else {
+                if (managing.get() == true) {
+                    val extra = pins?.available().orEmpty().filterNot(values::contains)
+                    return@intercept if (extra.isEmpty()) chain.proceed()
+                        else chain.proceed(arrayOf(values + extra, chain.getArg(1)))
+                }
                 val addSettings = settingsItem != null && settingsItem !in values
                 val textEditKey = if (ConfigManager.isTextEditPanelEnabled()) {
                     textEditCandidateNames.mapNotNull(items::get)
                         .firstOrNull { it !in values && it !== oneHandItem && it !== settingsItem }
-                        ?: itemType.enumConstants.firstOrNull {
+                        ?: items.values.firstOrNull {
                             it !in values && it !== oneHandItem && it !== settingsItem
                         }
                 } else null

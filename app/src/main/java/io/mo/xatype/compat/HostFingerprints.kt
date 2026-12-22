@@ -90,6 +90,33 @@ internal object HostFingerprints {
             check(rows.isNotEmpty()) { "toolbar icon rows" }
             listOf(listOf(painter.descriptor), listOf(checkNotNull(bridge.getClassData(raster)).descriptor), rows)
         }
+        collector.put(HostSymbols.TOOLBAR_PINS, HostSymbols.TOOLBAR_PIN_STATE) {
+            val read = single(bridge.findMethod {
+                matcher { usingEqStrings("toolbar_pinned_tools"); paramCount(0); returnType("void") }
+            }, "read pinned toolbar items")
+            val publish = single(read.invokes.filter {
+                it.paramTypeNames == listOf("java.lang.Object", "java.lang.Object") && it.returnTypeName == "boolean" &&
+                    it.className != "java.util.Objects" && !Modifier.isStatic(it.modifiers)
+            }.distinctBy { it.descriptor }, "publish pinned toolbar items")
+            val state = single(read.usingFields.map { it.field }.filter {
+                it.className == read.className && it.typeName == publish.className
+            }.distinctBy { it.descriptor }, "pinned toolbar state")
+            val type = single(bridge.findClass {
+                matcher { usingEqStrings("APPS", "KEYBOARD_LAYOUT", "SWITCH_KEYBOARD", "CLIPBOARD") }
+            }.filter { it.getInstance(loader).isEnum }, "toolbar item")
+            val action = single(type.methods.filter {
+                it.isMethod && it.paramCount == 0 && !Modifier.isStatic(it.modifiers) &&
+                    it.returnTypeName != "java.lang.String" && !it.returnTypeName.isPrimitiveName()
+            }, "toolbar item action")
+            val dispatch = single(bridge.findMethod {
+                matcher { paramTypes(SERVICE, action.returnTypeName, null); returnType("java.lang.Object") }
+            } + bridge.findMethod {
+                matcher { paramTypes(SERVICE, action.returnTypeName); returnType("void") }
+            }, "toolbar action dispatcher")
+            val callers = action.callers.filter { it.isMethod }.map { it.descriptor }.distinct()
+            listOf(listOf(read.descriptor, publish.descriptor, action.descriptor, dispatch.descriptor) + callers,
+                listOf(state.descriptor))
+        }
         collector.put(HostSymbols.ONE_HAND_DIMENSIONS) {
             val type = single(bridge.findClass {
                 matcher { usingStrings("KeyboardDimensionAdjustment(heightDelta=") }
