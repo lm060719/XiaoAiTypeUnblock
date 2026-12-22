@@ -140,8 +140,7 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         composedSpellings.add(candidate.spelling.substringBefore(" · "))
         composedRaw.append(rawBefore, 0, rawBefore.length - raw.length)
         if (raw.isEmpty()) {
-            // Only a phrase built from two or more picks is a composition worth fixing;
-            // three identical repeats turn it into a single candidate next time.
+            // Remember a phrase as soon as the user finishes two or more picks.
             if (composedParts.size >= 2) {
                 recordComposition(compositionKey(scheme, composedRaw.toString(), keys),
                     composedParts.toList(), composedSpellings.toList())

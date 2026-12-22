@@ -36,20 +36,21 @@ class Keyboard18CompositionStoreTest {
         }
     }
 
-    @Test fun `eviction preserves learning order across restarts and reads legacy spellings`() {
+    @Test fun `all phrases survive more than 512 entries and reloads across storage formats`() {
         val prefs = MemoryPreferences()
         prefs.values["learned\u241flegacy\u241fword"] = "old spelling"
+        prefs.values["learned\u241fsequenced\u241fword"] = "42\u241fni hao"
         var store = Keyboard18CompositionStore(prefs)
-        assertEquals("old spelling", store.candidates("legacy").single().spelling)
-        repeat(512) {
-            if (it == 250 || it == 511) store = Keyboard18CompositionStore(prefs)
-            store.record("k$it", listOf("w", "$it"), listOf("a", "b"))
+        repeat(1024) {
+            if (it == 512) store = Keyboard18CompositionStore(prefs)
+            store.record("XIAOHE:k$it", listOf("w", "$it"), listOf("a", "b"))
         }
         val restored = Keyboard18CompositionStore(prefs)
-        assertTrue(restored.candidates("legacy").isEmpty())
-        repeat(512) {
-            assertEquals(it >= 128, restored.candidates("k$it").isNotEmpty())
-            assertEquals(store.candidates("k$it"), restored.candidates("k$it"))
+        assertEquals("old spelling", restored.candidates("legacy").single().spelling)
+        assertEquals("ni hao", restored.candidates("sequenced").single().spelling)
+        repeat(1024) {
+            assertEquals("w$it", restored.candidates("XIAOHE:k$it").single().text)
+            assertEquals(store.candidates("XIAOHE:k$it"), restored.candidates("XIAOHE:k$it"))
         }
     }
 
@@ -73,12 +74,15 @@ class Keyboard18CompositionStoreTest {
         assertEquals(1, prefs.reads)
     }
 
-    @Test fun `single picks are ignored and stored entries are capped`() {
+    @Test fun `single picks are ignored and duplicate phrases stay unique`() {
         val prefs = MemoryPreferences()
         val store = Keyboard18CompositionStore(prefs)
         store.record("QUANPIN:a", listOf("啊"), listOf("a"))
         assertTrue(prefs.values.isEmpty())
-        repeat(600) { store.record("QUANPIN:k$it", listOf("词", "$it"), listOf("ci", "x")) }
-        assertTrue(prefs.values.size <= 512)
+        repeat(2) {
+            store.record("QUANPIN:a", listOf("b", "c"), listOf("b", "c"))
+            store.record("QUANPIN:a", listOf("a", "b"), listOf("a", "b"))
+        }
+        assertEquals(listOf("ab", "bc"), store.candidates("QUANPIN:a").map { it.text })
     }
 }
