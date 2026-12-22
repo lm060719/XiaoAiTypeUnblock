@@ -239,7 +239,7 @@ internal class KeyboardThemeTrialView(
             PositionKeyCode.DELETE -> if (composition.isNotEmpty()) composition = removeLast(composition)
                 else committed = removeLast(committed)
             PositionKeyCode.NUMBERS -> { openPanel(Panel.NUMBERS); return }
-            PositionKeyCode.SYMBOLS, -17 -> { openPanel(Panel.SYMBOLS); return }
+            PositionKeyCode.SYMBOLS, KeycapKeys.T9_SYMBOLS -> { openPanel(Panel.SYMBOLS); return }
             PositionKeyCode.RETURN -> {
                 flush()
                 if (panel != Panel.MAIN) { panel = Panel.MAIN; rebuild(); return }

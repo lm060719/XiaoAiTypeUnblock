@@ -6,6 +6,18 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun t9SymbolKeyUsesLetterStyleOnlyOnNineKeyLayout() {
+        val layout = KeycapLayout.T9
+        val rows = KeycapKeys.rows(layout) { null }
+        val symbols = rows.first().filterNotNull().first()
+        assertEquals("@#", symbols.label)
+        assertTrue(KeycapKeys.previewLetter(layout, symbols))
+        assertTrue(KeycapKeys.letter(layout, -17, "", isCharacter = false))
+        assertEquals(false, KeycapKeys.previewLetter(KeycapLayout.OTHER, symbols))
+        assertEquals(false, KeycapKeys.previewLetter(layout, rows[2].last()!!))
+    }
+
+    @Test
     fun sidebarStylesAreIndependentAfterReloadAndReset() {
         val number = KeycapLayout.OTHER
         val t9 = KeycapStyle(shape = KeycapShape())

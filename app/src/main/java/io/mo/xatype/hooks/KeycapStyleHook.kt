@@ -220,7 +220,7 @@ internal object KeycapStyleHook {
             val qwertyLetter = WechatQwerty.applies(currentLayout, keyKind, caption)
             val stack = wechat && qwertyLetter
             if (!themed && !stack && !(labels && qwertyLetter)) return@intercept chain.proceed()
-            val isLetter = keyKind == "CHAR" && KeycapKeys.letter(currentLayout, keyCode, caption)
+            val isLetter = KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
             val slot = styles.resolve(id, isLetter)
             // Some skins bake a static arrow into the Shift tile. Use the unlabelled
             // function tile from that same sheet so the live glyph has a clean background.

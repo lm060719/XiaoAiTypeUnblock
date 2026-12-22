@@ -34,6 +34,7 @@ internal enum class KeycapLayout(val title: String, val positions: KeyboardPosit
 }
 
 internal object KeycapKeys {
+    const val T9_SYMBOLS = -17
     val t9Sidebar = "，。？！".map { PositionKey(it.code, it.toString()) }
     val numberSidebar = "+-*/".map { PositionKey(it.code, it.toString()) }
 
@@ -66,15 +67,17 @@ internal object KeycapKeys {
         }
     }
 
-    fun letter(layout: KeycapLayout, code: Int, label: String): Boolean {
+    fun letter(layout: KeycapLayout, code: Int, label: String, isCharacter: Boolean = true): Boolean {
+        if (layout == KeycapLayout.T9 && code == T9_SYMBOLS) return true
+        if (!isCharacter) return false
         if (layout == KeycapLayout.T9 && code in '2'.code..'9'.code) return true
         if (layout == KeycapLayout.OTHER && code in '0'.code..'9'.code) return true
         val text = label.filterNot(Char::isWhitespace)
         return text.isNotEmpty() && text.all { it in 'A'..'Z' || it in 'a'..'z' }
     }
 
-    fun previewLetter(layout: KeycapLayout, key: PositionKey): Boolean = key.id >= 0 &&
-        letter(layout, key.id, key.label)
+    fun previewLetter(layout: KeycapLayout, key: PositionKey): Boolean =
+        letter(layout, key.id, key.label, isCharacter = key.id >= 0)
 
     fun sidebarId(layout: KeycapLayout, code: Int): String? = sidebar(layout).firstOrNull { it.id == code }
         ?.let { id(layout, it.id, "CHAR") }
@@ -159,7 +162,7 @@ internal object KeycapKeys {
 
     private fun numpadRows(rows: List<List<PositionKey?>>, t9: Boolean): List<List<PositionKey?>> =
         rows.mapIndexed { index, row ->
-            val main = if (t9 && index == 0) listOf(PositionKey(-17, "@#")) + row.drop(1) else row
+            val main = if (t9 && index == 0) listOf(PositionKey(T9_SYMBOLS, "@#")) + row.drop(1) else row
             val control = when (index) {
                 0 -> delete
                 1 -> PositionKey(-11, "重输")
