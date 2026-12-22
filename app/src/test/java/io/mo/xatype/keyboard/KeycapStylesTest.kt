@@ -18,6 +18,14 @@ class KeycapStylesTest {
     }
 
     @Test
+    fun symbolOnlyThemeKeepsTransparentDividersAndResetsCleanly() {
+        val theme = KeycapStyles(symbolColors = mapOf(SymbolColor.DIVIDER to 0, SymbolColor.TEXT to -1))
+        val restored = KeycapStyles.parse(theme.encode())
+        assertEquals(theme, restored)
+        assertEquals(KeycapStyles().encode(), restored.copy(symbolColors = emptyMap()).encode())
+    }
+
+    @Test
     fun sidebarStylesAreIndependentAfterReloadAndReset() {
         val number = KeycapLayout.OTHER
         val t9 = KeycapStyle(shape = KeycapShape())

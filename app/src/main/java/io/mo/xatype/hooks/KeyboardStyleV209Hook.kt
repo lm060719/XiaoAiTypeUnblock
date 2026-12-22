@@ -460,6 +460,8 @@ object KeyboardStyleV209Hook
         } ?: return XposedUtils.logWarn(module, "KeyboardStyleV209Hook: palette factory method not found; palette hook skipped")
 
         method.isAccessible = true
+        val symbols = runCatching { SymbolPanelHook.install(module, classLoader, profile, method.returnType) }
+            .onFailure { XposedUtils.logWarn(module, "Symbol panel unavailable: $it") }.getOrNull()
 
         module.hook(method).intercept { chain ->
             val palette = chain.proceed()
@@ -478,6 +480,7 @@ object KeyboardStyleV209Hook
                     }
 
                     activePalette = palette
+                    symbols?.palette(chain.getArg(0), palette)?.let { return@intercept it }
                 }
             }
 

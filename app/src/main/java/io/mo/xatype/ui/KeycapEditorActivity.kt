@@ -2,6 +2,7 @@ package io.mo.xatype.ui
 
 import io.mo.xatype.keyboard.drawKeyLegend
 import android.view.MotionEvent
+import io.mo.xatype.keyboard.SymbolColor
 import io.mo.xatype.keyboard.BarColor
 import io.mo.xatype.keyboard.ToolbarIcon
 import android.content.Context
@@ -81,6 +82,7 @@ class KeycapEditorActivity : SettingsActivity() {
     private val letters = Target(KeycapStyles.LETTERS, "字母键", true)
     private val functions = Target(KeycapStyles.FUNCTIONS, "功能键", false)
     private var layout = KeycapLayout.QWERTY
+    private var editingSymbols = false
     private var professional = false
     private lateinit var toolbar: Toolbar
     private lateinit var profileTabs: LinearLayout
@@ -184,6 +186,7 @@ class KeycapEditorActivity : SettingsActivity() {
             val id = if (letter) KeycapStyles.LETTERS else KeycapStyles.FUNCTIONS
             legacyEdits[letter] = styles.get(id).background?.takeIf { it.fill == KeycapFill.SOLID }
         }
+        editingSymbols = savedInstanceState?.getBoolean("editingSymbols") ?: false
         layout = savedInstanceState?.getString("layout")?.let(KeycapLayout::valueOf) ?: layout
         section = savedInstanceState?.getString("section")?.let(Section::valueOf) ?: section
         target = savedInstanceState?.getString("target")?.let(::findTarget) ?: letters
@@ -336,6 +339,7 @@ class KeycapEditorActivity : SettingsActivity() {
             outState.putBooleanArray("legacyEdits", legacyEdits.keys.toBooleanArray())
         }
         outState.putBoolean("dark", dark)
+        outState.putBoolean("editingSymbols", editingSymbols)
         outState.putString("layout", layout.name)
         outState.putBoolean("professional", professional)
         outState.putString("section", section.name)
@@ -492,6 +496,68 @@ class KeycapEditorActivity : SettingsActivity() {
             content.addView(row)
         }
         dialog.show()
+    }
+
+    private fun symbolPreview() = object : View(this@KeycapEditorActivity) {
+        init { contentDescription = "符号面板预览" }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        val samples = listOf("常用", "@", "⑥", "⑤", "、", "中文", "《", "：", "—", "④", "返回", "③", "②", "？", "=")
+
+        override fun onDraw(canvas: Canvas) {
+            val colors = styles.symbolColors
+            val gap = kit.dp(4).toFloat()
+            val radius = gap * 1.5f
+            val w = (width - 3 * gap) / 5
+            val h = (height - 2 * gap) / 3
+            val grid = w + 2 * gap
+            paint.color = colors[SymbolColor.PANEL] ?: surface()
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 2 * gap, 2 * gap, paint)
+            paint.color = colors[SymbolColor.SIDEBAR] ?: readColor(ConfigManager.KEY_FUNCTION_KEYCAP_COLOR)
+                ?: if (dark) 0xff383840.toInt() else 0xffe3e9ee.toInt()
+            canvas.drawRoundRect(gap, gap, grid - gap, 2 * h + gap, radius, radius, paint)
+            canvas.drawRoundRect(gap, 2 * h + 2 * gap, grid - gap, height - gap, radius, radius, paint)
+            paint.color = colors[SymbolColor.GRID] ?: readColor(ConfigManager.KEY_LETTER_KEYCAP_COLOR)
+                ?: if (dark) 0xff303034.toInt() else Color.WHITE
+            canvas.drawRoundRect(grid, gap, width - gap, height - gap, radius, radius, paint)
+            paint.color = colors[SymbolColor.DIVIDER] ?: if (dark) 0x30ffffff else 0x18000000
+            for (i in 1..3) canvas.drawLine(grid + i * w, gap, grid + i * w, height - gap, paint)
+            for (i in 1..2) canvas.drawLine(grid, gap + i * h, width - gap, gap + i * h, paint)
+            paint.color = colors[SymbolColor.TEXT] ?: defaultText()
+            paint.textSize = minOf(kit.dp(15).toFloat(), w * 0.4f)
+            val baseline = gap + (h - paint.ascent() - paint.descent()) / 2
+            samples.forEachIndexed { i, text ->
+                val x = if (i % 5 == 0) gap + w / 2 else grid + (i % 5 - 0.5f) * w
+                canvas.drawText(text, x, baseline + i / 5 * h, paint)
+            }
+        }
+    }
+
+    private fun showSymbolColors() {
+        fun label(color: Int?) = when (color) {
+            null -> "默认"
+            0 -> "透明"
+            else -> hex(color)
+        }
+        for (role in SymbolColor.entries) {
+            val value = kit.rowValue(label(styles.symbolColors[role]))
+            fun update(color: Int?) {
+                val colors = if (color == null) styles.symbolColors - role else styles.symbolColors + (role to color)
+                changeTheme(styles.copy(symbolColors = colors))
+                value.text = label(color)
+            }
+            panel.addView(kit.navRow(role.title, value = value) {
+                val current = styles.symbolColors[role]
+                val actions = mutableListOf("更改颜色", "恢复默认")
+                if (role != SymbolColor.TEXT) actions.add("透明")
+                options(role.title, actions, -1) {
+                    when (it) {
+                        0 -> chooseColor(current ?: if (role == SymbolColor.TEXT) defaultText() else surface()) { update(it) }
+                        1 -> update(null)
+                        2 -> update(0)
+                    }
+                }
+            })
+        }
     }
 
     private fun showBarColors() {
@@ -899,12 +965,12 @@ class KeycapEditorActivity : SettingsActivity() {
         modeTabs.removeAllViews()
         modeTabs.addView(tab("简易模式", !professional) { switchMode(false) }, weighted())
         modeTabs.addView(tab("专业模式", professional) { switchMode(true) }, weighted())
-        val visibility = if (professional) View.VISIBLE else View.GONE
+        val visibility = if (professional && !editingSymbols) View.VISIBLE else View.GONE
         history.getChildAt(2).visibility = visibility
         history.getChildAt(3).visibility = visibility
         selection.visibility = visibility
         themeOptions.removeAllViews()
-        layoutValue = kit.rowValue(layout.title)
+        layoutValue = kit.rowValue(if (editingSymbols) "符号面板" else layout.title)
         backdropValue = kit.rowValue("")
         coverValue = kit.rowValue("")
         refreshApply()
@@ -918,24 +984,27 @@ class KeycapEditorActivity : SettingsActivity() {
         ), first = true)
         kit.group(themeOptions, "键帽", listOfNotNull(
             kit.navRow("键盘布局", R.drawable.ic_nav_keyboard, value = layoutValue) {
-                options("键盘布局", KeycapLayout.entries.map(KeycapLayout::title), layout.ordinal) { index ->
-                    val next = KeycapLayout.entries[index]
-                    if (layout != next) {
+                val layouts = KeycapLayout.entries
+                val selected = if (editingSymbols) layouts.size else layout.ordinal
+                options("键盘布局", layouts.map(KeycapLayout::title) + "符号面板", selected) { index ->
+                    val next = layouts.getOrNull(index)
+                    editingSymbols = next == null
+                    if (next != null && layout != next) {
                         layout = next
                         shapeSelection.clear()
                         if (!target.group) target = letters
                     }
-                    layoutValue.text = layout.title
+                    showMode()
                     showKeyboard()
                     showPanel()
                 }
             },
-            if (!professional) null else kit.navRow("选择单个按键") {
+            if (!professional || editingSymbols) null else kit.navRow("选择单个按键") {
                 val keys = availableKeys()
                 options("选择单个按键", keys.map(Target::name) + "输入其他按键",
                     keys.indexOfFirst { it.id == target.id }) { if (it == keys.size) enterKey() else select(keys[it]) }
             },
-            if (!professional) null else kit.navRow("整图分配", R.drawable.ic_nav_palette, summary = "将图片裁成当前布局的键帽切片") {
+            if (!professional || editingSymbols) null else kit.navRow("整图分配", R.drawable.ic_nav_palette, summary = "将图片裁成当前布局的键帽切片") {
                 chooseImage(COLLAGE_TARGET_PREFIX + layout.name, isPressed = false)
             }
         ))
@@ -944,6 +1013,10 @@ class KeycapEditorActivity : SettingsActivity() {
     private fun showKeyboard() {
         keyboard.removeAllViews()
         tiles.clear()
+        if (editingSymbols) {
+            keyboard.addView(symbolPreview(), LinearLayout.LayoutParams(-1, kit.dp(148)))
+            return
+        }
         val rows = layoutRows()
         val widest = rows.maxOf { KeycapKeys.rowWidth(layout, it) }
         val size = kit.dimen(R.dimen.settings_touch_height)
@@ -974,6 +1047,15 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun showPanel() {
         groupButtons.removeAllViews()
+        groupButtons.visibility = if (editingSymbols) View.GONE else View.VISIBLE
+        if (editingSymbols) {
+            tabs.visibility = View.GONE
+            panel.removeAllViews()
+            showSymbolColors()
+            refreshHistory()
+            refreshPreview()
+            return
+        }
         groupButtons.addView(tab(letters.name, !selectingShapes && target == letters) { select(letters) }, weighted())
         groupButtons.addView(tab(functions.name, !selectingShapes && target == functions) { select(functions) }, weighted())
         if (professional) groupButtons.addView(tab(if (selectingShapes) "完成多选" else "多选形状", selectingShapes, ::toggleMultiSelect), weighted())
@@ -1488,6 +1570,11 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun refreshPreview() {
+        if (editingSymbols) {
+            preview.visibility = View.GONE
+            keyboard.getChildAt(0)?.invalidate()
+            return
+        }
         val shown = if (selectingShapes) shapeSelection.values.lastOrNull() else target
         preview.visibility = if (shown == null) View.GONE else View.VISIBLE
         tiles.forEach { tile ->

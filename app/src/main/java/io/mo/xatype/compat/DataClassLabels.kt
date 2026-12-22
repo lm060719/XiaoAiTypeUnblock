@@ -39,6 +39,18 @@ internal object DataClassLabels {
         return result
     }
 
+    /** Copy the palette without relying on declaration order or the obfuscated copy method. */
+    fun copier(type: Class<*>): (Any) -> Any {
+        val constructor = primaryConstructor(type)
+        val args = defaults(constructor.parameterTypes)
+        val fields = instanceFields(type)
+        return { source ->
+            constructor.newInstance(*args).also { copy ->
+                for (field in fields) field.set(copy, field.get(source))
+            }
+        }
+    }
+
     private fun primaryConstructor(type: Class<*>): Constructor<*> =
         type.declaredConstructors
             .filter { !it.isSynthetic }

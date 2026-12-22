@@ -137,6 +137,14 @@ internal enum class ToolbarIcon(val title: String, vararg val resources: String)
     DONE("完成编辑", "ic_toolbar_edit_done")
 }
 
+internal enum class SymbolColor(val title: String, val field: String) {
+    PANEL("面板背景", "keyboardBackground"),
+    SIDEBAR("分类栏与功能键背景", "keyBackgroundSpecial"),
+    GRID("符号区背景", "keyBackgroundDefault"),
+    TEXT("分类与符号文字", "keyTextColor"),
+    DIVIDER("分隔线", "dividerColor")
+}
+
 internal enum class BarColor(val title: String) {
     BAR("工具栏背景"), ICON("工具栏图标"), TOP("键盘顶部背景"), WORD("候选文字"),
     FIRST("首选文字"), SELECTED("候选选中背景"), PRESSED("候选按压背景")
@@ -157,7 +165,8 @@ internal data class KeycapStyles(
     val stickers: List<KeySticker> = emptyList(),
     val barColors: Map<BarColor, Int> = emptyMap(),
     val toolbar: ToolbarPanel = ToolbarPanel(),
-    val toolbarIcons: Map<ToolbarIcon, String> = emptyMap()
+    val toolbarIcons: Map<ToolbarIcon, String> = emptyMap(),
+    val symbolColors: Map<SymbolColor, Int> = emptyMap()
 ) {
     fun get(id: String): KeycapStyle = styles[id] ?: KeycapStyle()
 
@@ -254,7 +263,7 @@ internal data class KeycapStyles(
 
     fun encode(): String {
         val hasTheme = artwork != null || cover != null || stickers.isNotEmpty() ||
-            toolbarIcons.isNotEmpty() || barColors.isNotEmpty() || toolbar != ToolbarPanel()
+            symbolColors.isNotEmpty() || toolbarIcons.isNotEmpty() || barColors.isNotEmpty() || toolbar != ToolbarPanel()
         if (styles.isEmpty() && !hasTheme) return ""
         val root = JSONObject()
         if (hasTheme) {
@@ -266,6 +275,9 @@ internal data class KeycapStyles(
                 .put("enabled", toolbar.enabled).put("radius", toolbar.radius)
                 .put("horizontal", toolbar.horizontal).put("vertical", toolbar.vertical)
                 .put("shadow", toolbar.shadow))
+            if (symbolColors.isNotEmpty()) theme.put("symbols", JSONObject().apply {
+                symbolColors.forEach { (role, color) -> put(role.name, color) }
+            })
             if (barColors.isNotEmpty()) theme.put("bar", JSONObject().apply {
                 barColors.forEach { (key, color) -> put(key.name, color) }
             })
@@ -379,7 +391,10 @@ internal data class KeycapStyles(
                     require(isImageId(it)) { "工具栏图标标识无效" }
                 }
             }.orEmpty()
-            return KeycapStyles(entries, artwork, cover, stickers, colors, toolbar, toolbarIcons)
+            val symbols = theme?.optJSONObject("symbols")
+            val symbolColors = SymbolColor.entries.filter { symbols?.has(it.name) == true }
+                .associateWith { symbols!!.getInt(it.name) }
+            return KeycapStyles(entries, artwork, cover, stickers, colors, toolbar, toolbarIcons, symbolColors)
         }
 
         private fun JSONArray.ints(range: IntRange): List<Int> {
