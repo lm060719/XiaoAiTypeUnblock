@@ -11,7 +11,7 @@ import io.mo.xatype.util.XposedUtils
 import java.lang.reflect.Modifier
 
 /** Private toolbar items. Leave the host enum constants and native dispatcher entries intact. */
-internal class ToolbarPins private constructor(private val hand: Any, private val edit: Any,
+internal class ToolbarPins private constructor(val hand: Any, val edit: Any,
                                             val onInputView: (InputMethodService) -> Unit) {
     fun available() = listOfNotNull(
         hand.takeIf { OneHandHook.service() != null },

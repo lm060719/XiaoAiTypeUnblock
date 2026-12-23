@@ -156,8 +156,8 @@ internal object KeyboardToolbarMenuHook {
                 val args = chain.args.toTypedArray()
                 val template = when {
                     openSettings -> settingsItem
-                    openTextEdit -> textEditTemplate
-                    else -> oneHandTemplate
+                    openTextEdit -> pins?.edit ?: textEditTemplate
+                    else -> pins?.hand ?: oneHandTemplate
                 }
                 val labelRes = when {
                     openSettings -> SETTINGS_LABEL
