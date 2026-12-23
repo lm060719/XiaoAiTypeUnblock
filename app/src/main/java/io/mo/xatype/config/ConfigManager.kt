@@ -12,7 +12,6 @@ import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.keyboard.PredictionMode
 import io.mo.xatype.keyboard.PersonalDictionary
 import io.mo.xatype.keyboard.ShortcutKeyboard
-import io.mo.xatype.keyboard.Sidebar
 import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.util.XposedUtils
@@ -42,6 +41,8 @@ object ConfigManager {
     const val KEY_TABLET_QWERTY = "pref_tablet_qwerty"
     const val KEY_WECHAT_QWERTY = "pref_wechat_qwerty"
     const val KEY_QWERTY_NUMBER_ROW = "pref_qwerty_number_row"
+    const val KEY_T9_SIDEBAR_SYMBOLS = "pref_t9_sidebar_symbols"
+    const val KEY_T9_SIDEBAR_VISIBLE_COUNT = "pref_t9_sidebar_visible_count"
     const val KEY_KEYBOARD_HEIGHT_UNBLOCK = "pref_keyboard_height_unblock"
     const val KEY_ONE_HAND_SIDE = "pref_one_hand_side"
     const val KEY_ONE_HAND_LAST_SIDE = "pref_one_hand_last_side"
@@ -64,6 +65,7 @@ object ConfigManager {
     val HANDWRITING_SIDE_DISTANCE_RANGE get() = ConfigSchema.HANDWRITING_SIDE_DISTANCE_RANGE
     const val KEY_T9_SHUANGPIN = "pref_t9_shuangpin"
     const val KEY_DELETE_SPEED = "pref_delete_speed"
+    const val KEY_BACKSPACE_SWIPE_CLEAR = "pref_backspace_swipe_clear"
     const val KEY_DISABLE_ENGLISH_AUTO_SPACE = "pref_disable_english_auto_space"
     const val KEY_DISABLE_ENGLISH_PREDICTION = "pref_disable_english_prediction"
     const val KEY_INLINE_PINYIN = "pref_inline_pinyin"
@@ -417,6 +419,7 @@ object ConfigManager {
     fun isT9ShuangpinEnabled() = bool(KEY_T9_SHUANGPIN)
     fun getT9ShuangpinScheme() = string(KEY_T9_SHUANGPIN_SCHEME)
     fun getDeleteSpeed() = int(KEY_DELETE_SPEED)
+    fun isBackspaceSwipeClearEnabled() = bool(KEY_BACKSPACE_SWIPE_CLEAR)
     fun isEnglishAutoSpaceDisabled() = bool(KEY_DISABLE_ENGLISH_AUTO_SPACE)
     fun isEnglishPredictionDisabled() = bool(KEY_DISABLE_ENGLISH_PREDICTION)
     fun isInlinePinyinEnabled() = bool(KEY_INLINE_PINYIN)
@@ -442,8 +445,8 @@ object ConfigManager {
     fun getShortcutLabelY() = int(KEY_SHORTCUT_LABEL_Y)
 
     internal fun getKeyboardPositions(keyboard: KeyboardPositions): String? = current()[keyboard.prefKey] as? String
-    internal fun getSidebarSymbols(sidebar: Sidebar): String? = current()[sidebar.symbolsKey] as? String
-    internal fun getSidebarVisibleCount(sidebar: Sidebar): Int = int(sidebar.countKey)
+    fun getT9SidebarSymbols(): String? = current()[KEY_T9_SIDEBAR_SYMBOLS] as? String
+    fun getT9SidebarVisibleCount(): Int = int(KEY_T9_SIDEBAR_VISIBLE_COUNT)
 
     /** Key-to-action mapping of [keyboard]'s downward-swipe shortcuts. Called for every rendered key. */
     fun getShortcutMapping(keyboard: ShortcutKeyboard): Map<String, String> {

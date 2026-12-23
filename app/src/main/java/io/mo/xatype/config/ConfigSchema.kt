@@ -3,7 +3,6 @@ package io.mo.xatype.config
 import android.content.SharedPreferences
 import android.os.Bundle
 import io.mo.xatype.keyboard.KeyboardHaptics
-import io.mo.xatype.keyboard.Sidebar
 import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.PredictionMode
 import io.mo.xatype.keyboard.ShortcutKeyboard
@@ -113,6 +112,7 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_QWERTY_NUMBER_ROW, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
+        add(Bool(ConfigManager.KEY_BACKSPACE_SWIPE_CLEAR, false))
         add(Bool(ConfigManager.KEY_TEXT_EDIT_PANEL, false))
         add(Bool(ConfigManager.KEY_DISABLE_ANTI_MISTOUCH, false))
         add(Bool(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, false))
@@ -146,10 +146,8 @@ object ConfigSchema {
         add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_Y, -2, -40..40))
         ShortcutKeyboard.entries.forEach { add(Text(it.prefKey, null)) }
         KeyboardPositions.entries.forEach { add(Text(it.prefKey, null)) }
-        Sidebar.entries.forEach {
-            add(Text(it.symbolsKey, null))
-            add(Int32(it.countKey, Sidebar.DEFAULT_VISIBLE_COUNT, Sidebar.VISIBLE_COUNT_RANGE))
-        }
+        add(Text(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, null))
+        add(Int32(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, io.mo.xatype.keyboard.T9SidebarSymbols.DEFAULT_VISIBLE_COUNT, io.mo.xatype.keyboard.T9SidebarSymbols.VISIBLE_COUNT_RANGE))
 
         // Appearance
         add(Bool(ConfigManager.KEY_STYLE_ENABLED, false))

@@ -12,6 +12,7 @@ import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.BackspaceSwipeGesture
 import io.mo.xatype.keyboard.KeyboardShortcutLayout
 import io.mo.xatype.keyboard.ShortcutSwipeGesture
 import io.mo.xatype.keyboard.ShortcutSwipeHostBridge
@@ -28,12 +29,16 @@ import kotlin.math.min
 class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layout: () -> KeyboardShortcutLayout?,
                             private val floating: () -> Boolean = { false },
                             private val geometry: () -> Boolean = { false },
-                            private val suppress: () -> Boolean = { false }) {
+                            private val suppress: () -> Boolean = { false },
+                            private val backspaceSwipe: () -> Boolean = { false },
+                            private val hasPendingInput: () -> Boolean = { false },
+                            private val onBackspaceClear: () -> Unit = {}) {
     /** The last docked key height, the reference for labels on the smaller floating keyboard. */
     @Volatile private var dockedKeyHeight = 0f
     private class Key(val owner: WeakReference<View>, var source: Any, var slot: Any, var action: String?,
-                      var callback: Any, val state: Any, val layout: KeyboardShortcutLayout) {
+                      var callback: Any, val state: Any, var layout: KeyboardShortcutLayout?) {
         var letter = false
+        var backspace = false
         var coordinates: WeakReference<Any>? = null
         var originalModifier: Any? = null
         var decoratedModifier: Any? = null
@@ -50,9 +55,15 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
         var nativeCancelled = false
         var haptic = false
     }
+    private class BackspaceTouch(val key: Key, val pointer: Int, val x: Float, val y: Float, val density: Float,
+                                 val gesture: BackspaceSwipeGesture = BackspaceSwipeGesture()) {
+        var nativeCancelled = false
+        var haptic = false
+    }
     private val keys = WeakHashMap<View, MutableMap<String, Key>>()
     private val rendering = ThreadLocal<Key?>()
     private var touch: Touch? = null
+    private var backspaceTouch: BackspaceTouch? = null
     private var drawFailureReported = false
     private var labelFailureReported = false
     private var renderSequence = 0L
@@ -80,17 +91,20 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             if (drawFailureReported) return@intercept chain.proceed()
             val swipe = enabled()
             val tracking = geometry()
-            if (!swipe && !tracking) return@intercept chain.proceed()
+            val backspaceEnabled = backspaceSwipe()
+            if (!swipe && !tracking && !backspaceEnabled) return@intercept chain.proceed()
             val source = chain.getArg(0)!!
-            val currentLayout = layout() ?: return@intercept chain.proceed()
+            val currentLayout = layout()
+            val backspace = backspaceEnabled && bridge.isBackspace(source)
+            if (currentLayout == null && !backspace) return@intercept chain.proceed()
             val slot = KeyboardPositionsHook.originalSlot(source)
-            val action = if (swipe) bridge.action(slot, currentLayout) else null
-            val letter = tracking && bridge.letter(source)
-            if (action == null && !letter && keys.isEmpty()) return@intercept chain.proceed()
+            val action = if (swipe && currentLayout != null) bridge.action(slot, currentLayout) else null
+            val letter = tracking && currentLayout != null && bridge.letter(source)
+            if (action == null && !letter && !backspace && keys.isEmpty()) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composerIndex)!!)
             val code = slot.javaClass.abiField(abi, "a").getInt(slot)
-            val id = "${currentLayout}:${code}:${bridge.label(slot)}"
-            if (action == null && !letter) {
+            val id = "${currentLayout ?: "ANY"}:${code}:${bridge.label(slot)}"
+            if (action == null && !letter && !backspace) {
                 keys[owner]?.remove(id)
                 return@intercept chain.proceed()
             }
@@ -102,6 +116,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             key.slot = slot
             key.action = action
             key.letter = letter
+            key.backspace = backspace
+            key.layout = currentLayout
             key.callback = bridge.unwrap(chain.getArg(callbackIndex)!!)
             key.lastRendered = ++renderSequence
             val args = chain.args.toTypedArray()
@@ -203,26 +219,77 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                     current.key.owner.get()?.post { current.key.blockNative = false }
                 }
                 touch = null
+                backspaceTouch?.let { current ->
+                    current.key.owner.get()?.post { current.key.blockNative = false }
+                }
+                backspaceTouch = null
             }
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 reset()
-                if (!drawFailureReported && enabled() && event.pointerCount == 1) {
+                if (!drawFailureReported && event.pointerCount == 1) {
                     val currentLayout = layout()
-                    // Compose can reuse attached coordinates when case/layout changes. A
-                    // cached key from the old case can still share those bounds; guard the
-                    // most recently rendered key, not the last key ever added to the map.
-                    val key = keys[view]?.values?.filter { candidate ->
-                        candidate.action != null && candidate.layout == currentLayout && candidate.coordinates?.get()?.let {
-                            bridge.bounds(it)?.contains(event.rawX, event.rawY)
-                        } == true
-                    }?.maxByOrNull { it.lastRendered }
+                    val key = if (enabled() && currentLayout != null) {
+                        // Compose can reuse attached coordinates when case/layout changes. A
+                        // cached key from the old case can still share those bounds; guard the
+                        // most recently rendered key, not the last key ever added to the map.
+                        keys[view]?.values?.filter { candidate ->
+                            candidate.action != null && candidate.layout == currentLayout && candidate.coordinates?.get()?.let {
+                                bridge.bounds(it)?.contains(event.rawX, event.rawY)
+                            } == true
+                        }?.maxByOrNull { it.lastRendered }
+                    } else null
                     if (key != null) {
                         key.blockNative = false
                         touch = Touch(key, event.getPointerId(0), event.rawX, event.rawY,
                             view.resources.displayMetrics.density)
+                    } else if (backspaceSwipe() && hasPendingInput()) {
+                        val bsKey = keys[view]?.values?.filter { candidate ->
+                            candidate.backspace && candidate.coordinates?.get()?.let {
+                                bridge.bounds(it)?.contains(event.rawX, event.rawY)
+                            } == true
+                        }?.maxByOrNull { it.lastRendered }
+                        if (bsKey != null) {
+                            bsKey.blockNative = false
+                            backspaceTouch = BackspaceTouch(bsKey, event.getPointerId(0), event.rawX, event.rawY,
+                                view.resources.displayMetrics.density)
+                        }
                     }
                 }
                 return@intercept chain.proceed()
+            }
+            val bs = backspaceTouch?.takeIf { it.key.owner.get() === view }
+            if (bs != null) {
+                val nativeWasCancelled = bs.nativeCancelled
+                if (drawFailureReported || !backspaceSwipe() || event.pointerCount != 1 ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL || event.findPointerIndex(bs.pointer) < 0) {
+                    bs.gesture.cancel()
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.actionMasked == MotionEvent.ACTION_UP) reset()
+                    return@intercept if (nativeWasCancelled) true else chain.proceed()
+                }
+                if (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP) {
+                    bs.gesture.move((event.rawX - bs.x) / bs.density, (event.rawY - bs.y) / bs.density)
+                    if (bs.gesture.dragging && !bs.nativeCancelled) {
+                        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                        bs.nativeCancelled = true
+                        bs.key.blockNative = true
+                        try { chain.proceed(arrayOf(cancel)) } finally { cancel.recycle() }
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (bs.gesture.armed && !bs.haptic) {
+                        bs.haptic = true
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        val result = bs.gesture.release()
+                        val cancelled = bs.nativeCancelled
+                        reset()
+                        if (result == BackspaceSwipeGesture.Release.CLEAR) runCatching {
+                            onBackspaceClear()
+                        }.onFailure { XposedUtils.logError(module, "Backspace swipe clear failed", it) }
+                        return@intercept if (cancelled) true else chain.proceed()
+                    }
+                }
+                return@intercept if (bs.nativeCancelled) true else chain.proceed()
             }
             val current = touch?.takeIf { it.key.owner.get() === view } ?: return@intercept chain.proceed()
             val nativeWasCancelled = current.nativeCancelled
@@ -269,8 +336,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
 
     private var bridge: ShortcutSwipeHostBridge? = null
 
-    /** A swipe gesture currently owns the touch (its key carries a downward action). */
-    fun tracking(): Boolean = touch != null
+    /** A swipe gesture currently owns the touch (a downward shortcut or backspace left-swipe). */
+    fun tracking(): Boolean = touch != null || backspaceTouch != null
 
     /** Screen bounds of the attached letter keys of the visible layout. */
     fun letterBounds(): List<RectF> {

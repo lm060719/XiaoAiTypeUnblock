@@ -775,6 +775,7 @@ class MainActivity : SettingsActivity() {
                 listOf("慢", "默认", "快"), { prefs.getInt(ConfigManager.KEY_DELETE_SPEED, 1).coerceIn(0, 2) }) {
                 prefs.edit().putInt(ConfigManager.KEY_DELETE_SPEED, it).apply()
             },
+            featureSwitch(FeatureCatalog.backspaceSwipeClear).view,
             featureSwitch(FeatureCatalog.textEditPanel).view,
             kit.navRow("自定义快捷键", R.drawable.ic_nav_keyboard) {
                 startActivity(Intent(this, ShortcutKeysActivity::class.java))

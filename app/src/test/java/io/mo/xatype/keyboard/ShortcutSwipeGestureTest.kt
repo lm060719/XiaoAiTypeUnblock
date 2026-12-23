@@ -74,4 +74,43 @@ class ShortcutSwipeGestureTest {
         gesture.move(Float.NaN, 20f)
         assertEquals(ShortcutSwipeGesture.Release.CANCEL, gesture.release())
     }
+
+    @Test fun `backspace left swipe arms and clears pending input`() {
+        val gesture = BackspaceSwipeGesture()
+        assertFalse(gesture.move(-4f, 0f))
+        assertTrue(gesture.move(-12f, 2f))
+        assertTrue(gesture.dragging)
+        assertFalse(gesture.armed)
+        assertTrue(gesture.move(-36f, 4f))
+        assertTrue(gesture.armed)
+        assertEquals(BackspaceSwipeGesture.Release.CLEAR, gesture.release())
+        assertEquals(BackspaceSwipeGesture.Release.CANCEL, gesture.release())
+    }
+
+    @Test fun `backspace tap and non-left gestures stay native`() {
+        val tap = BackspaceSwipeGesture()
+        assertFalse(tap.move(-2f, 1f))
+        assertEquals(BackspaceSwipeGesture.Release.NATIVE, tap.release())
+        for ((x, y) in listOf(16f to 0f, 0f to 16f, 0f to -16f)) {
+            val g = BackspaceSwipeGesture()
+            assertFalse(g.move(x, y))
+            assertFalse(g.move(-48f, 0f))
+            assertEquals(BackspaceSwipeGesture.Release.NATIVE, g.release())
+        }
+    }
+
+    @Test fun `backspace left swipe disarms when sliding back or drifting vertically`() {
+        val g = BackspaceSwipeGesture()
+        g.move(-40f, 0f)
+        assertTrue(g.armed)
+        g.move(-10f, 0f)
+        assertFalse(g.armed)
+        assertEquals(BackspaceSwipeGesture.Release.CANCEL, g.release())
+
+        val drift = BackspaceSwipeGesture()
+        drift.move(-40f, 0f)
+        drift.move(-40f, 60f)
+        assertFalse(drift.armed)
+        assertEquals(BackspaceSwipeGesture.Release.CANCEL, drift.release())
+    }
 }

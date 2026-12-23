@@ -51,3 +51,46 @@ class ShortcutSwipeGesture(private val slop: Float = SLOP) {
         const val ICON_STROKE = 1.7f
     }
 }
+
+/** Leftward drag on Backspace in dp: cancels native delete once dragging left, arms at [ACTIVATE_DISTANCE]. */
+class BackspaceSwipeGesture(private val slop: Float = SLOP) {
+    enum class Release { NATIVE, CLEAR, CANCEL }
+    var dragging = false
+        private set
+    var abandoned = false
+        private set
+    var armed = false
+        private set
+    private var cancelled = false
+    private var finished = false
+
+    fun move(dx: Float, dy: Float): Boolean {
+        if (finished || cancelled || abandoned) return false
+        if (!dx.isFinite() || !dy.isFinite()) { cancel(); return false }
+        if (!dragging) {
+            if (abs(dy) > slop && abs(dy) >= abs(dx) || dx > slop) {
+                abandoned = true
+                return false
+            }
+            if (dx >= -slop || abs(dx) <= abs(dy)) return false
+            dragging = true
+        }
+        armed = -dx >= ACTIVATE_DISTANCE && abs(dy) <= VERTICAL_LIMIT
+        return true
+    }
+
+    fun release(): Release {
+        if (finished) return Release.CANCEL
+        finished = true
+        return if (cancelled) Release.CANCEL else if (!dragging) Release.NATIVE
+            else if (armed) Release.CLEAR else Release.CANCEL
+    }
+
+    fun cancel() { cancelled = true; armed = false }
+
+    companion object {
+        const val SLOP = 8f
+        const val ACTIVATE_DISTANCE = 32f
+        const val VERTICAL_LIMIT = 40f
+    }
+}
