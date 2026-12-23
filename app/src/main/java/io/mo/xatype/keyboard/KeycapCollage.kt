@@ -16,7 +16,8 @@ internal object KeycapCollage {
 
     data class Framing(val fullImage: Boolean = true, val zoom: Int = 100, val x: Int = 0, val y: Int = 0)
 
-    fun cells(layout: KeycapLayout, rows: List<List<PositionKey?>>): List<Cell> {
+    fun cells(layout: KeycapLayout, rows: List<List<PositionKey?>>,
+              sidebarKeys: List<PositionKey> = KeycapKeys.sidebar(layout)): List<Cell> {
         val widths = rows.map { KeycapKeys.rowWidth(layout, it) }
         val width = widths.maxOrNull() ?: return emptyList()
         if (width <= 0f) return emptyList()
@@ -38,16 +39,16 @@ internal object KeycapCollage {
                 }
             }
         }
-        val sidebarKeys = KeycapKeys.sidebar(layout)
         if (sidebarKeys.isEmpty() || rows.size != 4 || rows.first().isEmpty() || rows.first().first() != null) return grid
-        // Four stacked symbols share the space beside the top three rows.
+        // Stacked symbols share the space beside the top three rows.
         val left = gap
         val right = KeycapKeys.slotWeight(layout, rows.first().first()) / widths.first() - gap
         val top = VERTICAL_HALF_GAP / rows.size
         val bottom = (3 - VERTICAL_HALF_GAP) / rows.size
         val height = (bottom - top) / sidebarKeys.size
         val sidebar = sidebarKeys.mapIndexed { index, key ->
-            Cell(checkNotNull(KeycapKeys.sidebarId(layout, key.id)), key, left, top + index * height,
+            val id = KeycapKeys.sidebarId(layout, key.id) ?: "${layout.name}:sidebar:$index"
+            Cell(id, key, left, top + index * height,
                 right, top + (index + 1) * height, sidebar = true)
         }
         return sidebar + grid

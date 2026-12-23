@@ -1,6 +1,7 @@
 package io.mo.xatype.hooks
 
 import io.mo.xatype.keyboard.WechatQwerty
+import io.mo.xatype.keyboard.T9SidebarSymbols
 import io.mo.xatype.keyboard.drawKeyLegend
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -185,7 +186,7 @@ internal object KeycapStyleHook {
         }
 
         fun sidebarStyle(style: KeycapStyle, styles: KeycapStyles, colors: Any, composer: Any, caption: String = "",
-                         currentLayout: KeycapLayout = KeycapLayout.T9): SidebarRender {
+                         currentLayout: KeycapLayout = KeycapLayout.T9, panelOwnsFill: Boolean = false): SidebarRender {
             val base = KeyboardThemeRuntime.colors().base
             val native = paletteColor(colors, "keyBackgroundSpecial")
             val resolved = styles.artwork?.keyStyle(style) ?: style
@@ -194,7 +195,7 @@ internal object KeycapStyleHook {
                 styles.artwork != null || !style.empty, native, bridge.view(composer).resources.displayMetrics.density,
                 caption, imageCache(composer).state(resolved.label?.icon),
                 if (styles.continuousSidebar(currentLayout) && sidebarPanel == null) KeycapKeys.sidebar(currentLayout).indexOfFirst { it.label == caption } else -1,
-                caption.isNotEmpty() && styles.continuousSidebar(currentLayout) && sidebarPanel != null)
+                caption.isNotEmpty() && (styles.continuousSidebar(currentLayout) || panelOwnsFill) && sidebarPanel != null)
         }
 
         fun renderSidebar(render: SidebarRender, proceed: () -> Any?): Any? {
@@ -275,18 +276,32 @@ internal object KeycapStyleHook {
                 if (previous == null) active.remove() else active.set(previous)
             }
         }
+        fun customT9Sidebar(currentLayout: KeycapLayout): Boolean = currentLayout == KeycapLayout.T9 && (
+            !ConfigManager.getT9SidebarSymbols().isNullOrEmpty() ||
+                ConfigManager.getT9SidebarVisibleCount() != T9SidebarSymbols.DEFAULT_VISIBLE_COUNT
+            )
+
         HostSymbols.method(HostSymbols.T9_SIDEBAR_KEY)?.takeIf {
             it.parameterTypes[3] == palette && it.parameterTypes[8] == abi.type("s0.p")
         }?.let { renderer ->
             module.hook(renderer).intercept { chain ->
                 val currentLayout = layout()
                 if (!ConfigManager.isStyleEnabled() || !currentLayout.hasSidebar) return@intercept chain.proceed()
-                val id = KeycapKeys.sidebarId(currentLayout, (chain.getArg(1) as Char).code) ?: return@intercept chain.proceed()
+                val ch = chain.getArg(1) as Char
+                val id = KeycapKeys.sidebarId(currentLayout, ch.code)
+                    ?: (if (currentLayout == KeycapLayout.T9) KeycapKeys.id(currentLayout, ch.code, "CHAR") else null)
+                    ?: return@intercept chain.proceed()
                 val styles = KeyboardThemeRuntime.styles()
-                val style = styles.sidebarCell(id, currentLayout)
+                val customSidebar = customT9Sidebar(currentLayout)
+                val style = if (customSidebar && sidebarPanel != null && styles.t9SidebarBackground != null) {
+                    styles.get(KeycapStyles.sidebarId(currentLayout))
+                        .copy(background = styles.sidebarPanel(currentLayout).background)
+                        .inherit(styles.get(id))
+                } else styles.sidebarCell(id, currentLayout)
                 if (styles.artwork == null && style.empty) return@intercept chain.proceed()
                 val colors = chain.getArg(3)!!
-                val cell = sidebarStyle(style, styles, colors, chain.getArg(8)!!, chain.getArg(1).toString(), currentLayout)
+                val panelOwned = customSidebar && sidebarPanel != null && styles.t9SidebarBackground != null
+                val cell = sidebarStyle(style, styles, colors, chain.getArg(8)!!, ch.toString(), currentLayout, panelOwned)
                 renderSidebar(cell) { chain.proceed() }
             }
             module.deoptimize(renderer)
@@ -296,7 +311,9 @@ internal object KeycapStyleHook {
                 val currentLayout = layout()
                 if (!ConfigManager.isStyleEnabled() || !currentLayout.hasSidebar) return@intercept chain.proceed()
                 val styles = KeyboardThemeRuntime.styles()
-                if (!styles.useSidebarPanel((chain.getArg(5) as List<*>).isNotEmpty(), currentLayout)) return@intercept chain.proceed()
+                val useContinuous = (chain.getArg(5) as List<*>).isNotEmpty() ||
+                    (customT9Sidebar(currentLayout) && styles.t9SidebarBackground != null)
+                if (!styles.useSidebarPanel(useContinuous, currentLayout)) return@intercept chain.proceed()
                 val panelStyle = styles.sidebarPanel(currentLayout)
                 if (panelStyle.empty && styles.artwork == null) return@intercept chain.proceed()
                 val colors = chain.getArg(1)!!

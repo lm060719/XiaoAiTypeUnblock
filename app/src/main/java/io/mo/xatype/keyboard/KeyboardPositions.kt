@@ -12,8 +12,10 @@ internal object PositionKeyCode {
     const val SEPARATOR = Keyboard18HostLayout.SEPARATOR_CODE
     const val SYMBOLS = -9
     const val LANGUAGE = -10
+    const val RESET = -11
     const val RETURN = -12
     const val NUMBERS = -15
+    const val T9_SYMBOLS = KeycapKeys.T9_SYMBOLS
     const val SPACE = 32
     const val COMMA = 44
     const val PERIOD = 46
@@ -26,6 +28,41 @@ internal data class PositionKey(
     val weight: Float = 1f,
     val hint: String? = null,
 )
+
+internal object T9SidebarSymbols {
+    const val DEFAULT = "，。？！"
+    const val MAX_COUNT = 20
+    const val DEFAULT_VISIBLE_COUNT = 4
+    val VISIBLE_COUNT_RANGE = 4..6
+
+    fun itemHeight(nativeItemHeight: Float, spacing: Float, visibleCount: Int): Float {
+        val count = visibleCount.coerceIn(VISIBLE_COUNT_RANGE)
+        if (count == DEFAULT_VISIBLE_COUNT || nativeItemHeight <= 0f) return nativeItemHeight
+        val total = DEFAULT_VISIBLE_COUNT * nativeItemHeight + (DEFAULT_VISIBLE_COUNT - 1) * spacing
+        return ((total - (count - 1) * spacing) / count).coerceAtLeast(1f)
+    }
+
+    fun parse(raw: String?): List<Char> {
+        if (raw.isNullOrEmpty()) return DEFAULT.toList()
+        // The host renders one UTF-16 Char per key. Never split supplementary characters.
+        val parsed = raw.filter {
+            !it.isSurrogate() && !it.isISOControl() && !it.isWhitespace() &&
+                it.category != CharCategory.FORMAT && it !in '\uFE00'..'\uFE0F' && it != '\u20E3'
+        }
+            .toList()
+            .distinct()
+            .take(MAX_COUNT)
+        return parsed.ifEmpty { DEFAULT.toList() }
+    }
+
+    fun preview(raw: String?, count: Int) = parse(raw).take(count.coerceIn(VISIBLE_COUNT_RANGE))
+        .map { PositionKey(it.code, it.toString()) }
+
+    fun normalize(raw: String?): String? {
+        val parsed = parse(raw)
+        return if (parsed == DEFAULT.toList()) null else parsed.joinToString("")
+    }
+}
 
 private fun letterRow(letters: String) = letters.map { PositionKey(it.code, it.uppercase()) }
 
@@ -50,10 +87,46 @@ private fun groupedRows(keys: GroupedKeys): List<List<PositionKey>> =
         if (index == 2) thirdRow(letters, keys.separatorKey) else letters
     } + listOf(bottomRow)
 
-private fun nineRows(): List<List<PositionKey?>> =
-    (listOf(null) + KeyboardShortcuts.t9Letters.map { (digit, letters) ->
-        PositionKey(digit.code, "$digit ${letters.uppercase()}")
-    }).chunked(3)
+private const val NINE_SIDE_WIDTH = 65f
+private const val NINE_LETTER_WIDTH = 76.67f
+private const val NINE_NARROW_WIDTH = 51f
+private const val NINE_SPACE_WIDTH = 128f
+
+private fun nineRows(): List<List<PositionKey?>> {
+    val letters = KeyboardShortcuts.t9Letters.map { (digit, group) ->
+        PositionKey(digit.code, "$digit ${group.uppercase()}", weight = NINE_LETTER_WIDTH)
+    }
+    return listOf(
+        listOf(
+            null,
+            PositionKey(PositionKeyCode.T9_SYMBOLS, "@#", "符号", NINE_LETTER_WIDTH),
+            letters[0],
+            letters[1],
+            PositionKey(PositionKeyCode.DELETE, "⌫", "删除", NINE_SIDE_WIDTH)
+        ),
+        listOf(
+            null,
+            letters[2],
+            letters[3],
+            letters[4],
+            PositionKey(PositionKeyCode.RESET, "重输", weight = NINE_SIDE_WIDTH)
+        ),
+        listOf(
+            null,
+            letters[5],
+            letters[6],
+            letters[7],
+            PositionKey('0'.code, "0", weight = NINE_SIDE_WIDTH)
+        ),
+        listOf(
+            PositionKey(PositionKeyCode.SYMBOLS, "符号", weight = NINE_SIDE_WIDTH),
+            PositionKey(PositionKeyCode.NUMBERS, "123", "数字", weight = NINE_NARROW_WIDTH),
+            PositionKey(PositionKeyCode.SPACE, "空格", weight = NINE_SPACE_WIDTH),
+            PositionKey(PositionKeyCode.LANGUAGE, "中英", "切换中英文", weight = NINE_NARROW_WIDTH),
+            PositionKey(PositionKeyCode.ENTER, "↵", "回车", weight = NINE_SIDE_WIDTH)
+        )
+    )
+}
 
 private fun strokeRows() = listOf(
     PositionKey('1'.code, "一", "横"),
@@ -83,9 +156,17 @@ internal enum class KeyboardPositions(val title: String, val rows: List<List<Pos
     fun decode(raw: String?): List<Int> {
         if (raw.isNullOrEmpty()) return defaultOrder
         val ids = raw.split(',').map { it.toIntOrNull() ?: return defaultOrder }
+        if (this == NINE && ids.size == LEGACY_NINE_IDS.size && ids.toSet() == LEGACY_NINE_IDS) {
+            val iter = ids.iterator()
+            return defaultOrder.map { id -> if (id in LEGACY_NINE_IDS) iter.next() else id }
+        }
         return ids.takeIf { it.size == defaultOrder.size && it.toSet() == keys.keys } ?: defaultOrder
     }
 
     fun movedKeys(raw: String?): Map<Int, Int> = defaultOrder.zip(decode(raw))
         .filter { (slot, key) -> slot != key }.toMap()
+
+    companion object {
+        private val LEGACY_NINE_IDS = KeyboardShortcuts.t9Letters.keys.map(Char::code).toSet()
+    }
 }

@@ -10,7 +10,14 @@
     <string name="key_positions_instructions">依次点选两个按键交换位置。上滑和下滑快捷动作留在原键位。</string>
     <string name="key_positions_selected">已选中 %1$s。点另一个键交换，或再点一次取消。</string>
     <string name="key_positions_key_with_hint">%1$s，数字 %2$s</string>
-    <string name="key_positions_nine_note">9 键支持交换 2–9 的字母组。</string>
+    <string name="key_positions_nine_note">9 键支持自由交换所有按键位置，也可自定义左侧符号栏。</string>
+    <string name="key_positions_t9_sidebar_title">左侧符号栏</string>
+    <string name="key_positions_t9_sidebar_summary">自定义九键左侧竖排显示的标点符号（按字符顺序排列）</string>
+    <string name="key_positions_t9_sidebar_hint">例如：，。？！…、</string>
+    <string name="key_positions_t9_sidebar_dialog_message">直接输入想在左侧显示的符号，无需分隔符，最多 20 个。留空将恢复默认。</string>
+    <string name="key_positions_t9_sidebar_reset">恢复默认</string>
+    <string name="key_positions_t9_sidebar_count_title">同屏显示数量</string>
+    <string name="key_positions_t9_sidebar_count_summary">在左侧符号栏内同时显示的符号个数</string>
     <string name="key_positions_reset">恢复当前布局默认位置</string>
     <string name="key_positions_apply">重启输入法并应用</string>
     <string name="app_name">超级小爱输入法净化</string>

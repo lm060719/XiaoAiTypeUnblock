@@ -8,11 +8,13 @@ import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardPositionsHostLayout
+import io.mo.xatype.keyboard.T9SidebarSymbols
 import io.mo.xatype.keyboard.landscapeSplitGap
 import io.mo.xatype.util.XposedUtils
 
 internal object KeyboardPositionsHook {
     @Volatile private var layoutAdapter: KeyboardPositionsHostLayout? = null
+    @Volatile private var currentLayoutId: String? = null
 
     @Volatile var splitActive = false
         private set
@@ -36,6 +38,49 @@ internal object KeyboardPositionsHook {
         }
     }
 
+    private fun installT9Sidebar(module: XposedInterface) {
+        val panel = HostSymbols.method(HostSymbols.T9_SIDEBAR_PANEL) ?: return
+        module.hook(panel).intercept { chain ->
+            if (currentLayoutId != "t9") return@intercept chain.proceed()
+            val raw = ConfigManager.getT9SidebarSymbols()
+            val visibleCount = ConfigManager.getT9SidebarVisibleCount()
+            val hasCustomSymbols = !raw.isNullOrEmpty()
+            val hasCustomCount = visibleCount != T9SidebarSymbols.DEFAULT_VISIBLE_COUNT
+            if (!hasCustomSymbols && !hasCustomCount) return@intercept chain.proceed()
+
+            val args = chain.args.toTypedArray()
+            var changed = false
+
+            if (hasCustomSymbols) {
+                val original = chain.getArg(4) as? List<*>
+                if (original != null) {
+                    val custom = T9SidebarSymbols.parse(raw)
+                    val replacement: List<Any>? = when (original.firstOrNull()) {
+                        null, is Char -> custom
+                        is String -> custom.map(Char::toString)
+                        else -> null
+                    }
+                    if (replacement != null) {
+                        args[4] = replacement
+                        changed = true
+                    }
+                }
+            }
+
+            if (hasCustomCount && (chain.getArg(5) as? List<*>)?.isEmpty() != false) {
+                val nativeHeight = chain.getArg(2) as? Float
+                val spacing = chain.getArg(3) as? Float
+                if (nativeHeight != null && spacing != null) {
+                    args[2] = T9SidebarSymbols.itemHeight(nativeHeight, spacing, visibleCount)
+                    changed = true
+                }
+            }
+
+            if (changed) chain.proceed(args) else chain.proceed()
+        }
+        module.deoptimize(panel)
+    }
+
     fun originalSlot(key: Any): Any = layoutAdapter?.originalSlot(key) ?: key
 
     fun install(module: XposedInterface, loader: ClassLoader) {
@@ -53,6 +98,7 @@ internal object KeyboardPositionsHook {
         module.hook(setLayout).intercept { chain ->
             splitActive = false
             val incoming = chain.getArg(0) ?: return@intercept chain.proceed()
+            currentLayoutId = runCatching { layouts.layoutId(incoming) }.getOrNull()
             val layout = runCatching {
                 val host = context.get(chain.thisObject) as Context
                 ConfigManager.syncFromProvider(host)
@@ -71,7 +117,8 @@ internal object KeyboardPositionsHook {
                         dimen("keyboard_container_horizontal_padding_landscape"))
                 }
                 layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap,
-                    ConfigManager.isTabletQwertyEnabled(), ConfigManager::getKeyboardPositions)
+                    ConfigManager.isTabletQwertyEnabled(), ConfigManager.isQwertyNumberRowEnabled(),
+                    ConfigManager::getKeyboardPositions)
                     .also { splitActive = gap != null && layouts.isSplit(it) }
             }.onFailure { XposedUtils.logError(module, "Could not apply custom key positions", it) }
                 .getOrDefault(incoming)
@@ -86,5 +133,7 @@ internal object KeyboardPositionsHook {
         layoutAdapter = layouts
         runCatching { installSplitInsets(module) }
             .onFailure { XposedUtils.logError(module, "Could not adjust split keyboard margins", it) }
+        runCatching { installT9Sidebar(module) }
+            .onFailure { XposedUtils.logError(module, "Could not apply custom T9 sidebar symbols", it) }
     }
 }

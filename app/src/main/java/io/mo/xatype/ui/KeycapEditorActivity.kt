@@ -58,6 +58,7 @@ import io.mo.xatype.keyboard.KeycapStyle
 import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.keyboard.KeycapText
 import io.mo.xatype.keyboard.PositionKey
+import io.mo.xatype.keyboard.T9SidebarSymbols
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -397,7 +398,7 @@ class KeycapEditorActivity : SettingsActivity() {
             if (prefs.getBoolean(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, false))
                 prefs.getInt(ConfigManager.KEY_BOTTOM_SPACING, 0) / 4 else 0)
         var query: Job? = null
-        return KeyboardThemeTrialView(this, images, config, ::layoutRows, { current, key, sidebar ->
+        return KeyboardThemeTrialView(this, images, config, ::layoutRows, ::sidebarPreviewKeys, { current, key, sidebar ->
             val item = keyTarget(key, current)
             if (sidebar) styles.sidebarCell(item.id, current) else if (styles.artwork == null) effective(item)
             else styles.resolve(item.id, item.letter)
@@ -806,8 +807,18 @@ class KeycapEditorActivity : SettingsActivity() {
         refreshPreview()
     }
 
-    private fun layoutRows(current: KeycapLayout = layout) = KeycapKeys.rows(current) {
+    private fun layoutRows(current: KeycapLayout = layout) = KeycapKeys.rows(
+        current,
+        qwertyNumberRow = prefs.getBoolean(ConfigManager.KEY_QWERTY_NUMBER_ROW, false)
+    ) {
         prefs.getString(it.prefKey, null)
+    }
+
+    private fun sidebarPreviewKeys(current: KeycapLayout = layout): List<PositionKey> {
+        if (current != KeycapLayout.T9) return KeycapKeys.sidebar(current)
+        val count = prefs.getInt(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, T9SidebarSymbols.DEFAULT_VISIBLE_COUNT)
+            .coerceIn(T9SidebarSymbols.VISIBLE_COUNT_RANGE)
+        return T9SidebarSymbols.preview(prefs.getString(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, null), count)
     }
 
     private fun keyTarget(key: PositionKey, current: KeycapLayout = layout) =
@@ -1339,7 +1350,8 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun showCollage(draft: CollageDraft) {
         val bitmap = images.get(draft.image)
-        val cells = KeycapCollage.cells(draft.layout, layoutRows(draft.layout))
+        val rows = layoutRows(draft.layout)
+        val cells = KeycapCollage.cells(draft.layout, rows, sidebarPreviewKeys(draft.layout))
         if (bitmap == null || cells.isEmpty()) {
             collageDraft = null
             Toast.makeText(this, "无法预览整图", Toast.LENGTH_LONG).show()
@@ -1396,7 +1408,8 @@ class KeycapEditorActivity : SettingsActivity() {
             setOnDismissListener { collageDraft = null; collageDialog = null }
             show()
             positive.setOnClickListener { button ->
-                val backgrounds = KeycapCollage.backgrounds(cells, draft.image, bitmap.width, bitmap.height, board.framing)
+                // Store the canonical slices so themes can reassemble a full column on any layout.
+                val backgrounds = KeycapCollage.backgrounds(KeycapCollage.cells(draft.layout, rows), draft.image, bitmap.width, bitmap.height, board.framing)
                 val updated = styles.withBackgrounds(backgrounds)
                 val valid = runCatching { KeycapStyles.parse(updated.encode()) }
                 if (valid.isFailure) {
@@ -1586,7 +1599,7 @@ class KeycapEditorActivity : SettingsActivity() {
         preview.style = style
         preview.surface = surface()
         preview.sidebar = shown == sidebar
-        preview.sidebarKeys = KeycapKeys.sidebar(layout)
+        preview.sidebarKeys = sidebarPreviewKeys(layout)
         preview.sample = if (shown.group) { if (shown.letter) "A" else "空格" } else shown.name
         preview.nativeFill = nativeFill(shown.letter)
         preview.nativeText = defaultText()
@@ -1820,7 +1833,7 @@ class KeycapEditorActivity : SettingsActivity() {
             if (isSelected) canvas.drawRoundRect(rect, radius, radius, selected)
             val color = drawing.labelColor(style, image, native, surface(), defaultText())
             if (item == sidebar) {
-                drawing.sidebarLabels(canvas, rect, style.label, color, KeycapKeys.sidebar(this@KeycapEditorActivity.layout))
+                drawing.sidebarLabels(canvas, rect, style.label, color, sidebarPreviewKeys(this@KeycapEditorActivity.layout))
                 return
             }
             if (drawKeyLegend(canvas, rect, style.label, text.toString(), color, images.get(style.label?.icon))) return

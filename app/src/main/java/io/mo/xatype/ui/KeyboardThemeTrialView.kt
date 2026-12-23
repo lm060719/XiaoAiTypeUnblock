@@ -40,6 +40,7 @@ internal class KeyboardThemeTrialView(
     private val images: KeycapImages.Cache,
     private val configuration: Configuration,
     private val rows: (KeycapLayout) -> List<List<PositionKey?>>,
+    private val sidebarFor: (KeycapLayout) -> List<PositionKey>,
     private val styleFor: (KeycapLayout, PositionKey, Boolean) -> KeycapStyle,
     private val requestCandidates: (KeycapLayout, String, (List<String>) -> Unit) -> Unit
 ) : LinearLayout(context) {
@@ -51,6 +52,7 @@ internal class KeyboardThemeTrialView(
 
     private enum class Panel { MAIN, NUMBERS, SYMBOLS }
 
+    private var sidebarKeys = emptyList<PositionKey>()
     private val kit = SettingsKit(context)
     private val colors = KeyboardArtworkColors.forDark(configuration.dark)
     private val density = resources.displayMetrics.density
@@ -158,7 +160,8 @@ internal class KeyboardThemeTrialView(
         popup?.dismiss()
         val current = visibleLayout
         val keyRows = if (panel == Panel.SYMBOLS) KeycapKeys.symbolRows() else rows(current)
-        grid.cells = KeycapCollage.cells(current, keyRows)
+        sidebarKeys = sidebarFor(current)
+        grid.cells = KeycapCollage.cells(current, keyRows, sidebarKeys)
         update()
     }
 
@@ -258,7 +261,8 @@ internal class KeyboardThemeTrialView(
             -11 -> composition = ""
             else -> {
                 val letter = KeycapKeys.previewLetter(visibleLayout, key)
-                if (!english && visibleLayout != KeycapLayout.OTHER && (letter || visibleLayout == KeycapLayout.STROKE && key.id in '1'.code..'5'.code)) {
+                if (visibleLayout == KeycapLayout.QWERTY && key.id in '0'.code..'9'.code) insert(key.label)
+                else if (!english && visibleLayout != KeycapLayout.OTHER && (letter || visibleLayout == KeycapLayout.STROKE && key.id in '1'.code..'5'.code)) {
                     val token = if (visibleLayout == KeycapLayout.T9 || visibleLayout == KeycapLayout.QWERTY ||
                         visibleLayout == KeycapLayout.KEYBOARD18 || visibleLayout == KeycapLayout.KEYBOARD14)
                         key.id.toChar().toString() else key.label
@@ -362,6 +366,7 @@ internal class KeyboardThemeTrialView(
         private val drawing = KeycapDrawing()
         private val area = RectF()
         private var resolved = KeycapStyle()
+        private var continuousSidebar = false
         private val key get() = if (visibleLayout == KeycapLayout.QWERTY && cell.key.id == PositionKeyCode.SHIFT &&
             composition.isNotEmpty()) cell.key.copy(id = PositionKeyCode.SEPARATOR, label = "分词", spokenLabel = "分词")
             else cell.key
@@ -371,16 +376,25 @@ internal class KeyboardThemeTrialView(
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.settings_description_size))
-            setOnClickListener { tap(key) }
+            setOnClickListener {
+                if (cell.sidebar) {
+                    insert(key.label)
+                    update()
+                } else tap(key)
+            }
             setOnLongClickListener { showPopup(this, key) }
         }
 
         fun refresh() {
             val letter = KeycapKeys.previewLetter(visibleLayout, key)
-            val style = styleFor(visibleLayout, key, cell.sidebar)
+            val base = styleFor(visibleLayout, key, cell.sidebar)
+            val joinSlices = cell.sidebar && visibleLayout == KeycapLayout.T9 &&
+                sidebarKeys != KeycapKeys.t9Sidebar && theme.t9SidebarBackground != null
+            continuousSidebar = cell.sidebar && (theme.continuousSidebar(visibleLayout) || joinSlices)
+            val style = if (joinSlices) base.copy(background = theme.sidebarPanel(visibleLayout).background) else base
             resolved = theme.artwork?.keyStyle(style) ?: style
             contentDescription = key.spokenLabel
-            text = if (english && letter && !upper) key.label.lowercase() else key.label
+            text = if (!cell.sidebar && english && letter && !upper) key.label.lowercase() else key.label
             invalidate()
         }
 
@@ -398,8 +412,7 @@ internal class KeyboardThemeTrialView(
             val bitmap = images.get(style.background?.image)
             val surface = if (theme.artwork == null) configuration.surface else colors.base
             val color = drawing.labelColor(style, bitmap, native, surface, configuration.text)
-            if (cell.sidebar && theme.continuousSidebar(visibleLayout)) {
-                val sidebarKeys = KeycapKeys.sidebar(visibleLayout)
+            if (continuousSidebar) {
                 drawing.sidebarFill(canvas, area, sidebarKeys.indexOf(key), style, bitmap, native, sidebarKeys.size)
             } else {
                 drawing.geometry(area, style.shape, if (cell.sidebar) 0f else kit.dimen(R.dimen.radius_sm).toFloat())

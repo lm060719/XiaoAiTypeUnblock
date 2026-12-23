@@ -240,6 +240,78 @@ class KeyboardPositionsTest {
         assertSame(incomplete, layouts.reorder(incomplete, splitGap = 140f) { null })
     }
 
+    @Test fun `T9 supports swapping function and bottom keys and migrates legacy 8-key order`() {
+        val t9Sym = key(PositionKeyCode.T9_SYMBOLS, "@#", f.FUNCTION)
+        val reset = key(PositionKeyCode.RESET, "重输", f.FUNCTION)
+        val zero = key('0'.code, "0", f.CHAR)
+        val numbers = key(PositionKeyCode.NUMBERS, "123", f.SWITCH)
+        val original = layout("t9", listOf(
+            e(1f, listOf(t9Sym, reset), null),
+            e(1f, listOf(zero, numbers), null)
+        ))
+        val updated = swap(original, KeyboardPositions.NINE, '0'.code, PositionKeyCode.NUMBERS)
+        assertEquals(PositionKeyCode.NUMBERS, updated.c[1].a[0].a)
+        assertEquals('0'.code, updated.c[1].a[1].a)
+
+        val legacy = ('9' downTo '2').map(Char::code).joinToString(",")
+        val decoded = KeyboardPositions.NINE.decode(legacy)
+        assertEquals(KeyboardPositions.NINE.defaultOrder.size, decoded.size)
+        assertEquals('9'.code, decoded[KeyboardPositions.NINE.defaultOrder.indexOf('2'.code)])
+        assertEquals('2'.code, decoded[KeyboardPositions.NINE.defaultOrder.indexOf('9'.code)])
+        assertEquals(PositionKeyCode.NUMBERS, decoded[KeyboardPositions.NINE.defaultOrder.indexOf(PositionKeyCode.NUMBERS)])
+    }
+
+    @Test fun `T9SidebarSymbols parses deduplicates and falls back to default`() {
+        assertEquals(listOf('，', '。', '？', '！'), T9SidebarSymbols.parse(null))
+        assertEquals(listOf('，', '。', '？', '！'), T9SidebarSymbols.parse("   \n\t"))
+        assertEquals(listOf('，', '。', '？', '！', '…'), T9SidebarSymbols.parse("， 。 ？ ！ … ，"))
+        assertEquals(null, T9SidebarSymbols.normalize("，。？！"))
+        assertEquals("，。？！…", T9SidebarSymbols.normalize("，。？！…"))
+
+        val h4 = 36f
+        val gap = 4f
+        val total4 = 4 * h4 + 3 * gap
+        val h5 = T9SidebarSymbols.itemHeight(h4, gap, 5)
+        assertEquals(total4, 5 * h5 + 4 * gap, 0.001f)
+        assertEquals(h4, T9SidebarSymbols.itemHeight(h4, gap, 4), 0.001f)
+    }
+
+    @Test fun `sidebar keeps only complete host characters before deduplication and truncation`() {
+        assertEquals("!?\u2764", T9SidebarSymbols.normalize("!\uD83D\uDE00\uD83D\uDE01?\u2764\uFE0F"))
+        assertEquals(null, T9SidebarSymbols.normalize("\uD83D\uDE00\u200D\uD83D\uDE01"))
+        val prefix = "1234567890abcdefghi"
+        assertEquals(prefix + "!", T9SidebarSymbols.normalize(prefix + "\uD83D\uDE00!?"))
+    }
+
+    @Test fun `custom sidebar preview and collage share visible keys without overwriting grid keys`() {
+        val layout = KeycapLayout.T9
+        val rows = KeycapKeys.rows(layout) { null }
+        for (count in 4..6) {
+            val keys = T9SidebarSymbols.preview("2!?@#%&", count)
+            val cells = KeycapCollage.cells(layout, rows, keys)
+            val column = cells.filter { it.sidebar }
+            assertEquals("2!?@#%&".take(count), column.joinToString("") { it.key.label })
+            assertEquals(cells.size, cells.map { it.id }.distinct().size)
+            assertEquals(column.first().top, cells.first { !it.sidebar }.top, 0.001f)
+            assertEquals(column.last().bottom, cells.first { it.key.id == '9'.code }.bottom, 0.001f)
+        }
+    }
+
+    @Test fun `qwerty number row prepends 1 to 0 without affecting T9 and restores original`() {
+        val row0 = "qwertyuiop".map { key(it.code, it.uppercase(), width = 36f) }
+        val row1 = "asdfghjkl".map { key(it.code, it.uppercase(), width = 36f) }
+        val original = layout("qwerty", listOf(e(1f, row0, null), e(1f, row1, null)))
+        val withNumbers = layouts.reorder(original, numberRow = true) { null } as g
+        assertEquals(3, withNumbers.c.size)
+        assertEquals("1234567890", withNumbers.c.first().a.joinToString("") { it.b })
+        assertEquals(0.8f, withNumbers.c.first().b, 0.001f)
+        assertEquals(36f, withNumbers.c.first().a.first().d!!, 0.001f)
+        assertSame(original, layouts.reorder(withNumbers, numberRow = false) { null })
+
+        val t9 = layout("t9", original.c)
+        assertSame(t9, layouts.reorder(t9, numberRow = true) { null })
+    }
+
     private fun swap(original: g, profile: KeyboardPositions, first: Int, last: Int): g {
         val order = profile.defaultOrder.map { when (it) { first -> last; last -> first; else -> it } }
         return layouts.reorder(original) { if (it == profile) order.joinToString(",") else null } as g

@@ -72,6 +72,7 @@ internal object KeycapKeys {
         if (!isCharacter) return false
         if (layout == KeycapLayout.T9 && code in '2'.code..'9'.code) return true
         if (layout == KeycapLayout.OTHER && code in '0'.code..'9'.code) return true
+        if (layout == KeycapLayout.QWERTY && code in '0'.code..'9'.code) return true
         val text = label.filterNot(Char::isWhitespace)
         return text.isNotEmpty() && text.all { it in 'A'..'Z' || it in 'a'..'z' }
     }
@@ -125,7 +126,10 @@ internal object KeycapKeys {
 
     fun symbolRows(): List<List<PositionKey>> = symbols + listOf(bottom)
 
-    fun rows(layout: KeycapLayout, readOrder: (KeyboardPositions) -> String?): List<List<PositionKey?>> {
+    private val qwertyNumberKeys: List<PositionKey> = "1234567890".map { PositionKey(it.code, it.toString()) }
+
+    fun rows(layout: KeycapLayout, qwertyNumberRow: Boolean = false,
+             readOrder: (KeyboardPositions) -> String?): List<List<PositionKey?>> {
         if (layout == KeycapLayout.OTHER) return numberPadRows
         val positions = checkNotNull(layout.positions)
         val order = positions.defaultOrder.zip(positions.decode(readOrder(positions))).toMap()
@@ -137,7 +141,9 @@ internal object KeycapKeys {
             }
         }
         return when (layout) {
-            KeycapLayout.T9, KeycapLayout.STROKE -> numpadRows(arranged, layout == KeycapLayout.T9)
+            KeycapLayout.QWERTY -> if (qwertyNumberRow) listOf(qwertyNumberKeys) + arranged else arranged
+            KeycapLayout.T9 -> arranged
+            KeycapLayout.STROKE -> numpadRows(arranged, false)
             KeycapLayout.KEYBOARD18, KeycapLayout.KEYBOARD14 -> {
                 val grouped = if (layout == KeycapLayout.KEYBOARD14) Keyboard14Keys else Keyboard18Keys
                 val third = arranged[2]

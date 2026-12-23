@@ -35,14 +35,16 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     // Match published layouts and keys by identity. A rebuilt key may compare equal to an unmoved key.
     private val applied = mutableListOf<AppliedLayout>()
 
+    internal fun layoutId(value: Any): String? = layoutFields[0].get(value) as? String
+
     @Synchronized
     fun reorder(incoming: Any, wechat: Boolean = false, splitGap: Float? = null, tablet: Boolean = false,
-                settings: (KeyboardPositions) -> String?): Any {
+                numberRow: Boolean = false, settings: (KeyboardPositions) -> String?): Any {
         applied.removeAll { it.layout.get() == null }
         // The host can restore a previous layout after leaving a temporary number/symbol panel.
         val original = applied.firstOrNull { it.layout.get() === incoming }?.original ?: incoming
         val slots = IdentityHashMap<Any, Any>()
-        val updated = rebuild(original, wechat, splitGap, tablet, settings, slots)
+        val updated = rebuild(original, wechat, splitGap, tablet, numberRow, settings, slots)
         if (updated == incoming) return incoming
         if (updated !== original) applied += AppliedLayout(WeakReference(updated), original, slots)
         return updated
@@ -55,7 +57,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     fun isSplit(value: Any) = applied.any { it.layout.get() === value } && layoutFields[7].get(value) != null
 
     @Suppress("UNCHECKED_CAST")
-    private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?, tablet: Boolean,
+    private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?, tablet: Boolean, numberRow: Boolean,
                         settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
         val id = layoutFields[0].get(original)
         if (id != "qwerty" && id != "t9" && id != "stroke") return original
@@ -86,7 +88,10 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         ) allKeys.firstOrNull(::isSpacer) else null
         val bottom = if ((wechat || spacer != null) && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
             wechatBottom(keyRows.last(), layoutFields[5].get(original) as? Float) else null
-        if (compact == null && moves.isEmpty() && bottom == null) return original
+        val numberTemplate = if (numberRow && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
+            keyRows.first().firstOrNull { !isSpacer(it) }?.takeIf { keys.code(it) != '1'.code } else null
+        val addNumberRow = numberTemplate != null
+        if (compact == null && moves.isEmpty() && bottom == null && !addNumberRow) return original
         val effective = if (bottom == null) keyRows else keyRows.dropLast(1) + listOf(bottom)
         val byId = effective.flatten().groupBy { identity(it, profile) }
         // Some variants omit or duplicate a key. Apply each cycle only if all of its slots exist.
@@ -98,7 +103,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             } while (slot != start)
             true
         }
-        if (compact == null && applicable.isEmpty() && bottom == null) return original
+        if (compact == null && applicable.isEmpty() && bottom == null && !addNumberRow) return original
         val split = spacer != null && bottom != null
         val newRows = rows.mapIndexed { index, originalRow ->
             val items = effective[index]
@@ -112,8 +117,23 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             } else if (items === originalRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
             else rowConstructor.newInstance(rowHeight.get(originalRow), replacements, null)
         }
+        val finalRows = if (addNumberRow) {
+            val template = numberTemplate!!
+            val height = (rowHeight.get(rows.first()) as Float) * 0.8f
+            val numRow = if (split) {
+                val left = "12345".map { keys.digitKey(template, it, fixedWidth = false) } +
+                    keys.bottomKey(spacer!!, .5f, null, null)
+                val right = listOf(keys.bottomKey(spacer, .5f, null, null)) +
+                    "67890".map { keys.digitKey(template, it, fixedWidth = false) }
+                rowConstructor.newInstance(height, left, right)
+            } else {
+                val digits = "1234567890".map { keys.digitKey(template, it) }
+                rowConstructor.newInstance(height, digits, null)
+            }
+            listOf(numRow) + newRows
+        } else newRows
         val args = layoutFields.map { it.get(original) }.toTypedArray()
-        args[2] = newRows
+        args[2] = finalRows
         if (split) {
             args[6] = true // Rebuild when returning to portrait.
             args[7] = splitGap
@@ -177,10 +197,19 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     private fun identity(key: Any, profile: KeyboardPositions): Int? {
         val code = keys.code(key)
         val kind = keys.kind(key)
-        if (kind == "GAP") return null
+        if (kind == "GAP" || kind == "PLACEHOLDER") return null
         if (profile == KeyboardPositions.NINE) {
-            val letters = KeyboardShortcuts.t9Letters[code.toChar()] ?: return null
-            return code.takeIf { kind == "CHAR" && keys.label(key).equals(letters, ignoreCase = true) }
+            val letters = KeyboardShortcuts.t9Letters[code.toChar()]
+            if (letters != null) {
+                return code.takeIf { kind == "CHAR" && keys.label(key).equals(letters, ignoreCase = true) }
+            }
+            val normalized = when (kind) {
+                "BACKSPACE" -> PositionKeyCode.DELETE
+                "ENTER" -> PositionKeyCode.ENTER
+                "SPACE" -> PositionKeyCode.SPACE
+                else -> code
+            }
+            return normalized.takeIf(profile.keys::containsKey)
         }
         if (profile == KeyboardPositions.STROKE) {
             // Stroke keys 1–6 use digit codes and resource-backed labels. A literal digit is a side key.

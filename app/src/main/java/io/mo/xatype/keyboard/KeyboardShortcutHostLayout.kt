@@ -48,6 +48,25 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
         return constructor.newInstance(*args)
     }
 
+    internal fun digitKey(template: Any, digit: Char, fixedWidth: Boolean = true): Any {
+        val args = fields.map { it.get(template) }.toTypedArray()
+        args[0] = digit.code
+        args[1] = digit.toString()
+        args[2] = 1f
+        if (!fixedWidth) args[3] = null
+        args[4] = null
+        args[5] = checkNotNull(kind.enumConstants).single { (it as Enum<*>).name == "CHAR" }
+        args[6] = null
+        args[7] = null
+        args[8] = listOf(digit.toString())
+        args[9] = null
+        args[10] = null
+        args[11] = false
+        args[15] = null
+        args[17] = null
+        return constructor.newInstance(*args)
+    }
+
     internal fun width(source: Any) = fields[3].get(source) as? Float
 
     internal fun bottomKey(source: Any, weight: Float, width: Float?, period: String?): Any {

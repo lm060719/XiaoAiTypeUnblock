@@ -109,6 +109,7 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_LANDSCAPE_SPLIT, false))
         add(Bool(ConfigManager.KEY_TABLET_QWERTY, false))
         add(Bool(ConfigManager.KEY_WECHAT_QWERTY, false))
+        add(Bool(ConfigManager.KEY_QWERTY_NUMBER_ROW, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
         add(Bool(ConfigManager.KEY_TEXT_EDIT_PANEL, false))
@@ -144,6 +145,8 @@ object ConfigSchema {
         add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_Y, -2, -40..40))
         ShortcutKeyboard.entries.forEach { add(Text(it.prefKey, null)) }
         KeyboardPositions.entries.forEach { add(Text(it.prefKey, null)) }
+        add(Text(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, null))
+        add(Int32(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, io.mo.xatype.keyboard.T9SidebarSymbols.DEFAULT_VISIBLE_COUNT, io.mo.xatype.keyboard.T9SidebarSymbols.VISIBLE_COUNT_RANGE))
 
         // Appearance
         add(Bool(ConfigManager.KEY_STYLE_ENABLED, false))

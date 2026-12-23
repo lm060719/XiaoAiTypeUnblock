@@ -69,6 +69,12 @@ internal object FeatureCatalog {
 
     val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式")
 
+    val qwertyNumberRow = Feature(
+        ConfigManager.KEY_QWERTY_NUMBER_ROW,
+        "26 键顶部数字行",
+        Detail("在 26 键全键盘顶部增加独立的 1–0 数字行，无需上滑或切换数字面板即可直接输入数字。")
+    )
+
     val keyboardHeight = Feature(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, "解除键盘高度上限")
 
 

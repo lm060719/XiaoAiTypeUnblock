@@ -40,6 +40,9 @@ object ConfigManager {
     const val KEY_LANDSCAPE_SPLIT = "pref_landscape_split"
     const val KEY_TABLET_QWERTY = "pref_tablet_qwerty"
     const val KEY_WECHAT_QWERTY = "pref_wechat_qwerty"
+    const val KEY_QWERTY_NUMBER_ROW = "pref_qwerty_number_row"
+    const val KEY_T9_SIDEBAR_SYMBOLS = "pref_t9_sidebar_symbols"
+    const val KEY_T9_SIDEBAR_VISIBLE_COUNT = "pref_t9_sidebar_visible_count"
     const val KEY_KEYBOARD_HEIGHT_UNBLOCK = "pref_keyboard_height_unblock"
     const val KEY_ONE_HAND_SIDE = "pref_one_hand_side"
     const val KEY_ONE_HAND_LAST_SIDE = "pref_one_hand_last_side"
@@ -364,6 +367,7 @@ object ConfigManager {
     fun isLandscapeSplitEnabled() = bool(KEY_LANDSCAPE_SPLIT)
     fun isTabletQwertyEnabled() = bool(KEY_TABLET_QWERTY)
     fun isWechatQwertyEnabled() = bool(KEY_WECHAT_QWERTY)
+    fun isQwertyNumberRowEnabled() = bool(KEY_QWERTY_NUMBER_ROW)
     fun isKeyboardHeightUnblockEnabled() = bool(KEY_KEYBOARD_HEIGHT_UNBLOCK)
     fun getOneHandSide() = int(KEY_ONE_HAND_SIDE)
     fun getOneHandLastSide() = io.mo.xatype.hooks.OneHandPolicy.rememberedSide(
@@ -439,6 +443,8 @@ object ConfigManager {
     fun getShortcutLabelY() = int(KEY_SHORTCUT_LABEL_Y)
 
     internal fun getKeyboardPositions(keyboard: KeyboardPositions): String? = current()[keyboard.prefKey] as? String
+    fun getT9SidebarSymbols(): String? = current()[KEY_T9_SIDEBAR_SYMBOLS] as? String
+    fun getT9SidebarVisibleCount(): Int = int(KEY_T9_SIDEBAR_VISIBLE_COUNT)
 
     /** Key-to-action mapping of [keyboard]'s downward-swipe shortcuts. Called for every rendered key. */
     fun getShortcutMapping(keyboard: ShortcutKeyboard): Map<String, String> {
