@@ -10,7 +10,10 @@ import io.mo.xatype.keyboard.ShuangpinScheme
  */
 data class Pinyin18Candidate(val text: String, val spelling: String, val consumed: Int, val score: Double,
     val suggestion: Boolean = false, val synthetic: Boolean = false, val learned: Boolean = false,
-    val code: String = "")
+    val code: String = "", val nativeQuery: String? = null, val nativeIndex: Int = -1,
+    val nativeUser: Boolean = false)
+data class NativePinyinCandidate(val text: String, val spelling: String, val query: String,
+    val index: Int, val frequency: Int, val userSource: Boolean, val rank: Int)
 data class Pinyin18Result(val consumed: Boolean, val raw: String, val display: String,
     val candidates: List<Pinyin18Candidate>, val commit: String? = null)
 
@@ -18,7 +21,9 @@ data class Pinyin18Result(val consumed: Boolean, val raw: String, val display: S
 class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
     private val frequency: (String) -> Int = { 0 }, private val learn: (String) -> Unit = {},
     private val compositionCandidates: (String) -> List<Keyboard18CompositionStore.Learned> = { emptyList() },
-    private val recordComposition: (String, List<String>, List<String>) -> Unit = { _, _, _ -> }) {
+    private val recordComposition: (String, List<String>, List<String>) -> Unit = { _, _, _ -> },
+    private val nativeCandidates: (List<String>) -> List<NativePinyinCandidate> = { emptyList() },
+    private val onNativeSelect: (String, Int) -> Unit = { _, _ -> }) {
     var raw: String = ""
         private set
     var candidates: List<Pinyin18Candidate> = emptyList()
@@ -135,6 +140,9 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         val removed = rawBefore.length - raw.length
         lock = if (lock.size > removed) lock.copyOfRange(removed, lock.size) else BooleanArray(0)
         picks.clear()
+        if (candidate.nativeQuery != null && candidate.nativeIndex >= 0) {
+            onNativeSelect(candidate.nativeQuery, candidate.nativeIndex)
+        }
         learn(candidate.text)
         composedParts.add(candidate.text)
         composedSpellings.add(candidate.spelling.substringBefore(" · "))
@@ -294,9 +302,10 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                     code = entry.inputSpelling)
             }
         val taps = raw.filter { it != '\'' }
+        val native = queryNative(taps, lexical, whole)
         val picks = HashMap<String, Int>()
         fun picked(text: String) = picks.getOrPut(text) { frequency(text).let { if (it >= LEARNED_THRESHOLD) it else 0 } }
-        candidates = (learned + lexical + whole + completion)
+        candidates = (learned + native + lexical + whole + completion)
             .filterNot { it.synthetic || latinNoise(it.text, taps) }
             .sortedWith(
                 // A learned composition for exactly these taps always wins.
@@ -305,10 +314,104 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                     .thenBy { it.suggestion }
                     // Candidates covering every tap commit the whole input in one pick.
                     .thenByDescending { it.consumed == raw.length }
+                    // Native user/contact candidates (e.g. learned names) outrank generic abbreviations.
+                    .thenByDescending { it.nativeUser }
                     // Within the same coverage, words picked three times or more solidify.
                     .thenByDescending { picked(it.text) }
                     .thenByDescending { it.score - PREFIX_PENALTY * (raw.length - it.consumed) }
             ).distinctBy { it.text to it.consumed }.take(MAX_CANDIDATES)
+    }
+
+    /**
+     * Queries the host's native PINYIN engine (when available) so user dictionary entries,
+     * contacts, and learned abbreviations (such as MCC -> person name) surface in 14/18-key
+     * just like native 9-key and 26-key.
+     */
+    private fun queryNative(
+        taps: String,
+        lexical: List<Pinyin18Candidate>,
+        whole: List<Pinyin18Candidate>
+    ): List<Pinyin18Candidate> {
+        if (taps.length < 2) return emptyList()
+        val queries = LinkedHashSet<String>()
+        val initialQueries = if (scheme == null && lock.isEmpty() && taps.length in 2..MAX_INITIAL_LENGTH) {
+            expandInitialQueries(raw)
+        } else emptyList()
+        queries.addAll(initialQueries)
+        val initialSet = initialQueries.toHashSet()
+        // Also query top full-pinyin spellings decoded by the offline lattice (handles full names
+        // and shuangpin readings without exponential expansion).
+        (lexical + whole)
+            .asSequence()
+            .filter { it.consumed == raw.length && !it.suggestion && !it.spelling.contains(" · ") }
+            .sortedByDescending { it.score }
+            .map { it.spelling.trim().replace(' ', '\'') }
+            .filter { it.isNotEmpty() && it.all { ch -> ch in 'a'..'z' || ch == '\'' } }
+            .distinct()
+            .take(MAX_SPELLING_QUERIES)
+            .forEach { queries.add(it) }
+        if (queries.isEmpty()) return emptyList()
+        val rawResults = nativeCandidates(queries.toList())
+        if (rawResults.isEmpty()) return emptyList()
+        return rawResults.mapNotNull { item ->
+            if (item.text.isEmpty()) return@mapNotNull null
+            val isInitialQuery = item.query in initialSet && '\'' !in item.query
+            val expectedSyllables = if (isInitialQuery) item.query.length else item.query.count { it == '\'' } + 1
+            val chineseChars = item.text.count { it.code >= 0x4E00 }
+            // Keep only full-coverage native candidates so selecting one commits all pending taps.
+            if (expectedSyllables >= 2 && chineseChars in 1 until expectedSyllables) return@mapNotNull null
+            val freqScore = kotlin.math.ln(item.frequency.coerceAtLeast(1).toDouble() + 1.0)
+            val baseScore = if (item.userSource) {
+                NATIVE_USER_BASE_SCORE + freqScore * 0.25 - item.rank * NATIVE_RANK_PENALTY
+            } else {
+                // Native rank-0 full words/abbreviations outrank stitched multi-word abbreviations
+                // while respecting native frequency across ambiguous grouped queries.
+                NATIVE_SYSTEM_BASE_SCORE + freqScore * 0.35 - item.rank * NATIVE_RANK_PENALTY
+            }
+            val displaySpelling = item.spelling.ifBlank {
+                if (isInitialQuery) item.query.toCharArray().joinToString("'") else item.query.replace('\'', ' ')
+            }
+            Pinyin18Candidate(
+                text = item.text,
+                spelling = displaySpelling,
+                consumed = raw.length,
+                score = baseScore + learning(item.text),
+                code = item.query.replace('\'', ' '),
+                nativeQuery = item.query,
+                nativeIndex = item.index,
+                nativeUser = item.userSource
+            )
+        }
+    }
+
+    /**
+     * Expands grouped taps into all valid Chinese pinyin initial sequences (dropping letters
+     * i/u/v that cannot start a pinyin syllable) when the branching stays within [MAX_INITIAL_QUERIES].
+     */
+    private fun expandInitialQueries(input: String): List<String> {
+        val slots = ArrayList<String>(input.length)
+        var combinations = 1
+        for (ch in input) {
+            if (ch == '\'') {
+                slots.add("'")
+                continue
+            }
+            val allowed = keys.group(ch.code) ?: ch.toString()
+            val initials = allowed.filter { it in 'a'..'z' && it !in "iuv" }
+            if (initials.isEmpty()) return emptyList()
+            combinations *= initials.length
+            if (combinations > MAX_INITIAL_QUERIES) return emptyList()
+            slots.add(initials)
+        }
+        var current = listOf("")
+        for (slot in slots) {
+            val next = ArrayList<String>(current.size * slot.length)
+            for (prefix in current) {
+                for (letter in slot) next.add(prefix + letter)
+            }
+            current = next
+        }
+        return current
     }
 
     /**
@@ -372,6 +475,12 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         private const val MIN_COMPOSITION_WEIGHT = 32
         private const val MAX_CANDIDATES = 600
         private const val LEARNED_THRESHOLD = 3
+        private const val MAX_INITIAL_LENGTH = 6
+        private const val MAX_INITIAL_QUERIES = 16
+        private const val MAX_SPELLING_QUERIES = 4
+        private const val NATIVE_USER_BASE_SCORE = 6.0
+        private const val NATIVE_SYSTEM_BASE_SCORE = -1.0
+        private const val NATIVE_RANK_PENALTY = 1.2
 
         /**
          * Storage key of a learned composition: the scheme plus the projected taps, so the same

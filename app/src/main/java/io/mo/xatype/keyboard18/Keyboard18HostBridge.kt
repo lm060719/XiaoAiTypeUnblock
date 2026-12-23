@@ -3,6 +3,7 @@ package io.mo.xatype.keyboard18
 import android.inputmethodservice.InputMethodService
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
+import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.keyboard.HostEngine
 import io.mo.xatype.shape.ShapeHostBridge
 import io.mo.xatype.util.HookLifetime
@@ -21,6 +22,59 @@ class Keyboard18HostBridge @JvmOverloads constructor(
     val baseInterface = abi.baseInterface
     val pinyin = abi.pinyin
     private val extended = host.extendedInterface
+    private val nativeClear = baseInterface.abiMethod(profile, "clear")
+    private val nativeInputText = baseInterface.abiMethod(profile, "o", String::class.java)
+    private val nativeSelect = baseInterface.abiMethod(profile, "b", Int::class.javaPrimitiveType)
+
+    /**
+     * Bridges a live host PINYIN engine into [Keyboard18Engine] so grouped keyboards can surface
+     * native user-dictionary, contact, and learned abbreviation candidates.
+     */
+    inner class NativeAdvisor(val nativeEngine: Any, private val onError: (Throwable) -> Unit = {}) {
+        @Volatile private var disabled = false
+
+        fun query(queries: List<String>): List<NativePinyinCandidate> {
+            if (disabled || queries.isEmpty()) return emptyList()
+            val out = ArrayList<NativePinyinCandidate>()
+            try {
+                for (q in queries) {
+                    nativeClear.invoke(nativeEngine)
+                    val res = nativeInputText.invoke(nativeEngine, q) ?: continue
+                    val composing = host.composingOf(res)
+                    val items = host.candidatesOf(res).take(NATIVE_PER_QUERY)
+                    items.forEachIndexed { idx, cand ->
+                        val text = host.candidateTextOf(cand)
+                        if (text.isNotEmpty()) {
+                            val freq = host.candidateFrequencyOf(cand)
+                            val userSource = !host.candidateIsSystem(cand)
+                            val spelling = if (idx == 0 && composing.isNotBlank()) composing
+                                else host.candidateAnnotationOf(cand).orEmpty().ifBlank { composing }
+                            out.add(NativePinyinCandidate(text, spelling, q, idx, freq, userSource, idx))
+                        }
+                    }
+                }
+                nativeClear.invoke(nativeEngine)
+            } catch (failure: Throwable) {
+                disabled = true
+                onError(failure)
+                return emptyList()
+            }
+            return out
+        }
+
+        fun select(query: String, index: Int) {
+            if (disabled || query.isEmpty() || index < 0) return
+            try {
+                nativeClear.invoke(nativeEngine)
+                nativeInputText.invoke(nativeEngine, query)
+                nativeSelect.invoke(nativeEngine, index)
+                nativeClear.invoke(nativeEngine)
+            } catch (failure: Throwable) {
+                disabled = true
+                onError(failure)
+            }
+        }
+    }
 
     fun result(value: Pinyin18Result): Any = host.result(value.consumed, value.display,
         value.candidates.take(PAGE_SIZE).mapIndexed(::candidate), value.commit, value.raw)
@@ -34,16 +88,24 @@ class Keyboard18HostBridge @JvmOverloads constructor(
     }
     private fun candidate(index: Int, value: Pinyin18Candidate): Any =
         host.candidate(value.text, value.spelling, 1000 - index, value.text)
-    fun create(engine: Keyboard18Engine, service: InputMethodService, onInput: () -> Unit): Any =
-        Proxy.newProxyInstance(loader, arrayOf(extended), Session(engine, service, onInput)).also(HookLifetime::trackEngine)
+    fun create(engine: Keyboard18Engine, service: InputMethodService, onInput: () -> Unit,
+               nativeEngine: Any? = null): Any =
+        Proxy.newProxyInstance(loader, arrayOf(extended), Session(engine, service, onInput, nativeEngine))
+            .also(HookLifetime::trackEngine)
     fun session(proxy: Any?): Session? = if (proxy != null && Proxy.isProxyClass(proxy.javaClass))
         Proxy.getInvocationHandler(proxy) as? Session else null
 
-    inner class Session(val engine: Keyboard18Engine, var service: InputMethodService, val onInput: () -> Unit) : InvocationHandler {
+    inner class Session(val engine: Keyboard18Engine, var service: InputMethodService, val onInput: () -> Unit,
+                        val nativeEngine: Any? = null) : InvocationHandler {
         override fun invoke(proxy: Any, method: java.lang.reflect.Method, args: Array<out Any?>?): Any? {
             val arguments = args.orEmpty()
             // From 0.2.1358 the host calls engines on its engine thread; key hooks read state on main.
             return synchronized(engine) { dispatch(proxy, profile.canonical(method), method, arguments) }
+        }
+
+        private fun forwardNative(method: java.lang.reflect.Method, arguments: Array<out Any?>) {
+            val target = nativeEngine ?: return
+            runCatching { method.invoke(target, *arguments) }
         }
 
         private fun dispatch(proxy: Any, name: String, method: java.lang.reflect.Method, arguments: Array<out Any?>): Any? = when (name) {
@@ -52,8 +114,8 @@ class Keyboard18HostBridge @JvmOverloads constructor(
             "toString" -> "Keyboard18Engine(resolved ABI)"
             "a" -> pinyin
             "b" -> engine.select(arguments[0] as Int).orEmpty()
-            "clear", "t" -> { engine.clear(); null }
-            "destroy" -> { engine.clear(); HookLifetime.releaseEngine(proxy); null }
+            "clear", "t" -> { engine.clear(); forwardNative(method, arguments); null }
+            "destroy" -> { engine.clear(); forwardNative(method, arguments); HookLifetime.releaseEngine(proxy); null }
             // A flush sent through the session commits every pending syllable (see HostEngine.FLUSH).
             "d" -> if (arguments[0] == HostEngine.FLUSH) result(engine.snapshot(commit = engine.commitAll()))
                 else result(engine.restore(arguments[0] as String))
@@ -72,8 +134,8 @@ class Keyboard18HostBridge @JvmOverloads constructor(
             "j" -> ""
             "k" -> result(engine.backspace())
             "o" -> { onInput(); result(engine.inputText(arguments[0] as String)) }
-            "q" -> { service = arguments[0] as InputMethodService; null }
-            "u", "l", "p" -> null
+            "q" -> { service = arguments[0] as InputMethodService; forwardNative(method, arguments); null }
+            "u", "l", "p" -> { forwardNative(method, arguments); null }
             "s" -> engine.candidates.take(PAGE_SIZE).mapIndexed(::candidate)
             "c" -> result(engine.input('\''))
             "h" -> { onInput(); result(engine.input(arguments[0] as Char)) }
@@ -91,5 +153,8 @@ class Keyboard18HostBridge @JvmOverloads constructor(
             else -> error("Unsupported 18-key host method: ${method.name}")
         }
     }
-    companion object { private const val PAGE_SIZE = 20 }
+    companion object {
+        private const val PAGE_SIZE = 20
+        private const val NATIVE_PER_QUERY = 6
+    }
 }
