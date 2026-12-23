@@ -62,8 +62,17 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
         args[9] = null
         args[10] = null
         args[11] = false
+        args[14] = true // isDirectCommit: a tap must bypass the letter template's composition engine.
         args[15] = null
         args[17] = null
+        return constructor.newInstance(*args)
+    }
+
+    internal fun height(source: Any) = fields[4].get(source) as? Float
+
+    internal fun withHeight(source: Any, height: Float): Any {
+        val args = fields.map { it.get(source) }.toTypedArray()
+        args[4] = height
         return constructor.newInstance(*args)
     }
 

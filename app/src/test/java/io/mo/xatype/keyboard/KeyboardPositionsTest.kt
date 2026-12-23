@@ -213,6 +213,13 @@ class KeyboardPositionsTest {
             e(1f, listOf(key(-1, "↑", f.SHIFT), gap) + letters("zxcvbnm") +
                 listOf(gap, key(-2, "⌫", f.BACKSPACE)), null),
             e(1f, bottom, null)))
+        val numbered = layouts.reorder(original, splitGap = 140f, numberRow = true) { null } as g
+        assertEquals(5, numbered.c.size)
+        assertEquals(3, numbered.c.last().c!!.last().r)
+        for ((index, row) in numbered.c.withIndex()) {
+            val expected = 192f / 4.6f * (if (index == 0) 0.6f else 1f)
+            for (item in row.a + row.c!!) assertEquals(expected, item.e!!, 0.001f)
+        }
         fun switchMode(current: g, floating: Boolean?) =
             layouts.reorder(current, splitGap = landscapeSplitGap(800, floating)) { null } as g
         val split = switchMode(original, false)
@@ -304,12 +311,34 @@ class KeyboardPositionsTest {
         val withNumbers = layouts.reorder(original, numberRow = true) { null } as g
         assertEquals(3, withNumbers.c.size)
         assertEquals("1234567890", withNumbers.c.first().a.joinToString("") { it.b })
-        assertEquals(0.8f, withNumbers.c.first().b, 0.001f)
+        for (digit in withNumbers.c.first().a) {
+            assertEquals(true, digit.o)
+            assertEquals(listOf(digit.b), digit.i)
+        }
+        assertEquals(false, withNumbers.c[1].a.first().o)
+        assertEquals(0.6f, withNumbers.c.first().b, 0.001f)
         assertEquals(36f, withNumbers.c.first().a.first().d!!, 0.001f)
         assertSame(original, layouts.reorder(withNumbers, numberRow = false) { null })
 
         val t9 = layout("t9", original.c)
         assertSame(t9, layouts.reorder(t9, numberRow = true) { null })
+    }
+
+    @Test fun numberRowFitsOriginalHeightAndKeepsBottomActions() {
+        val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm").map { text ->
+            e(1f, text.map { key(it.code, it.toString(), height = 60f) }, null)
+        } + e(1f, listOf(key(32, " ", f.SPACE, height = 60f), key(-6, "Go", f.ENTER, height = 60f, action = 3)), null)
+        val original = g("qwerty", "qwerty", rows, listOf("PINYIN"), 8f, 4f, true, null, false)
+        val result = layouts.reorder(original, numberRow = true) { null } as g
+        assertEquals(5, result.c.size)
+        assertEquals(true, layouts.hasNumberRow(result))
+        assertEquals(false, layouts.hasNumberRow(original))
+        assertEquals(result.c[1].a.first().e!! * 0.6f, result.c.first().a.first().e!!, 0.001f)
+        val total = result.c.sumOf { it.a.first().e!!.toDouble() } + result.e!! * 4
+        assertEquals(264.0, total, 0.001)
+        assertEquals(listOf(f.SPACE, f.ENTER), result.c.last().a.map { it.f })
+        assertEquals(3, result.c.last().a.last().r)
+        assertSame(original, layouts.reorder(result) { null })
     }
 
     private fun swap(original: g, profile: KeyboardPositions, first: Int, last: Int): g {

@@ -14,6 +14,8 @@ import io.mo.xatype.util.XposedUtils
 
 internal object KeyboardPositionsHook {
     @Volatile private var layoutAdapter: KeyboardPositionsHostLayout? = null
+    @Volatile var numberRowActive = false
+        private set
     @Volatile private var currentLayoutId: String? = null
 
     @Volatile var splitActive = false
@@ -96,6 +98,7 @@ internal object KeyboardPositionsHook {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(layouts.layout))
         }.apply { isAccessible = true }
         module.hook(setLayout).intercept { chain ->
+            numberRowActive = false
             splitActive = false
             val incoming = chain.getArg(0) ?: return@intercept chain.proceed()
             currentLayoutId = runCatching { layouts.layoutId(incoming) }.getOrNull()
@@ -119,12 +122,16 @@ internal object KeyboardPositionsHook {
                 layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap,
                     ConfigManager.isTabletQwertyEnabled(), ConfigManager.isQwertyNumberRowEnabled(),
                     ConfigManager::getKeyboardPositions)
-                    .also { splitActive = gap != null && layouts.isSplit(it) }
+                    .also {
+                        splitActive = gap != null && layouts.isSplit(it)
+                        numberRowActive = layouts.hasNumberRow(it)
+                    }
             }.onFailure { XposedUtils.logError(module, "Could not apply custom key positions", it) }
                 .getOrDefault(incoming)
             try {
                 if (layout === incoming) chain.proceed() else chain.proceed(arrayOf(layout))
             } catch (failure: Throwable) {
+                numberRowActive = false
                 splitActive = false
                 throw failure
             }

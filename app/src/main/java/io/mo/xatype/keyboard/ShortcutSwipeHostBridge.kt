@@ -138,11 +138,11 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
     fun keyHeight(scope: Any): Float = Float.fromBits((drawSize.invoke(scope) as Long).toInt())
 
     /**
-     * Draw [text] after the key's content, avoiding the native letter's measured layout in landscape.
+     * Draw [text] after the key's content, avoiding the native letter's measured layout on compact layouts.
      * [offsetX] is relative to the letter centre, and [bottomInset] is relative to the key bottom.
      */
     fun drawLabel(scope: Any, text: String, color: Int, textSizePx: Float, offsetX: Float, bottomInset: Float,
-                  referenceHeight: Float, keyBounds: RectF?, letterBounds: RectF?, landscape: Boolean, density: Float,
+                  referenceHeight: Float, keyBounds: RectF?, letterBounds: RectF?, compact: Boolean, density: Float,
                   minimumTextSizePx: Float, outline: Boolean = false) {
         content.invoke(scope)
         if (text.isEmpty() || textSizePx <= 0f) return
@@ -156,7 +156,7 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
         val maxLabelWidth = width * MAX_LABEL_WIDTH_FRACTION
         if (measured > maxLabelWidth) labelPaint.textSize *= maxLabelWidth / measured
 
-        val position = if (landscape) {
+        val position = if (compact) {
             val letter = localLetterBounds(keyBounds, letterBounds, width, height)
             val edgeInset = LABEL_EDGE_INSET_DP * density * scale
             val gap = LABEL_LETTER_GAP_DP * density * scale

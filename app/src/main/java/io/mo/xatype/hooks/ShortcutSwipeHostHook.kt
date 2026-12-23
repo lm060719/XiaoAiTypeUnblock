@@ -133,7 +133,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             referenceHeight = reference,
                             keyBounds = key.bounds,
                             letterBounds = key.letterBounds,
-                            landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                            compact = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+                                (key.layout == KeyboardShortcutLayout.QWERTY && KeyboardPositionsHook.numberRowActive),
                             density = dm.density,
                             minimumTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_COMPACT_LABEL_SIZE_SP, dm),
                             outline = KeyboardThemeRuntime.artwork() != null)

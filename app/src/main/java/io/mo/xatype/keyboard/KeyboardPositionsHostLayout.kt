@@ -12,6 +12,8 @@ import java.util.IdentityHashMap
 internal fun landscapeSplitGap(screenWidthDp: Int, floating: Boolean?): Float? =
     if (floating == false) screenWidthDp * 0.175f else null
 
+private const val DIGIT_HEIGHT_RATIO = 0.6f
+
 /** Transform an already built layout, after the host has resolved editor actions and key sizes. */
 internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi) {
     private val keys = KeyboardShortcutHostLayout(loader, abi)
@@ -52,6 +54,12 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
 
     @Synchronized
     fun originalSlot(key: Any): Any = applied.firstNotNullOfOrNull { it.slots[key] } ?: key
+
+    @Synchronized
+    fun hasNumberRow(value: Any) = applied.any {
+        it.layout.get() === value && (layoutFields[2].get(value) as List<*>).size >
+            (layoutFields[2].get(it.original) as List<*>).size
+    }
 
     @Synchronized
     fun isSplit(value: Any) = applied.any { it.layout.get() === value } && layoutFields[7].get(value) != null
@@ -105,6 +113,21 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         }
         if (compact == null && applicable.isEmpty() && bottom == null && !addNumberRow) return original
         val split = spacer != null && bottom != null
+        // The host measures fixedHeight on individual keys, including the split grid.
+        // Keep the original total height, reserving one more gap for the digit row.
+        val spacing = layoutFields[4].get(original) as? Float
+        val compactSpacing = if (addNumberRow) spacing?.times(0.5f) else null
+        val fixedHeight = numberTemplate?.let {
+            val heights = keyRows.map { row -> row.firstNotNullOfOrNull(keys::height) ?: return@let null }
+            val saved = (spacing ?: 0f) * (rows.size - 1) - (compactSpacing ?: 0f) * rows.size
+            (heights.sum() + saved) / (rows.size + DIGIT_HEIGHT_RATIO)
+        }
+        fun fit(key: Any): Any {
+            if (fixedHeight == null) return key
+            return keys.withHeight(key, fixedHeight).also { copy ->
+                slots[key]?.let { slots[copy] = it }
+            }
+        }
         val newRows = rows.mapIndexed { index, originalRow ->
             val items = effective[index]
             val replacements = items.map { slot ->
@@ -113,27 +136,29 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             }
             if (split) {
                 val (left, right) = splitRow(index, replacements.filterNot(::isSpacer), spacer!!, slots)
-                rowConstructor.newInstance(rowHeight.get(originalRow), left, right)
-            } else if (items === originalRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
-            else rowConstructor.newInstance(rowHeight.get(originalRow), replacements, null)
+                rowConstructor.newInstance(rowHeight.get(originalRow), left.map(::fit), right.map(::fit))
+            } else if (fixedHeight == null && items === originalRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
+            else rowConstructor.newInstance(rowHeight.get(originalRow), replacements.map(::fit), null)
         }
         val finalRows = if (addNumberRow) {
             val template = numberTemplate!!
-            val height = (rowHeight.get(rows.first()) as Float) * 0.8f
+            val height = (rowHeight.get(rows.first()) as Float) * DIGIT_HEIGHT_RATIO
+            fun fitDigit(key: Any) = fixedHeight?.let { keys.withHeight(key, it * DIGIT_HEIGHT_RATIO) } ?: key
             val numRow = if (split) {
                 val left = "12345".map { keys.digitKey(template, it, fixedWidth = false) } +
                     keys.bottomKey(spacer!!, .5f, null, null)
                 val right = listOf(keys.bottomKey(spacer, .5f, null, null)) +
                     "67890".map { keys.digitKey(template, it, fixedWidth = false) }
-                rowConstructor.newInstance(height, left, right)
+                rowConstructor.newInstance(height, left.map(::fitDigit), right.map(::fitDigit))
             } else {
                 val digits = "1234567890".map { keys.digitKey(template, it) }
-                rowConstructor.newInstance(height, digits, null)
+                rowConstructor.newInstance(height, digits.map(::fitDigit), null)
             }
             listOf(numRow) + newRows
         } else newRows
         val args = layoutFields.map { it.get(original) }.toTypedArray()
         args[2] = finalRows
+        if (compactSpacing != null) args[4] = compactSpacing
         if (split) {
             args[6] = true // Rebuild when returning to portrait.
             args[7] = splitGap
