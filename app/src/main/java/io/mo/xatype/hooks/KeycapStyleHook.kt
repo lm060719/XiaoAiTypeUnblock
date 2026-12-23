@@ -26,6 +26,7 @@ import io.mo.xatype.keyboard.KeycapFill
 import io.mo.xatype.keyboard.KeycapKeys
 import io.mo.xatype.keyboard.KeycapLayout
 import io.mo.xatype.keyboard.KeycapStyle
+import io.mo.xatype.keyboard.SymbolColor
 import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.keyboard.KeycapText
 import io.mo.xatype.keyboard.KeycapLabel
@@ -349,8 +350,13 @@ internal object KeycapStyleHook {
             val legend = render.legend ?: return@intercept modifier
             bridge.positioned(checkNotNull(modifier)) { legend.cap = bridge.bounds(it) }
         }
+        val symbolRail = ThreadLocal<SidebarRender>()
         for (background in listOf(solid, brush)) {
             module.hook(background).intercept { chain ->
+                if (background == solid) symbolRail.get()?.let { rail ->
+                    symbolRail.remove()
+                    return@intercept drawSymbol(bridge, chain.proceed()!!, rail, false)
+                }
                 val cell = sidebar.get()
                 if (background == solid && cell != null && !cell.attached) {
                     cell.attached = true
@@ -460,7 +466,136 @@ internal object KeycapStyleHook {
         } else suppressNativeElevation(module, loader, active)
         for (method in listOfNotNull(renderer, graphics, solid, brush, drawBehind, defaults, shadow, border))
             module.deoptimize(method)
+        runCatching {
+            installSymbolCells(module, loader, bridge, palette, symbolRail, ::imageCache) { colors, name ->
+                paletteColor(colors, name)
+            }
+        }.onFailure { XposedUtils.logWarn(module, "Symbol cell appearance unavailable: $it") }
         XposedUtils.log(module, "Per-key appearance installed")
+    }
+
+    private fun installSymbolCells(module: XposedInterface, loader: ClassLoader, bridge: ShortcutSwipeHostBridge,
+                                   palette: Class<*>, legacyRail: ThreadLocal<SidebarRender>,
+                                   images: (Any) -> Images,
+                                   color: (Any, String) -> Int) {
+        val owners = when (palette.name) {
+            "ma.k" -> listOf("z9.u7")
+            "va.j" -> listOf("ja.ia")
+            "ra.j" -> listOf("fa.ta", "fa.za")
+            "ta.j" -> listOf("ha.db")
+            "hq2" -> listOf("mw3")
+            else -> return
+        }
+        val methods = owners.flatMap { runCatching { Class.forName(it, false, loader).declaredMethods.toList() }
+            .getOrDefault(emptyList()) }
+        val symbol = methods.single { m -> m.parameterTypes.let {
+            it.size == 10 && it[0] == String::class.java && it[2] == palette && it[4] == java.lang.Long.TYPE
+        } }
+        val composer = symbol.parameterTypes[8]
+        val cells = symbol.declaringClass.declaredMethods
+        val box = cells.single { m -> m.parameterTypes.let {
+            it.size == 7 && it[0] == bridge.modifier && it[1] == Boolean::class.javaPrimitiveType &&
+                it[2] == it[1] && it[3] == java.lang.Long.TYPE && it[5] == composer
+        } }
+        val current = palette.name == "hq2"
+        val rail = cells.single { m -> m.parameterTypes.let {
+            if (current) m.name == "f" && it.size == 8 && it[1] == bridge.modifier && it[5] == composer
+            else it.size == 7 && it[0] == Boolean::class.javaPrimitiveType && it[1] == palette &&
+                it[3] == bridge.modifier && it[5] == composer
+        } }
+
+        // The grid box also draws dividers. Only decorate the immediate call from a symbol.
+        val gridCell = ThreadLocal<SidebarRender>()
+        val railCell = if (current) ThreadLocal<SidebarRender>() else legacyRail
+        // 21788 selects either a brush or a solid before adding the click handler.
+        if (current) {
+            val clickable = Class.forName("ll3", false, loader).declaredMethods.single {
+                it.name == "f" && it.parameterCount == 5 && it.parameterTypes.first() == bridge.modifier &&
+                    it.returnType == bridge.modifier
+            }
+            module.hook(clickable).intercept { chain ->
+                val render = railCell.get() ?: return@intercept chain.proceed()
+                railCell.remove()
+                val args = chain.args.toTypedArray()
+                args[0] = drawSymbol(bridge, args[0]!!, render, false)
+                chain.proceed(args)
+            }
+        }
+        fun cell(grid: Boolean, colors: Any?, owner: Any, caption: String): SidebarRender? {
+            if (!ConfigManager.isStyleEnabled()) return null
+            val styles = KeyboardThemeRuntime.styles()
+            val style = styles.get(if (grid) KeycapStyles.SYMBOL_GRID else KeycapStyles.SYMBOL_RAIL)
+            if (style.empty) return null
+            val surface = colors?.let { color(it, "keyboardBackground") } ?: styles.symbolColors[SymbolColor.PANEL]
+                ?: if (ConfigManager.isDarkAppearance()) Color.BLACK else Color.WHITE
+            val ink = colors?.let { color(it, "keyTextColor") } ?: styles.symbolColors[SymbolColor.TEXT]
+                ?: if (KeyboardContrast.isDark(surface)) Color.WHITE else Color.BLACK
+            val native = colors?.let { color(it, if (grid) "keyBackgroundDefault" else "keyBackgroundSpecial") }
+                ?: styles.symbolColors[SymbolColor.SIDEBAR] ?: surface
+            return SidebarRender(style, style.background?.image?.let { images(owner).state(it) },
+                surface, ink, true, native, 1f, caption, null, 0, false)
+        }
+        module.hook(symbol).intercept { chain ->
+            val render = cell(true, chain.getArg(2), chain.getArg(8)!!, chain.getArg(0) as String)
+                ?: return@intercept chain.proceed()
+            gridCell.set(render)
+            try { chain.proceed() } finally { gridCell.remove() }
+        }
+        module.hook(box).intercept { chain ->
+            val render = gridCell.get() ?: return@intercept chain.proceed()
+            gridCell.remove()
+            val args = chain.args.toTypedArray()
+            args[0] = drawSymbol(bridge, args[0]!!, render, true)
+            chain.proceed(args)
+        }
+        module.hook(rail).intercept { chain ->
+            val render = cell(false, if (current) null else chain.getArg(1), chain.getArg(5)!!, "")
+                ?: return@intercept chain.proceed()
+            railCell.set(render)
+            try { chain.proceed() } finally { railCell.remove() }
+        }
+    }
+
+    private fun drawSymbol(bridge: ShortcutSwipeHostBridge, modifier: Any, cell: SidebarRender, grid: Boolean): Any {
+        val drawing = KeycapDrawing()
+        val rect = RectF()
+        val expanded = RectF()
+        val paint = Paint()
+        val style = cell.style
+        val label = style.label
+        val legend = if (grid && (label != null || style.background?.fill in CUSTOM_FILL))
+            (label ?: KeycapLabel()).copy(text = cell.caption) else null
+        return bridge.drawing(modifier) { scope ->
+            bridge.drawBounds(scope, rect)
+            val canvas = bridge.hostCanvas(scope)
+            val bitmap = cell.bitmap?.let(bridge::stateValue) as? Bitmap
+            val save = canvas.save()
+            try {
+                canvas.clipRect(rect)
+                val ink = drawing.symbolCell(canvas, rect, style, bitmap, cell.native, cell.surface, cell.text)
+                if (legend != null) {
+                    if (drawKeyLegend(canvas, rect, legend, cell.caption, ink, null)) {
+                        val edge = minOf(rect.width(), rect.height()) * .04f
+                        canvas.clipOutRect(rect.left + edge, rect.top + edge, rect.right - edge, rect.bottom - edge)
+                    }
+                    bridge.drawContent(scope)
+                } else if (label?.hidden != true) {
+                    val unit = minOf(rect.width(), rect.height()) / 100f
+                    val scale = (label?.size ?: 100) / 100f
+                    canvas.translate((label?.x ?: 0) * rect.width() / 100, (label?.y ?: 0) * rect.height() / 100)
+                    canvas.scale(scale, scale, rect.centerX(), rect.centerY())
+                    fun content() = drawForeground(bridge, scope, canvas, paint, rect, expanded, ink,
+                        label?.mode == KeycapText.CUSTOM || label?.mode == KeycapText.AUTO ||
+                            (label == null && style.background?.fill in CUSTOM_FILL),
+                        if (label?.outline == true) unit * 2 else 0f)
+                    content()
+                    if (label?.bold == true) {
+                        canvas.translate(unit, 0f)
+                        content()
+                    }
+                }
+            } finally { canvas.restoreToCount(save) }
+        }
     }
 
     private fun drawSidebar(bridge: ShortcutSwipeHostBridge, modifier: Any, cell: SidebarRender): Any {

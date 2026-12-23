@@ -80,6 +80,8 @@ class KeycapEditorActivity : SettingsActivity() {
     private val images by lazy { KeycapImages.Cache(this) }
     private val importer by lazy { ViewModelProvider(this)[ImageImport::class.java] }
     private val sidebar get() = Target(KeycapStyles.sidebarId(layout), "左侧符号栏", false)
+    private val symbolGrid = Target(KeycapStyles.SYMBOL_GRID, "符号键", true)
+    private val symbolRail = Target(KeycapStyles.SYMBOL_RAIL, "分类与功能键", false)
     private val letters = Target(KeycapStyles.LETTERS, "字母键", true)
     private val functions = Target(KeycapStyles.FUNCTIONS, "功能键", false)
     private var layout = KeycapLayout.QWERTY
@@ -502,7 +504,13 @@ class KeycapEditorActivity : SettingsActivity() {
     private fun symbolPreview() = object : View(this@KeycapEditorActivity) {
         init { contentDescription = "符号面板预览" }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        val drawing = KeycapDrawing()
+        val rect = RectF()
         val samples = listOf("常用", "@", "⑥", "⑤", "、", "中文", "《", "：", "—", "④", "返回", "③", "②", "？", "=")
+        val legends = arrayOfNulls<KeycapLabel>(samples.size)
+        val defaultLabel = KeycapLabel()
+        var lastGrid: KeycapStyle? = null
+        var lastRail: KeycapStyle? = null
 
         override fun onDraw(canvas: Canvas) {
             val colors = styles.symbolColors
@@ -523,13 +531,30 @@ class KeycapEditorActivity : SettingsActivity() {
             paint.color = colors[SymbolColor.DIVIDER] ?: if (dark) 0x30ffffff else 0x18000000
             for (i in 1..3) canvas.drawLine(grid + i * w, gap, grid + i * w, height - gap, paint)
             for (i in 1..2) canvas.drawLine(grid, gap + i * h, width - gap, gap + i * h, paint)
-            paint.color = colors[SymbolColor.TEXT] ?: defaultText()
-            paint.textSize = minOf(kit.dp(15).toFloat(), w * 0.4f)
-            val baseline = gap + (h - paint.ascent() - paint.descent()) / 2
+            val ink = colors[SymbolColor.TEXT] ?: defaultText()
+            val gridStyle = styles.get(symbolGrid.id)
+            val railStyle = styles.get(symbolRail.id)
             samples.forEachIndexed { i, text ->
-                val x = if (i % 5 == 0) gap + w / 2 else grid + (i % 5 - 0.5f) * w
-                canvas.drawText(text, x, baseline + i / 5 * h, paint)
+                val rail = i % 5 == 0
+                val left = if (rail) gap else grid + (i % 5 - 1) * w
+                val top = gap + i / 5 * h
+                rect.set(left, top, left + w, top + h)
+                val style = if (rail) railStyle else gridStyle
+                val image = images.get(style.background?.image)
+                val native = colors[if (rail) SymbolColor.SIDEBAR else SymbolColor.GRID] ?: nativeFill(!rail)
+                val color = drawing.symbolCell(canvas, rect, style, image, native, surface(), ink)
+                if (style != (if (rail) lastRail else lastGrid)) {
+                    legends[i] = if (style.label != null || style.background != null)
+                        (style.label ?: defaultLabel).copy(text = text) else null
+                }
+                if (!drawKeyLegend(canvas, rect, legends[i], text, color, null)) {
+                    paint.color = color
+                    paint.textSize = minOf(kit.dp(15).toFloat(), w * 0.4f)
+                    canvas.drawText(text, rect.centerX(), rect.centerY() - (paint.ascent() + paint.descent()) / 2, paint)
+                }
             }
+            lastGrid = gridStyle
+            lastRail = railStyle
         }
     }
 
@@ -826,6 +851,8 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun findTarget(id: String): Target? = when (id) {
         KeycapStyles.SIDEBAR, KeycapStyles.NUMBER_SIDEBAR -> sidebar.copy(id = id)
+        symbolGrid.id -> symbolGrid
+        symbolRail.id -> symbolRail
         letters.id -> letters
         functions.id -> functions
         else -> KeycapLayout.entries.firstOrNull { it.name == id.substringBefore(':') }?.let { current ->
@@ -960,7 +987,7 @@ class KeycapEditorActivity : SettingsActivity() {
         professional = next
         getPreferences(MODE_PRIVATE).edit().putBoolean("professional", next).apply()
         if (!professional) {
-            if (target != sidebar) target = if (target.letter) letters else functions
+            if (!editingSymbols && target != sidebar) target = if (target.letter) letters else functions
             selectingShapes = false
             shapeSelection.clear()
             pressed = false
@@ -976,7 +1003,7 @@ class KeycapEditorActivity : SettingsActivity() {
         modeTabs.removeAllViews()
         modeTabs.addView(tab("简易模式", !professional) { switchMode(false) }, weighted())
         modeTabs.addView(tab("专业模式", professional) { switchMode(true) }, weighted())
-        val visibility = if (professional && !editingSymbols) View.VISIBLE else View.GONE
+        val visibility = if (professional) View.VISIBLE else View.GONE
         history.getChildAt(2).visibility = visibility
         history.getChildAt(3).visibility = visibility
         selection.visibility = visibility
@@ -999,6 +1026,12 @@ class KeycapEditorActivity : SettingsActivity() {
                 val selected = if (editingSymbols) layouts.size else layout.ordinal
                 options("键盘布局", layouts.map(KeycapLayout::title) + "符号面板", selected) { index ->
                     val next = layouts.getOrNull(index)
+                    if (editingSymbols != (next == null)) {
+                        selectingShapes = false
+                        shapeSelection.clear()
+                        pressed = false
+                        target = if (next == null) symbolGrid else letters
+                    }
                     editingSymbols = next == null
                     if (next != null && layout != next) {
                         layout = next
@@ -1058,18 +1091,9 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun showPanel() {
         groupButtons.removeAllViews()
-        groupButtons.visibility = if (editingSymbols) View.GONE else View.VISIBLE
-        if (editingSymbols) {
-            tabs.visibility = View.GONE
-            panel.removeAllViews()
-            showSymbolColors()
-            refreshHistory()
-            refreshPreview()
-            return
-        }
-        groupButtons.addView(tab(letters.name, !selectingShapes && target == letters) { select(letters) }, weighted())
-        groupButtons.addView(tab(functions.name, !selectingShapes && target == functions) { select(functions) }, weighted())
-        if (professional) groupButtons.addView(tab(if (selectingShapes) "完成多选" else "多选形状", selectingShapes, ::toggleMultiSelect), weighted())
+        val groups = if (editingSymbols) listOf(symbolGrid, symbolRail) else listOf(letters, functions)
+        for (item in groups) groupButtons.addView(tab(item.name, !selectingShapes && target == item) { select(item) }, weighted())
+        if (professional && !editingSymbols) groupButtons.addView(tab(if (selectingShapes) "完成多选" else "多选形状", selectingShapes, ::toggleMultiSelect), weighted())
         tabs.visibility = if (selectingShapes) View.GONE else View.VISIBLE
         tabs.removeAllViews()
         for (item in Section.entries) {
@@ -1080,6 +1104,7 @@ class KeycapEditorActivity : SettingsActivity() {
             }, weighted())
         }
         selection.text = when {
+            editingSymbols -> target.name
             selectingShapes && shapeSelection.isEmpty() -> "点按预览中的键帽开始多选"
             selectingShapes -> "已选 ${shapeSelection.size} 个键帽"
             target == sidebar -> sidebar.name
@@ -1096,10 +1121,14 @@ class KeycapEditorActivity : SettingsActivity() {
         }
         when (section) {
             Section.SHAPE -> showShape()
-            Section.BACKGROUND -> showBackground()
+            Section.BACKGROUND -> {
+                showBackground()
+                if (editingSymbols) showSymbolColors()
+            }
             Section.LABEL -> showLabel()
         }
-        if (professional || target == sidebar) panel.addView(kit.navRow(when {
+        if (professional || editingSymbols || target == sidebar) panel.addView(kit.navRow(when {
+            editingSymbols -> "重置${target.name}样式"
             target == sidebar -> "重置符号栏样式"
             target.group -> "重置分组默认样式"
             else -> "恢复跟随分组"
@@ -1118,7 +1147,7 @@ class KeycapEditorActivity : SettingsActivity() {
         val available = KeycapOutline.entries.filter {
             professional || it != KeycapOutline.FREEFORM || it in outlines
         }
-        val options = listOf(if (!selectingShapes && (target.group || target == sidebar)) "原生" else "跟随分组") +
+        val options = listOf(if (!selectingShapes && (editingSymbols || target.group || target == sidebar)) "原生" else "跟随分组") +
             available.map(KeycapOutline::title)
         val selected = if (outlines.size == 1) outlines.single()?.let { available.indexOf(it) + 1 } ?: 0 else -1
         choice("轮廓", options, selected) { index ->
@@ -1134,6 +1163,15 @@ class KeycapEditorActivity : SettingsActivity() {
             showPanel()
         }
         val shapes = current.filterNotNull()
+        if (editingSymbols && !professional) {
+            val insets = shapes.firstOrNull()?.insets ?: KeycapInsets()
+            slider("按键大小", 100 - insets.left - insets.right, 30, 100,
+                mixed = insets.top + insets.bottom != insets.left + insets.right) { size ->
+                val gap = (100 - size) / 2
+                val opposite = 100 - size - gap
+                changeShape { it.copy(insets = KeycapInsets(gap, opposite, opposite, gap)) }
+            }
+        }
         if (shapes.size != current.size) return
         if (!professional) {
             val shape = shapes.single()
@@ -1246,12 +1284,12 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun showBackground() {
-        if (professional && target != sidebar) choice("状态", listOf("普通态", "按压态"), if (pressed) 1 else 0) { pressed = it == 1; showPanel() }
+        if (professional && !editingSymbols && target != sidebar) choice("状态", listOf("普通态", "按压态"), if (pressed) 1 else 0) { pressed = it == 1; showPanel() }
         val explicit = if (pressed) styles.get(target.id).pressed else styles.get(target.id).background
         val value = if (pressed) effective(target).pressed else effective(target).background
         val options = listOf(when {
             pressed && target.group -> "自动反馈"
-            !target.group && target != sidebar -> "跟随分组"
+            !editingSymbols && !target.group && target != sidebar -> "跟随分组"
             else -> "默认"
         }) + KeycapFill.entries.map(KeycapFill::title)
         val selected = (if (target.group) value else explicit)?.let { it.fill.ordinal + 1 } ?: 0
@@ -1290,7 +1328,7 @@ class KeycapEditorActivity : SettingsActivity() {
                     else -> base
                 })
             }
-            if (!pressed && target != sidebar) choice("按压特效", PressEffect.entries.map(PressEffect::title), value?.effect?.ordinal ?: 0) {
+            if (!editingSymbols && !pressed && target != sidebar) choice("按压特效", PressEffect.entries.map(PressEffect::title), value?.effect?.ordinal ?: 0) {
                 setBackground((effective(target).background ?: KeycapBackground()).copy(effect = PressEffect.entries[it]))
             }
         }
@@ -1504,13 +1542,13 @@ class KeycapEditorActivity : SettingsActivity() {
                 }
             })
         }
-        if (target != sidebar) {
+        if (!editingSymbols && target != sidebar) {
             panel.addView(kit.navRow(if (current.icon == null) "选择图标" else "更换图标") { chooseImage("_icon:" + target.id, false) })
             if (current.icon != null) panel.addView(kit.navRow("移除图标") { setLabel(latest().copy(icon = null)) })
             else field("主字符", current.text) { setLabel(latest().copy(text = it)) }
             field("副字符", current.hint) { setLabel(latest().copy(hint = it)) }
         }
-        choice("字体", listOf("系统", "衬线", "等宽", "窄体"), current.font) { setLabel(latest().copy(font = it)) }
+        if (target != symbolRail) choice("字体", listOf("系统", "衬线", "等宽", "窄体"), current.font) { setLabel(latest().copy(font = it)) }
         panel.addView(kit.switchRow("加粗", current.bold) { setLabel(latest().copy(bold = it)) }.view)
         slider("主标大小", current.size, 30, 200) { n -> adjust { it.copy(size = n) } }
         slider("主标水平位置", current.x, -50, 50) { n -> adjust { it.copy(x = n) } }
@@ -1573,7 +1611,7 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun effective(item: Target): KeycapStyle {
-        if (item == sidebar) return styles.get(item.id)
+        if (item == sidebar || item == symbolGrid || item == symbolRail) return styles.get(item.id)
         val group = styles.get(if (item.letter) letters.id else functions.id)
         val legacy = if (item.letter in legacyEdits) legacyEdits[item.letter] else readColor(legacyColor(item.letter))?.let {
             KeycapBackground(KeycapFill.SOLID, it, opacity = profile.getInt(legacyOpacity(item.letter), 100))
@@ -1622,8 +1660,11 @@ class KeycapEditorActivity : SettingsActivity() {
 
     private fun update(item: Target, style: KeycapStyle) {
         val previous = styles.get(item.id)
-        val changed = styles.with(item.id, if (item == sidebar)
-            style.copy(pressed = null, label = style.label?.copy(text = "", hint = "", icon = null)) else style)
+        val changed = styles.with(item.id, when (item) {
+            sidebar, symbolGrid, symbolRail -> style.copy(pressed = null, label = style.label?.copy(
+                text = "", hint = "", icon = null, font = if (item == symbolRail) 0 else style.label.font))
+            else -> style
+        })
         if (changed == styles) return
         changeTheme(changed) {
             if (item.group && previous.background != style.background) {
@@ -1716,6 +1757,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 }
                 override fun onStopTrackingTouch(bar: SeekBar) {
                     SettingsKit.tickHaptic(bar)
+                    if (editingSymbols && section == Section.SHAPE && !professional) showPanel()
                 }
             })
         })

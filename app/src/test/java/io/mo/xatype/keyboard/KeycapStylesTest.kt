@@ -18,6 +18,23 @@ class KeycapStylesTest {
     }
 
     @Test
+    fun symbolCellsRoundTripWithoutInheritingKeyboardGroups() {
+        val base = KeycapStyles(symbolColors = mapOf(SymbolColor.GRID to 0))
+            .with(KeycapStyles.LETTERS, KeycapStyle(label = KeycapLabel(hidden = true)))
+            .with(KeycapStyles.FUNCTIONS, KeycapStyle(shape = KeycapShape()))
+        val grid = KeycapStyles.SYMBOL_GRID
+        val rail = KeycapStyles.SYMBOL_RAIL
+        assertTrue(base.resolve(grid, true).empty)
+        assertTrue(base.resolve(rail, false).empty)
+        val edited = base.with(grid, KeycapStyle(background = KeycapBackground(KeycapFill.SOLID, -1)))
+            .with(rail, KeycapStyle(label = KeycapLabel(size = 146, bold = true)))
+            .editShapes(mapOf(grid to true)) { KeycapShape(insets = KeycapInsets(left = 12)) }
+        val restored = KeycapStyles.parse(edited.encode())
+        assertEquals(edited, restored)
+        assertEquals(base, restored.with(grid, KeycapStyle()).with(rail, KeycapStyle()))
+    }
+
+    @Test
     fun t9SymbolKeyUsesLetterStyleOnlyOnNineKeyLayout() {
         val layout = KeycapLayout.T9
         val rows = KeycapKeys.rows(layout) { null }

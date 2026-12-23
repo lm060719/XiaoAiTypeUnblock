@@ -222,7 +222,7 @@ internal data class KeycapStyles(
     }
 
     fun resolve(id: String, letter: Boolean): KeycapStyle {
-        if (id == SIDEBAR || id == NUMBER_SIDEBAR) return get(id)
+        if (id == SYMBOL_GRID || id == SYMBOL_RAIL || id == SIDEBAR || id == NUMBER_SIDEBAR) return get(id)
         val defaults = get(if (letter) LETTERS else FUNCTIONS)
         // Hidden legends can be baked into the tile. The separator needs its own
         // caption, so only inherit a Shift slice meant for a separate legend.
@@ -319,6 +319,8 @@ internal data class KeycapStyles(
     }
 
     companion object {
+        const val SYMBOL_GRID = "symbols:grid"
+        const val SYMBOL_RAIL = "symbols:rail"
         const val SIDEBAR = "T9:sidebar"
         const val NUMBER_SIDEBAR = "OTHER:sidebar"
         fun sidebarId(layout: KeycapLayout) = if (layout == KeycapLayout.OTHER) NUMBER_SIDEBAR else SIDEBAR

@@ -53,6 +53,19 @@ internal class KeycapDrawing {
         }
     }
 
+    fun symbolCell(canvas: Canvas, cell: RectF, style: KeycapStyle, image: Bitmap?, native: Int,
+                   surface: Int, ink: Int): Int {
+        if (style.shape != null || style.background != null) {
+            val gap = min(cell.width(), cell.height()) * .045f
+            cell.inset(gap, gap)
+            geometry(cell, style.shape, gap * 2)
+            // A native symbol grid is one flat surface. Give shape-only tiles visible contrast.
+            val base = if (style.background == null) (ink and 0xffffff) or 0x20000000 else native
+            fill(canvas, style.background, image, base)
+        }
+        return labelColor(style, image, native, surface, ink)
+    }
+
     fun geometry(base: RectF, shape: KeycapShape?, nativeRadius: Float) {
         baseBounds.set(base)
         bounds.set(base)
