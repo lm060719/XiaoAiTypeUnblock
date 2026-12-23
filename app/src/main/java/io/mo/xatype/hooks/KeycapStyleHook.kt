@@ -252,15 +252,16 @@ internal object KeycapStyleHook {
             val shortcutLabels = qwertyLetter && labels &&
                 owner.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
                 swipeEnabled()
-            val arranged = if (stack) WechatQwerty.arrange(base, shortcutLabels) else base
+            val arranged = if (stack) WechatQwerty.arrange(base, shortcutLabels, numberRow) else base
             val style = if (hiddenHint != null && arranged.label?.hint == hiddenHint)
                 arranged.copy(label = arranged.label.copy(hint = "")) else arranged
-            val legend = if (hiddenHint != null) Legend(null, 0, hiddenHint)
+            val letterY = WechatQwerty.letterY(shortcutLabels, numberRow)
+            val legend = if (hiddenHint != null) Legend(null, if (shortcutLabels) letterY else 0, hiddenHint)
             else if ((stack || shortcutLabels) && (style.label == null || style.label.nativeTextScale != null)) {
-                (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let {
-                    // Native layouts retain their horizontal alignment and hint position.
-                    Legend(if (stack) it else null, WechatQwerty.letterY(shortcutLabels))
-                }
+                val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
+                if (hintText != null || (numberRow && shortcutLabels))
+                    Legend(if (stack) hintText else null, letterY)
+                else null
             } else null
             if (style.empty && legend == null) return@intercept chain.proceed()
             val cache = imageCache(chain.getArg(composer)!!)

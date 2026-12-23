@@ -133,8 +133,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             referenceHeight = reference,
                             keyBounds = key.bounds,
                             letterBounds = key.letterBounds,
-                            compact = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
-                                (key.layout == KeyboardShortcutLayout.QWERTY && KeyboardPositionsHook.numberRowActive),
+                            // Portrait letters can move on the canvas without changing their Compose bounds.
+                            compact = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
                             density = dm.density,
                             minimumTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_COMPACT_LABEL_SIZE_SP, dm),
                             outline = KeyboardThemeRuntime.artwork() != null)

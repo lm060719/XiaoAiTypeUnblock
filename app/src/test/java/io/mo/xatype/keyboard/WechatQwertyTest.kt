@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WechatQwertyTest {
+    @Test fun numberRowReservesSpaceOnlyWithPortraitShortcutLabels() {
+        assertEquals(6, WechatQwerty.letterY(false, numberRow = true))
+        assertEquals(0, WechatQwerty.letterY(true))
+        assertEquals(-6, WechatQwerty.letterY(true, numberRow = true))
+        val style = KeycapStyle(label = KeycapLabel(KeycapText.CUSTOM, -1, text = "Z", hint = "@"))
+        val label = WechatQwerty.arrange(style, shortcutLabels = true, numberRow = true).label!!
+        assertEquals(-6, label.y)
+        assertEquals(WechatQwerty.HINT_Y, label.hintY)
+    }
+
     @Test fun onlySingleLettersOnQwerty() {
         for (layout in KeycapLayout.entries) {
             for (letter in "aQzM") assertEquals(layout == KeycapLayout.QWERTY,
