@@ -14,6 +14,7 @@ import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingRecognizer
 import io.mo.xatype.keyboard.WechatQwerty
+import io.mo.xatype.keyboard.CustomKey
 import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.KeyboardShortcutActions
 import io.mo.xatype.keyboard.KeyboardShortcutHostActions
@@ -159,7 +160,36 @@ object KeyboardShortcutsHook {
         module.hook(handler).intercept { chain ->
             // A null key resumes the native handler's own state machine.
             val key = chain.args[0] ?: return@intercept chain.proceed()
-            if (layouts.code(key) == WechatQwerty.EMOJI) {
+            val code = layouts.code(key)
+            if (CustomKey.isCustom(code)) {
+                val text = CustomKey.textFor(code, ConfigManager::getKeyboardPositions)
+                    ?.takeIf { it.caption == layouts.label(key) } ?: return@intercept coroutines?.unit
+                val target = chain.getArg(1) ?: return@intercept coroutines?.unit
+                fun failed(error: Throwable) = XposedUtils.logError(module, "Custom key input failed", error)
+                if (coroutines == null) {
+                    runCatching {
+                        if (actions.hasPending(target)) actions.finishInput(target)
+                        actions.commitText(target, text.value)
+                    }.onFailure(::failed)
+                    return@intercept null
+                }
+                val caller = chain.args[2]!!
+                val ime = service
+                val editor = ime?.currentInputEditorInfo
+                return@intercept coroutines.suspendHook(caller, ::failed) { finish ->
+                    val context = coroutines.context(caller)
+                    fun commit() {
+                        if (ime?.currentInputEditorInfo !== editor) return finish(Result.success(null))
+                        coroutines.start(context, { actions.commitText(target, text.value, it) }, finish)
+                    }
+                    if (ime != null && mainCallbacks?.invoke(ime) === target && actions.hasPending(target)) {
+                        actions.finishInput(coroutines, context, ime, target) { result ->
+                            if (result.isSuccess) commit() else finish(result)
+                        }
+                    } else commit()
+                }
+            }
+            if (code == WechatQwerty.EMOJI) {
                 val ime = service ?: return@intercept coroutines?.unit
                 runCatching {
                     checkNotNull(setMode).invoke(checkNotNull(uiManager).invoke(ime), checkNotNull(emojiMode), false)

@@ -12,8 +12,6 @@
     <string name="key_positions_key_with_hint">%1$s，数字 %2$s</string>
     <string name="key_positions_nine_note">9 键支持自由交换所有按键位置，也可自定义左侧符号栏。</string>
     <string name="key_positions_t9_sidebar_title">左侧符号栏</string>
-    <string name="key_positions_t9_sidebar_summary">自定义九键左侧竖排显示的标点符号（按字符顺序排列）</string>
-    <string name="key_positions_t9_sidebar_hint">例如：，。？！…、</string>
     <string name="key_positions_t9_sidebar_dialog_message">直接输入想在左侧显示的符号，无需分隔符，最多 20 个。留空将恢复默认。</string>
     <string name="key_positions_t9_sidebar_reset">恢复默认</string>
     <string name="key_positions_t9_sidebar_count_title">同屏显示数量</string>

@@ -9,13 +9,13 @@ internal enum class KeycapLayout(val title: String, val positions: KeyboardPosit
     KEYBOARD18("18 键", KeyboardPositions.GROUPED18),
     KEYBOARD14("14 键", KeyboardPositions.GROUPED14),
     STROKE("笔画", KeyboardPositions.STROKE),
-    OTHER("数字键盘");
+    OTHER("数字键盘", KeyboardPositions.NUMBER);
 
     val fullWidthRows: Boolean
         get() = this != QWERTY
 
     val hasSidebar: Boolean
-        get() = this == T9 || this == OTHER
+        get() = positions?.sidebar != null
 
     companion object {
         fun fromHost(layout: KeyboardShortcutLayout?, nativeId: String?): KeycapLayout = when (layout) {
@@ -68,6 +68,7 @@ internal object KeycapKeys {
     }
 
     fun letter(layout: KeycapLayout, code: Int, label: String, isCharacter: Boolean = true): Boolean {
+        if (CustomKey.isCustom(code)) return false
         if (layout == KeycapLayout.T9 && code == T9_SYMBOLS) return true
         if (!isCharacter) return false
         if (layout == KeycapLayout.T9 && code in '2'.code..'9'.code) return true
@@ -102,41 +103,24 @@ internal object KeycapKeys {
     private val symbols = listOf("1234567890", "@#$%&-+()", "!?/;:，。_=", "[]{}<>*'\"")
         .map { row -> row.map { PositionKey(it.code, it.toString()) } }
 
-    private val numberPadRows: List<List<PositionKey?>> = listOf(
-        listOf(null, PositionKey('1'.code, "1", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('2'.code, "2", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('3'.code, "3", weight = NUMPAD_LETTER_WIDTH),
-            delete.copy(weight = NUMPAD_SIDE_WIDTH)),
-        listOf(null, PositionKey('4'.code, "4", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('5'.code, "5", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('6'.code, "6", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey(PositionKeyCode.PERIOD, ".", weight = NUMPAD_SIDE_WIDTH)),
-        listOf(null, PositionKey('7'.code, "7", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('8'.code, "8", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('9'.code, "9", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('@'.code, "@", weight = NUMPAD_SIDE_WIDTH)),
-        listOf(
-            PositionKey(PositionKeyCode.SYMBOLS, "符号", weight = NUMPAD_SIDE_WIDTH),
-            PositionKey(PositionKeyCode.RETURN, "返回", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey('0'.code, "0", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey(PositionKeyCode.SPACE, "空格", weight = NUMPAD_LETTER_WIDTH),
-            PositionKey(PositionKeyCode.ENTER, "↵", "回车", weight = NUMPAD_SIDE_WIDTH)
-        )
-    )
-
     fun symbolRows(): List<List<PositionKey>> = symbols + listOf(bottom)
 
     private val qwertyNumberKeys: List<PositionKey> = "1234567890".map { PositionKey(it.code, it.toString()) }
 
     fun rows(layout: KeycapLayout, qwertyNumberRow: Boolean = false,
              readOrder: (KeyboardPositions) -> String?): List<List<PositionKey?>> {
-        if (layout == KeycapLayout.OTHER) return numberPadRows
         val positions = checkNotNull(layout.positions)
-        val order = positions.defaultOrder.zip(positions.decode(readOrder(positions))).toMap()
+        val raw = readOrder(positions)
+        val saved = positions.saved(raw)
+        val order = positions.defaultOrder.zip(saved.order).toMap()
         val arranged = positions.rows.map { row ->
             row.map { slot ->
                 slot?.let { original ->
-                    positions.keys[order[original.id]]?.copy(weight = original.weight) ?: original
+                    val id = order.getValue(original.id)
+                    val custom = saved.custom[id]
+                    if (custom != null) positions.preview(id, custom).copy(weight = original.weight)
+                    else if (id in saved.hidden) PositionKey(PositionKeyCode.EMPTY, "", weight = original.weight)
+                    else positions.keys.getValue(id).copy(weight = original.weight)
                 }
             }
         }

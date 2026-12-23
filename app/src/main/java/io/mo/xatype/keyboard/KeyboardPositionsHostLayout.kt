@@ -68,7 +68,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?, tablet: Boolean, numberRow: Boolean,
                         settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
         val id = layoutFields[0].get(original)
-        if (id != "qwerty" && id != "t9" && id != "stroke") return original
+        if (id != "qwerty" && id != "t9" && id != "stroke" && id != "number") return original
         val rows = layoutFields[2].get(original) as List<Any>
         // Split keyboards have a separate right-hand grid and can duplicate controls.
         if (rows.any { rightKeys.get(it) != null }) return original
@@ -78,6 +78,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         val allKeys = keyRows.flatten()
         val profile = when (id) {
             "t9" -> KeyboardPositions.NINE
+            "number" -> KeyboardPositions.NUMBER
             "stroke" -> KeyboardPositions.STROKE
             else -> when (allKeys.firstNotNullOfOrNull { GroupedKeys.of(keys.code(it)) }) {
                 Keyboard18Keys -> KeyboardPositions.GROUPED18
@@ -85,7 +86,10 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
                 else -> KeyboardPositions.QWERTY
             }
         }
-        val moves = profile.movedKeys(settings(profile))
+        val raw = settings(profile)
+        val saved = profile.saved(raw)
+        val moves = profile.movedKeys(saved.order)
+        val hidden = saved.hidden
         fun isSpacer(key: Any) = when (keys.kind(key)) {
             "GAP", "PLACEHOLDER" -> true
             else -> false
@@ -99,7 +103,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         val numberTemplate = if (numberRow && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
             keyRows.first().firstOrNull { !isSpacer(it) }?.takeIf { keys.code(it) != '1'.code } else null
         val addNumberRow = numberTemplate != null
-        if (compact == null && moves.isEmpty() && bottom == null && !addNumberRow) return original
+        if (compact == null && moves.isEmpty() && hidden.isEmpty() && bottom == null && !addNumberRow) return original
         val effective = if (bottom == null) keyRows else keyRows.dropLast(1) + listOf(bottom)
         val byId = effective.flatten().groupBy { identity(it, profile) }
         // Some variants omit or duplicate a key. Apply each cycle only if all of its slots exist.
@@ -111,7 +115,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             } while (slot != start)
             true
         }
-        if (compact == null && applicable.isEmpty() && bottom == null && !addNumberRow) return original
+        if (compact == null && applicable.isEmpty() && hidden.isEmpty() && bottom == null && !addNumberRow) return original
         val split = spacer != null && bottom != null
         // The host measures fixedHeight on individual keys, including the split grid.
         // Keep the original total height, reserving one more gap for the digit row.
@@ -131,7 +135,17 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         val newRows = rows.mapIndexed { index, originalRow ->
             val items = effective[index]
             val replacements = items.map { slot ->
-                val source = applicable[identity(slot, profile)] ?: return@map slot
+                val id = identity(slot, profile) ?: return@map slot
+                val source = applicable[id] ?: id
+                if (source in hidden && byId[source]?.size == 1) {
+                    return@map when (val custom = saved.custom[source]) {
+                        is CustomKey.Text -> keys.textSlot(slot, profile.preview(source, custom))
+                        is CustomKey.Function -> byId[custom.id]?.singleOrNull()?.let { keys.functionInSlot(it, slot) }
+                            ?: keys.emptySlot(slot)
+                        null -> keys.emptySlot(slot)
+                    }
+                }
+                if (source == id) return@map slot
                 keys.keyInSlot(byId.getValue(source).single(), slot).also { slots[it] = slot }
             }
             if (split) {
@@ -223,8 +237,8 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         val code = keys.code(key)
         val kind = keys.kind(key)
         if (kind == "GAP" || kind == "PLACEHOLDER") return null
-        if (profile == KeyboardPositions.NINE) {
-            val letters = KeyboardShortcuts.t9Letters[code.toChar()]
+        if (profile == KeyboardPositions.NINE || profile == KeyboardPositions.NUMBER) {
+            val letters = if (profile == KeyboardPositions.NINE) KeyboardShortcuts.t9Letters[code.toChar()] else null
             if (letters != null) {
                 return code.takeIf { kind == "CHAR" && keys.label(key).equals(letters, ignoreCase = true) }
             }

@@ -11,11 +11,13 @@ import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.edit
 import androidx.core.widget.NestedScrollView
+import androidx.core.widget.doAfterTextChanged
+import io.mo.xatype.keyboard.CustomKey
 import io.mo.xatype.R
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.PositionKey
-import io.mo.xatype.keyboard.T9SidebarSymbols
+import io.mo.xatype.keyboard.Sidebar
 import java.util.Collections
 
 class KeyboardPositionsActivity : SettingsActivity() {
@@ -23,9 +25,12 @@ class KeyboardPositionsActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private lateinit var instructions: TextView
     private lateinit var nineNote: TextView
-    private lateinit var t9SidebarGroup: View
-    private lateinit var t9SidebarValue: TextView
+    private lateinit var sidebarGroup: LinearLayout
+    private lateinit var sidebarValue: TextView
     private lateinit var keyboard: LinearLayout
+    private lateinit var slotActions: LinearLayout
+    private val custom = mutableMapOf<Int, CustomKey>()
+    private val hidden = mutableSetOf<Int>()
     private lateinit var reset: View
     private var profile = KeyboardPositions.QWERTY
     private var selectedSlot = -1
@@ -81,46 +86,19 @@ class KeyboardPositionsActivity : SettingsActivity() {
             setPadding(padding, padding, padding, padding)
         }
         body.addView(keyboard, spaced(R.dimen.space_sm))
+        slotActions = kit.card()
+        body.addView(slotActions, spaced(R.dimen.space_sm))
         nineNote = kit.resourceLabel(getString(R.string.key_positions_nine_note),
             R.dimen.settings_description_size, R.color.text_secondary)
         body.addView(nineNote, spaced(R.dimen.space_sm))
-        t9SidebarValue = kit.rowValue("")
-        val visibleCounts = T9SidebarSymbols.VISIBLE_COUNT_RANGE.toList()
-        val visibleLabels = visibleCounts.map { count ->
-            if (count == T9SidebarSymbols.DEFAULT_VISIBLE_COUNT) "${count} 个（默认）" else "${count} 个"
-        }
-        t9SidebarGroup = kit.group(body, null, listOf(
-            kit.navRow(
-                getString(R.string.key_positions_t9_sidebar_title),
-                R.drawable.ic_text_fields,
-                value = t9SidebarValue,
-                summary = getString(R.string.key_positions_t9_sidebar_summary)
-            ) { editT9Sidebar() },
-            kit.choiceRow(
-                getString(R.string.key_positions_t9_sidebar_count_title),
-                R.drawable.ic_open_in_full,
-                getString(R.string.key_positions_t9_sidebar_count_summary),
-                visibleLabels,
-                {
-                    val saved = prefs.getInt(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, T9SidebarSymbols.DEFAULT_VISIBLE_COUNT)
-                    visibleCounts.indexOf(saved).coerceAtLeast(0)
-                }
-            ) { index ->
-                val chosen = visibleCounts[index]
-                prefs.edit {
-                    if (chosen == T9SidebarSymbols.DEFAULT_VISIBLE_COUNT) remove(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT)
-                    else putInt(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, chosen)
-                }
-                updateSidebarPreview()
-                SettingsKit.confirmHaptic(t9SidebarGroup)
-            }
-        )).apply {
-            layoutParams = spaced(R.dimen.space_sm)
-        }
+        sidebarGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(sidebarGroup, spaced(R.dimen.space_sm))
         reset = kit.navRow(getString(R.string.key_positions_reset), R.drawable.ic_shape_restore) {
             selectedSlot = -1
             order = profile.defaultOrder.toMutableList()
-            prefs.edit { remove(profile.prefKey) }
+            hidden.clear()
+            custom.clear()
+            savePositions()
             SettingsKit.confirmHaptic(reset)
             updateKeys()
         }
@@ -158,17 +136,24 @@ class KeyboardPositionsActivity : SettingsActivity() {
     private fun showLayout() {
         val isNine = profile == KeyboardPositions.NINE
         nineNote.visibility = if (isNine) View.VISIBLE else View.GONE
-        t9SidebarGroup.visibility = if (isNine) View.VISIBLE else View.GONE
-        order = profile.decode(prefs.getString(profile.prefKey, null)).toMutableList()
+        profile.sidebar?.let(::buildSidebar)
+        sidebarGroup.visibility = if (profile.sidebar != null) View.VISIBLE else View.GONE
+        val raw = prefs.getString(profile.prefKey, null)
+        hidden.clear()
+        val saved = profile.saved(raw)
+        hidden.addAll(saved.hidden)
+        custom.clear()
+        custom.putAll(saved.custom)
+        order = saved.order.toMutableList()
         if (selectedSlot !in order.indices) selectedSlot = -1
         keyboard.removeAllViews()
         buttons.clear()
         sidebarColumn = null
-        val main = if (isNine) {
+        val main = if (profile.sidebar != null) {
             val strip = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = kit.rounded(R.color.background_light, R.dimen.radius_sm)
-                setOnClickListener { editT9Sidebar() }
+                setOnClickListener { editSidebar() }
             }
             sidebarColumn = strip
             val keys = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -183,7 +168,7 @@ class KeyboardPositionsActivity : SettingsActivity() {
         } else keyboard
         val across = profile.rows.maxOf { rowWeight(it) }
         for (source in profile.rows) {
-            val hasSidebar = isNine && source.first() == null
+            val hasSidebar = profile.sidebar != null && source.first() == null
             val row = if (hasSidebar) source.drop(1) else source
             val line = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
@@ -207,13 +192,47 @@ class KeyboardPositionsActivity : SettingsActivity() {
         updateKeys()
     }
 
-    private fun editT9Sidebar() {
-        val current = T9SidebarSymbols.parse(prefs.getString(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, null))
-            .joinToString("")
+    private fun buildSidebar(sidebar: Sidebar) {
+        sidebarGroup.removeAllViews()
+        sidebarValue = kit.rowValue("")
+        val visibleCounts = Sidebar.VISIBLE_COUNT_RANGE.toList()
+        val visibleLabels = visibleCounts.map { count ->
+            if (count == Sidebar.DEFAULT_VISIBLE_COUNT) "${count} 个（默认）" else "${count} 个"
+        }
+        kit.group(sidebarGroup, null, listOf(
+            kit.navRow(
+                getString(R.string.key_positions_t9_sidebar_title),
+                R.drawable.ic_text_fields,
+                value = sidebarValue
+            ) { editSidebar() },
+            kit.choiceRow(
+                getString(R.string.key_positions_t9_sidebar_count_title),
+                R.drawable.ic_open_in_full,
+                getString(R.string.key_positions_t9_sidebar_count_summary),
+                visibleLabels,
+                {
+                    val saved = prefs.getInt(sidebar.countKey, Sidebar.DEFAULT_VISIBLE_COUNT)
+                    visibleCounts.indexOf(saved).coerceAtLeast(0)
+                }
+            ) { index ->
+                val chosen = visibleCounts[index]
+                prefs.edit {
+                    if (chosen == Sidebar.DEFAULT_VISIBLE_COUNT) remove(sidebar.countKey)
+                    else putInt(sidebar.countKey, chosen)
+                }
+                updateSidebarPreview()
+                SettingsKit.confirmHaptic(sidebarGroup)
+            }
+        ))
+    }
+
+    private fun editSidebar() {
+        val sidebar = profile.sidebar ?: return
+        val current = prefs.getString(sidebar.symbolsKey, null) ?: if (sidebar == Sidebar.T9) sidebar.defaults else ""
         val input = kit.editorInput().apply {
             setText(current)
             setSelection(current.length)
-            hint = getString(R.string.key_positions_t9_sidebar_hint)
+            hint = sidebar.defaults
             isSingleLine = true
         }
         val dialog = EditorDialog(
@@ -223,32 +242,32 @@ class KeyboardPositionsActivity : SettingsActivity() {
             message = getString(R.string.key_positions_t9_sidebar_dialog_message),
             cancel = getString(R.string.key_positions_back)
         ) {
-            val normalized = T9SidebarSymbols.normalize(input.text?.toString())
+            val normalized = sidebar.normalize(input.text?.toString())
             prefs.edit {
-                if (normalized == null) remove(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS)
-                else putString(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, normalized)
+                if (normalized == null) remove(sidebar.symbolsKey)
+                else putString(sidebar.symbolsKey, normalized)
             }
             updateSidebarPreview()
-            SettingsKit.confirmHaptic(t9SidebarGroup)
+            SettingsKit.confirmHaptic(sidebarGroup)
         }
-        if (prefs.contains(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS)) {
+        if (prefs.contains(sidebar.symbolsKey)) {
             dialog.removeAction(getString(R.string.key_positions_t9_sidebar_reset)) {
-                prefs.edit { remove(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS) }
+                prefs.edit { remove(sidebar.symbolsKey) }
                 updateSidebarPreview()
-                SettingsKit.confirmHaptic(t9SidebarGroup)
+                SettingsKit.confirmHaptic(sidebarGroup)
             }
         }
         dialog.show()
     }
 
     private fun updateSidebarPreview() {
-        val symbols = T9SidebarSymbols.parse(prefs.getString(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, null))
-        val previewText = symbols.joinToString("")
-        t9SidebarValue.text = if (previewText.length > 8) previewText.take(8) + "…" else previewText
+        val sidebar = profile.sidebar ?: return
+        val previewText = prefs.getString(sidebar.symbolsKey, null) ?: sidebar.defaults
+        sidebarValue.text = if (previewText.length > 8) previewText.take(8) + "…" else previewText
         val column = sidebarColumn ?: return
-        val count = prefs.getInt(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, T9SidebarSymbols.DEFAULT_VISIBLE_COUNT)
+        val count = prefs.getInt(sidebar.countKey, Sidebar.DEFAULT_VISIBLE_COUNT)
         column.removeAllViews()
-        for (key in T9SidebarSymbols.preview(previewText, count)) {
+        for (key in sidebar.preview(previewText, count)) {
             column.addView(kit.rowValue(key.label).apply {
                 gravity = Gravity.CENTER
                 includeFontPadding = false
@@ -293,18 +312,87 @@ class KeyboardPositionsActivity : SettingsActivity() {
         selectedSlot = if (first < 0) slot else -1
         if (first >= 0 && first != slot) {
             Collections.swap(order, first, slot)
-            prefs.edit {
-                if (order == profile.defaultOrder) remove(profile.prefKey)
-                else putString(profile.prefKey, order.joinToString(","))
-            }
+            savePositions()
             SettingsKit.confirmHaptic(view)
         }
         updateKeys()
     }
 
+    private fun savePositions() {
+        prefs.edit { putString(profile.prefKey, profile.encode(order, hidden, custom)) }
+    }
+
+    private fun setSlot(id: Int, replacement: CustomKey?, restore: Boolean = false) {
+        if (restore) hidden.remove(id) else hidden.add(id)
+        if (replacement == null) custom.remove(id) else custom[id] = replacement
+        selectedSlot = -1
+        savePositions()
+        SettingsKit.confirmHaptic(keyboard)
+        updateKeys()
+    }
+
+    private fun editTextKey(id: Int) {
+        val input = kit.editorInput().apply {
+            isSingleLine = true
+            hint = "字符、表情或短语"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(CustomKey.MAX_LENGTH))
+            setText((custom[id] as? CustomKey.Text)?.value.orEmpty())
+            setSelection(length())
+        }
+        val dialog = EditorDialog(kit, "自定义文本键", content = input, cancel = "取消") {
+            setSlot(id, CustomKey.Text(input.text.toString()))
+        }
+        fun validate() {
+            val text = input.text.toString()
+            dialog.positive.isEnabled = text.isNotBlank() && text.none(Char::isISOControl)
+            dialog.positive.alpha = if (dialog.positive.isEnabled) 1f else DISABLED_ALPHA
+        }
+        input.doAfterTextChanged { validate() }
+        validate()
+        dialog.show()
+    }
+
+    private fun displayedKey(id: Int) = custom[id]?.let { profile.preview(id, it) } ?: profile.keys.getValue(id)
+
+    private fun updateSlotActions() {
+        slotActions.removeAllViews()
+        slotActions.visibility = View.GONE
+        if (!profile.canHideKeys) return
+        val id = order.getOrNull(selectedSlot) ?: return
+        val label = profile.keys.getValue(id).spokenLabel
+        if (id in hidden) {
+            val current = custom[id]
+            val title = if (current is CustomKey.Text) "编辑文本键" else "添加自定义文本键"
+            slotActions.addView(kit.navRow(title, R.drawable.ic_text_fields) { editTextKey(id) })
+            val functions = profile.functions
+            slotActions.addView(kit.choiceRow("功能键", R.drawable.ic_nav_keyboard, null,
+                functions.map { it.spokenLabel }, { functions.indexOfFirst { it.id == (current as? CustomKey.Function)?.id } },
+                emptyLabel = "选择功能") { index ->
+                setSlot(id, CustomKey.Function(functions[index].id))
+            })
+            slotActions.addView(kit.navRow("恢复「$label」", R.drawable.ic_shape_restore) {
+                setSlot(id, null, restore = true)
+            })
+        }
+        if (id !in hidden || id in custom) {
+            val title = if (id in custom) "删除自定义键并留空" else "删除「$label」并留空"
+            slotActions.addView(kit.navRow(title, R.drawable.ic_scheme_delete) { setSlot(id, null) })
+        }
+        slotActions.visibility = View.VISIBLE
+    }
+
     private fun updateKeys() {
+        updateSlotActions()
         buttons.forEachIndexed { index, (button, hint) ->
-            val key = profile.keys.getValue(order[index])
+            val key = displayedKey(order[index])
+            if (order[index] in hidden && order[index] !in custom) {
+                button.text = ""
+                button.contentDescription = "空位，原按键为" + key.spokenLabel
+                button.isSelected = index == selectedSlot
+                button.alpha = if (button.isSelected) 1f else DISABLED_ALPHA
+                return@forEachIndexed
+            }
+            button.alpha = 1f
             button.text = key.label
             button.contentDescription = hint?.text?.let {
                 getString(R.string.key_positions_key_with_hint, key.spokenLabel, it)
@@ -312,13 +400,13 @@ class KeyboardPositionsActivity : SettingsActivity() {
             button.isSelected = index == selectedSlot
         }
         instructions.text = order.getOrNull(selectedSlot)?.let { id ->
-            getString(R.string.key_positions_selected, profile.keys.getValue(id).spokenLabel)
+            getString(R.string.key_positions_selected, if (id in hidden && id !in custom) "空位" else displayedKey(id).label)
         } ?: getString(R.string.key_positions_instructions)
-        reset.isEnabled = order != profile.defaultOrder
+        reset.isEnabled = hidden.isNotEmpty() || order != profile.defaultOrder
         reset.alpha = if (reset.isEnabled) 1f else DISABLED_ALPHA
     }
 
-    private fun slotWeight(slot: PositionKey?) = slot?.weight ?: if (profile == KeyboardPositions.NINE) NINE_SIDEBAR_WEIGHT else 1f
+    private fun slotWeight(slot: PositionKey?) = slot?.weight ?: if (profile.sidebar != null) NINE_SIDEBAR_WEIGHT else 1f
 
     private fun rowWeight(row: List<PositionKey?>) = row.sumOf { slotWeight(it).toDouble() }.toFloat()
 

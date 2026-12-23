@@ -8,7 +8,7 @@ import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardPositionsHostLayout
-import io.mo.xatype.keyboard.T9SidebarSymbols
+import io.mo.xatype.keyboard.Sidebar
 import io.mo.xatype.keyboard.landscapeSplitGap
 import io.mo.xatype.util.XposedUtils
 
@@ -40,14 +40,14 @@ internal object KeyboardPositionsHook {
         }
     }
 
-    private fun installT9Sidebar(module: XposedInterface) {
+    private fun installSidebar(module: XposedInterface) {
         val panel = HostSymbols.method(HostSymbols.T9_SIDEBAR_PANEL) ?: return
         module.hook(panel).intercept { chain ->
-            if (currentLayoutId != "t9") return@intercept chain.proceed()
-            val raw = ConfigManager.getT9SidebarSymbols()
-            val visibleCount = ConfigManager.getT9SidebarVisibleCount()
+            val sidebar = Sidebar.forHost(currentLayoutId) ?: return@intercept chain.proceed()
+            val raw = ConfigManager.getSidebarSymbols(sidebar)
+            val visibleCount = ConfigManager.getSidebarVisibleCount(sidebar)
             val hasCustomSymbols = !raw.isNullOrEmpty()
-            val hasCustomCount = visibleCount != T9SidebarSymbols.DEFAULT_VISIBLE_COUNT
+            val hasCustomCount = visibleCount != Sidebar.DEFAULT_VISIBLE_COUNT
             if (!hasCustomSymbols && !hasCustomCount) return@intercept chain.proceed()
 
             val args = chain.args.toTypedArray()
@@ -56,7 +56,7 @@ internal object KeyboardPositionsHook {
             if (hasCustomSymbols) {
                 val original = chain.getArg(4) as? List<*>
                 if (original != null) {
-                    val custom = T9SidebarSymbols.parse(raw)
+                    val custom = sidebar.parse(raw)
                     val replacement: List<Any>? = when (original.firstOrNull()) {
                         null, is Char -> custom
                         is String -> custom.map(Char::toString)
@@ -73,7 +73,7 @@ internal object KeyboardPositionsHook {
                 val nativeHeight = chain.getArg(2) as? Float
                 val spacing = chain.getArg(3) as? Float
                 if (nativeHeight != null && spacing != null) {
-                    args[2] = T9SidebarSymbols.itemHeight(nativeHeight, spacing, visibleCount)
+                    args[2] = Sidebar.itemHeight(nativeHeight, spacing, visibleCount)
                     changed = true
                 }
             }
@@ -140,7 +140,7 @@ internal object KeyboardPositionsHook {
         layoutAdapter = layouts
         runCatching { installSplitInsets(module) }
             .onFailure { XposedUtils.logError(module, "Could not adjust split keyboard margins", it) }
-        runCatching { installT9Sidebar(module) }
-            .onFailure { XposedUtils.logError(module, "Could not apply custom T9 sidebar symbols", it) }
+        runCatching { installSidebar(module) }
+            .onFailure { XposedUtils.logError(module, "Could not apply custom sidebar symbols", it) }
     }
 }

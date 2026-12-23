@@ -1,5 +1,6 @@
 package io.mo.xatype.ui
 
+import io.mo.xatype.keyboard.Sidebar
 import io.mo.xatype.keyboard.drawKeyLegend
 import android.view.MotionEvent
 import io.mo.xatype.keyboard.SymbolColor
@@ -58,7 +59,7 @@ import io.mo.xatype.keyboard.KeycapStyle
 import io.mo.xatype.keyboard.KeycapStyles
 import io.mo.xatype.keyboard.KeycapText
 import io.mo.xatype.keyboard.PositionKey
-import io.mo.xatype.keyboard.T9SidebarSymbols
+import io.mo.xatype.keyboard.PositionKeyCode
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -840,10 +841,10 @@ class KeycapEditorActivity : SettingsActivity() {
     }
 
     private fun sidebarPreviewKeys(current: KeycapLayout = layout): List<PositionKey> {
-        if (current != KeycapLayout.T9) return KeycapKeys.sidebar(current)
-        val count = prefs.getInt(ConfigManager.KEY_T9_SIDEBAR_VISIBLE_COUNT, T9SidebarSymbols.DEFAULT_VISIBLE_COUNT)
-            .coerceIn(T9SidebarSymbols.VISIBLE_COUNT_RANGE)
-        return T9SidebarSymbols.preview(prefs.getString(ConfigManager.KEY_T9_SIDEBAR_SYMBOLS, null), count)
+        val sidebar = current.positions?.sidebar ?: return emptyList()
+        val count = prefs.getInt(sidebar.countKey, Sidebar.DEFAULT_VISIBLE_COUNT)
+            .coerceIn(Sidebar.VISIBLE_COUNT_RANGE)
+        return sidebar.preview(prefs.getString(sidebar.symbolsKey, null), count)
     }
 
     private fun keyTarget(key: PositionKey, current: KeycapLayout = layout) =
@@ -856,7 +857,7 @@ class KeycapEditorActivity : SettingsActivity() {
         letters.id -> letters
         functions.id -> functions
         else -> KeycapLayout.entries.firstOrNull { it.name == id.substringBefore(':') }?.let { current ->
-            layoutRows(current).asSequence().flatten().filterNotNull().map { keyTarget(it, current) }
+            layoutRows(current).asSequence().flatten().filterNotNull().filter { it.id != PositionKeyCode.EMPTY }.map { keyTarget(it, current) }
                 .firstOrNull { it.id == id } ?: id.substringAfter(':').toIntOrNull()?.let { otherKey(it, current) }
         }
     }
@@ -898,7 +899,7 @@ class KeycapEditorActivity : SettingsActivity() {
         SettingsKit.tickHaptic(selection)
     }
 
-    private fun availableKeys() = (layoutRows().flatten().filterNotNull().map { keyTarget(it) } +
+    private fun availableKeys() = (layoutRows().flatten().filterNotNull().filter { it.id != PositionKeyCode.EMPTY }.map { keyTarget(it) } +
         listOfNotNull(sidebar.takeIf { layout.hasSidebar }) + styles.configuredKeys(layout).mapNotNull(::findTarget)).distinctBy(Target::id)
 
     private fun toggleMultiSelect() {
@@ -1082,7 +1083,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 weightSum = if (container !== keyboard || layout.fullWidthRows) KeycapKeys.rowWidth(layout, row) else widest
             }
             for (key in row) {
-                val view = if (key == null) View(this) else Tile(key, keyTarget(key)).also(tiles::add)
+                val view = if (key == null || key.id == PositionKeyCode.EMPTY) View(this) else Tile(key, keyTarget(key)).also(tiles::add)
                 line.addView(view, LinearLayout.LayoutParams(0, size, KeycapKeys.slotWeight(layout, key)))
             }
             container.addView(line)

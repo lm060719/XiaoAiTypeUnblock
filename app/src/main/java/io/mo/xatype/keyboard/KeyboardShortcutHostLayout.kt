@@ -38,6 +38,28 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
         return constructor.newInstance(*args)
     }
 
+    // PLACEHOLDER at the start of a row is reserved for the host's sidebar.
+    internal fun emptySlot(slot: Any): Any {
+        val gap = checkNotNull(kind.enumConstants).single { (it as Enum<*>).name == "GAP" }
+        val args = arrayOf<Any?>(-998, "", fields[2].get(slot), width(slot), height(slot), gap,
+            null, null, null, null, null, false, null, false, false, null, false, null)
+        return constructor.newInstance(*(if (fields.size == 19) args + false else args))
+    }
+
+    internal fun textSlot(slot: Any, preview: PositionKey): Any {
+        val char = checkNotNull(kind.enumConstants).single { (it as Enum<*>).name == "CHAR" }
+        val args = arrayOf<Any?>(preview.id, preview.label, fields[2].get(slot), width(slot), height(slot), char,
+            null, null, null, null, null, false, null, false, true, null, false, null)
+        return constructor.newInstance(*(if (fields.size == 19) args + false else args))
+    }
+
+    internal fun functionInSlot(source: Any, slot: Any): Any {
+        val args = fields.map { it.get(source) }.toTypedArray()
+        for (index in 2..4) args[index] = fields[index].get(slot)
+        fields.getOrNull(18)?.let { args[18] = it.get(slot) }
+        return constructor.newInstance(*args)
+    }
+
     internal fun emojiKey(template: Any): Any {
         val args = fields.map { it.get(template) }.toTypedArray()
         args[0] = WechatQwerty.EMOJI
@@ -103,6 +125,7 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
 
     /** A letter or grouped-letter key (26/18/14-key, 虎码/五笔), never a function or separator key. */
     fun letter(instance: Any): Boolean {
+        if (CustomKey.isCustom(code(instance))) return false
         if ((fields[5].get(instance) as Enum<*>).name != "CHAR") return false
         val letters = (fields[1].get(instance) as? String)?.filterNot(Char::isWhitespace) ?: return false
         return letters.isNotEmpty() && letters.all { it in 'a'..'z' || it in 'A'..'Z' }

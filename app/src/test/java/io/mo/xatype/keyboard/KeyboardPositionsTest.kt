@@ -268,33 +268,33 @@ class KeyboardPositionsTest {
         assertEquals(PositionKeyCode.NUMBERS, decoded[KeyboardPositions.NINE.defaultOrder.indexOf(PositionKeyCode.NUMBERS)])
     }
 
-    @Test fun `T9SidebarSymbols parses deduplicates and falls back to default`() {
-        assertEquals(listOf('，', '。', '？', '！'), T9SidebarSymbols.parse(null))
-        assertEquals(listOf('，', '。', '？', '！'), T9SidebarSymbols.parse("   \n\t"))
-        assertEquals(listOf('，', '。', '？', '！', '…'), T9SidebarSymbols.parse("， 。 ？ ！ … ，"))
-        assertEquals(null, T9SidebarSymbols.normalize("，。？！"))
-        assertEquals("，。？！…", T9SidebarSymbols.normalize("，。？！…"))
+    @Test fun `SidebarSymbols parses deduplicates and falls back to default`() {
+        assertEquals(listOf('，', '。', '？', '！'), Sidebar.T9.parse(null))
+        assertEquals(listOf('，', '。', '？', '！'), Sidebar.T9.parse("   \n\t"))
+        assertEquals(listOf('，', '。', '？', '！', '…'), Sidebar.T9.parse("， 。 ？ ！ … ，"))
+        assertEquals(null, Sidebar.T9.normalize("，。？！"))
+        assertEquals("，。？！…", Sidebar.T9.normalize("，。？！…"))
 
         val h4 = 36f
         val gap = 4f
         val total4 = 4 * h4 + 3 * gap
-        val h5 = T9SidebarSymbols.itemHeight(h4, gap, 5)
+        val h5 = Sidebar.itemHeight(h4, gap, 5)
         assertEquals(total4, 5 * h5 + 4 * gap, 0.001f)
-        assertEquals(h4, T9SidebarSymbols.itemHeight(h4, gap, 4), 0.001f)
+        assertEquals(h4, Sidebar.itemHeight(h4, gap, 4), 0.001f)
     }
 
     @Test fun `sidebar keeps only complete host characters before deduplication and truncation`() {
-        assertEquals("!?\u2764", T9SidebarSymbols.normalize("!\uD83D\uDE00\uD83D\uDE01?\u2764\uFE0F"))
-        assertEquals(null, T9SidebarSymbols.normalize("\uD83D\uDE00\u200D\uD83D\uDE01"))
+        assertEquals("!?\u2764", Sidebar.T9.normalize("!\uD83D\uDE00\uD83D\uDE01?\u2764\uFE0F"))
+        assertEquals(null, Sidebar.T9.normalize("\uD83D\uDE00\u200D\uD83D\uDE01"))
         val prefix = "1234567890abcdefghi"
-        assertEquals(prefix + "!", T9SidebarSymbols.normalize(prefix + "\uD83D\uDE00!?"))
+        assertEquals(prefix + "!", Sidebar.T9.normalize(prefix + "\uD83D\uDE00!?"))
     }
 
     @Test fun `custom sidebar preview and collage share visible keys without overwriting grid keys`() {
         val layout = KeycapLayout.T9
         val rows = KeycapKeys.rows(layout) { null }
         for (count in 4..6) {
-            val keys = T9SidebarSymbols.preview("2!?@#%&", count)
+            val keys = Sidebar.T9.preview("2!?@#%&", count)
             val cells = KeycapCollage.cells(layout, rows, keys)
             val column = cells.filter { it.sidebar }
             assertEquals("2!?@#%&".take(count), column.joinToString("") { it.key.label })
@@ -339,6 +339,97 @@ class KeyboardPositionsTest {
         assertEquals(listOf(f.SPACE, f.ENTER), result.c.last().a.map { it.f })
         assertEquals(3, result.c.last().a.last().r)
         assertSame(original, layouts.reorder(result) { null })
+    }
+
+    @Test fun numberPadSwapsDigitsAndControls() {
+        val profile = KeyboardPositions.NUMBER
+        val digit = key('1'.code, "1")
+        val delete = key(-2, "", f.BACKSPACE, repeatable = true)
+        val original = layout("number", listOf(e(1f, listOf(digit, delete), null)))
+        val result = swap(original, profile, '1'.code, PositionKeyCode.DELETE)
+        assertEquals(f.BACKSPACE, result.c.single().a.first().f)
+        assertEquals("1", result.c.single().a.last().b)
+        assertSame(original, layouts.reorder(result) { null })
+        val rows = KeycapKeys.rows(KeycapLayout.OTHER) { it.defaultOrder.reversed().joinToString(",") }
+        assertEquals(null, rows.first().first())
+        assertEquals(profile.defaultOrder.reversed(), rows.flatten().filterNotNull().map { it.id })
+    }
+
+    @Test fun numberSidebarKeepsSeparateSettings() {
+        val number = Sidebar.NUMBER
+        assertEquals(number, Sidebar.forHost("number"))
+        assertEquals(null, Sidebar.forHost("qwerty"))
+        assertEquals(false, number.symbolsKey == Sidebar.T9.symbolsKey)
+        assertEquals(false, number.countKey == Sidebar.T9.countKey)
+        assertEquals("+-*/%#", number.preview(null, 6).joinToString("") { it.label })
+        assertEquals(null, number.normalize("  "))
+        assertEquals("，。？！", number.normalize("，。？！"))
+        assertEquals("=+%", number.normalize("= +%= "))
+    }
+
+    @Test fun hiddenKeysKeepSizeAndLoseActionsOnBothPads() {
+        for ((id, profile) in listOf("number" to KeyboardPositions.NUMBER, "t9" to KeyboardPositions.NINE)) {
+            val delete = key(-2, "", f.BACKSPACE, width = 55f, hint = "!", popup = listOf("!"), repeatable = true)
+            val space = key(32, "", f.SPACE, width = 92f)
+            val original = layout(id, listOf(e(1f, listOf(delete, space), null)))
+            val raw = profile.encode(profile.defaultOrder, setOf(-2))
+            val changed = layouts.reorder(original) { raw } as g
+            val gap = changed.c.single().a.first()
+            assertEquals(f.GAP, gap.f)
+            assertEquals(delete.c, gap.c, 0f)
+            assertEquals(delete.d, gap.d)
+            assertEquals(delete.e, gap.e)
+            assertEquals(null, gap.g)
+            assertEquals(null, gap.i)
+            assertEquals(false, gap.l)
+            assertSame(space, changed.c.single().a.last())
+            assertSame(original, layouts.reorder(changed) { null })
+            val order = profile.defaultOrder.map { when (it) { -2 -> 32; 32 -> -2; else -> it } }
+            val moved = profile.encode(order, setOf(-2))
+            assertEquals(order, profile.decode(moved))
+            val swapped = layouts.reorder(changed) { moved } as g
+            assertEquals(listOf(f.SPACE, f.GAP), swapped.c.single().a.map { it.f })
+            assertEquals(space.d, swapped.c.single().a.last().d)
+            assertEquals(emptySet<Int>(), profile.saved("!-2,32").hidden)
+        }
+    }
+
+    @Test fun hiddenKeysPreserveThemeGrid() {
+        for (layout in listOf(KeycapLayout.T9, KeycapLayout.OTHER)) {
+            val profile = checkNotNull(layout.positions)
+            val before = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { null })
+            val raw = profile.encode(profile.defaultOrder, setOf(PositionKeyCode.SPACE))
+            val after = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { raw })
+            assertEquals(before.filterNot { it.key.id == PositionKeyCode.SPACE }, after)
+        }
+    }
+
+    @Test fun customKeysRoundTripAndFollowSwapsOnBothPads() {
+        for ((id, profile) in listOf("number" to KeyboardPositions.NUMBER, "t9" to KeyboardPositions.NINE)) {
+            val text = CustomKey.Text("👋你好,+%!： 123")
+            val delete = key(-2, "", f.BACKSPACE, width = 55f, repeatable = true)
+            val space = key(32, "", f.SPACE, width = 92f)
+            val original = layout(id, listOf(e(1f, listOf(delete, space), null)))
+            val order = profile.defaultOrder.map { when (it) { -2 -> 32; 32 -> -2; else -> it } }
+            val custom = mapOf(-2 to text, 32 to CustomKey.Function(-2))
+            val raw = profile.encode(order, custom.keys, custom)
+            assertEquals(custom, profile.saved(raw).custom)
+            val result = layouts.reorder(original) { raw } as g
+            val (function, phrase) = result.c.single().a
+            assertEquals(f.BACKSPACE, function.f)
+            assertEquals(true, function.l)
+            assertEquals(f.CHAR, phrase.f)
+            assertEquals("👋你…", phrase.b)
+            assertEquals(space.d, phrase.d)
+            assertEquals(false, phrase.l)
+            assertEquals(text, CustomKey.textFor(phrase.a) { if (it == profile) raw else null })
+            assertSame(original, layouts.reorder(result) { null })
+            val layout = if (id == "number") KeycapLayout.OTHER else KeycapLayout.T9
+            val cells = KeycapCollage.cells(layout, KeycapKeys.rows(layout) { raw })
+            assertEquals(text, cells.single { it.key.id == phrase.a }.key.custom)
+            assertEquals(null, CustomKey.decode("f-999", profile))
+            assertEquals(null, CustomKey.decode("t%XX", profile))
+        }
     }
 
     private fun swap(original: g, profile: KeyboardPositions, first: Int, last: Int): g {

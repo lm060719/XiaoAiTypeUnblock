@@ -29,6 +29,7 @@ import io.mo.xatype.keyboard.KeycapKeys
 import io.mo.xatype.keyboard.KeycapLayout
 import io.mo.xatype.keyboard.KeycapStyle
 import io.mo.xatype.keyboard.KeycapStyles
+import io.mo.xatype.keyboard.CustomKey
 import io.mo.xatype.keyboard.PositionKey
 import io.mo.xatype.keyboard.PositionKeyCode
 import io.mo.xatype.keyboard18.Keyboard14Keys
@@ -238,7 +239,13 @@ internal class KeyboardThemeTrialView(
     }
 
     private fun tap(key: PositionKey) {
-        when (key.id) {
+        val custom = key.custom
+        if (custom is CustomKey.Text) {
+            insert(custom.value)
+            update()
+            return
+        }
+        when ((custom as? CustomKey.Function)?.id ?: key.id) {
             PositionKeyCode.DELETE -> if (composition.isNotEmpty()) composition = removeLast(composition)
                 else committed = removeLast(committed)
             PositionKeyCode.NUMBERS -> { openPanel(Panel.NUMBERS); return }
