@@ -96,8 +96,12 @@ internal data class KeycapLabel(val mode: KeycapText = KeycapText.DEFAULT, val c
     val hintSize: Int = 55, val hintX: Int = 30, val hintY: Int = -30,
     val icon: String? = null, val bold: Boolean = false, val hintColor: Int? = null
 ) {
-    val custom get() = hidden || text.isNotEmpty() || hint.isNotEmpty() || icon != null ||
-        font != 0 || bold || size != 100 || x != 0 || y != 0
+    private val replacesText get() = hidden || text.isNotEmpty() || hint.isNotEmpty() || icon != null ||
+        font != 0 || bold || x != 0 || y != 0
+    val custom get() = replacesText || size != 100
+
+    // A size change alone keeps the host font, case, hints and swipe labels.
+    val nativeTextScale: Float? get() = if (replacesText) null else size / 100f
 }
 
 /** Null properties inherit independently. A native fill is an explicit value. */

@@ -6,6 +6,18 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun mainSizeKeepsNativeTextAcrossDefaultSize() {
+        val label = KeycapLabel(KeycapText.CUSTOM, color = 123, outline = true)
+        for (size in listOf(30, 85, 99, 100, 101, 200)) {
+            assertEquals(size / 100f, label.copy(size = size).nativeTextScale)
+        }
+        val small = label.copy(size = 85)
+        for (custom in listOf(small.copy(hidden = true), small.copy(text = "A"), small.copy(hint = "!"),
+            small.copy(icon = "icon"), small.copy(font = 1), small.copy(bold = true), small.copy(x = 1),
+            small.copy(y = 1))) assertEquals(null, custom.nativeTextScale)
+    }
+
+    @Test
     fun t9SymbolKeyUsesLetterStyleOnlyOnNineKeyLayout() {
         val layout = KeycapLayout.T9
         val rows = KeycapKeys.rows(layout) { null }

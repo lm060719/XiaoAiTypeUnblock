@@ -1836,13 +1836,20 @@ class KeycapEditorActivity : SettingsActivity() {
                 drawing.sidebarLabels(canvas, rect, style.label, color, sidebarPreviewKeys(this@KeycapEditorActivity.layout))
                 return
             }
-            if (drawKeyLegend(canvas, rect, style.label, text.toString(), color, images.get(style.label?.icon))) return
+            val scale = style.label?.nativeTextScale
+            if (scale == null && drawKeyLegend(canvas, rect, style.label, text.toString(), color, images.get(style.label?.icon))) return
             if (currentTextColor != color) setTextColor(color)
             if (style.label?.outline == true) {
                 val stroke = if (io.mo.xatype.hooks.KeyboardContrast.isDark(color)) Color.WHITE else Color.BLACK
                 setShadowLayer(kit.dimen(R.dimen.space_xs) / 3f, 0f, 0f, stroke)
             } else if (shadowRadius != 0f) setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-            super.onDraw(canvas)
+            if (scale == null || scale == 1f) return super.onDraw(canvas)
+            val save = canvas.save()
+            try {
+                canvas.clipRect(rect)
+                canvas.scale(scale, scale, rect.centerX(), rect.centerY())
+                super.onDraw(canvas)
+            } finally { canvas.restoreToCount(save) }
         }
     }
 

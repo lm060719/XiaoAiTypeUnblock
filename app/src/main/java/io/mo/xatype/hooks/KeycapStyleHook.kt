@@ -45,30 +45,36 @@ internal object KeycapStyleHook {
     // Translate the host text nodes so their font, hint visibility and swipe animation survive.
     internal fun positionText(bridge: ShortcutSwipeHostBridge, text: String, modifier: Any): Any? {
         val render = active.get() ?: return null
-        val legend = render.legend ?: return null
+        val legend = render.legend
         // Hide only the drawn hint. The native swipe and popup still use the original key.
-        if (text == legend.hiddenHint) return bridge.drawing(modifier) { }
+        if (text == legend?.hiddenHint) return bridge.drawing(modifier) { }
+        val main = text.isNotBlank() && text.equals(render.caption, ignoreCase = true)
+        val scale = if (main) render.nativeScale ?: 1f else 1f
+        if (legend == null && scale == 1f) return null
         val offset = when {
-            text.equals(render.caption, ignoreCase = true) -> legend.letterY
-            text.isNotBlank() && text == legend.hint -> WechatQwerty.HINT_Y
+            main -> legend?.letterY
+            text.isNotBlank() && text == legend?.hint -> WechatQwerty.HINT_Y
             else -> return null
         }
         var bounds: RectF? = null
-        val positioned = bridge.positioned(modifier) { bounds = bridge.bounds(it) }
+        val positioned = if (legend == null) modifier else bridge.positioned(modifier) { bounds = bridge.bounds(it) }
+        val local = RectF()
         return bridge.drawing(positioned) { scope ->
-            val cap = legend.cap
+            val cap = legend?.cap
             val node = bounds
-            if (cap == null || node == null) {
-                bridge.drawContent(scope)
-            } else {
-                val canvas = bridge.hostCanvas(scope)
-                val save = canvas.save()
-                try {
+            val canvas = bridge.hostCanvas(scope)
+            val save = canvas.save()
+            try {
+                if (cap != null && node != null && offset != null) {
                     canvas.translate(if (legend.hint == null) 0f else cap.centerX() - node.centerX(),
                         cap.centerY() + cap.height() * offset / 100f - node.centerY())
-                    bridge.drawContent(scope)
-                } finally { canvas.restoreToCount(save) }
-            }
+                }
+                if (scale != 1f) {
+                    bridge.drawBounds(scope, local)
+                    canvas.scale(scale, scale, local.centerX(), local.centerY())
+                }
+                bridge.drawContent(scope)
+            } finally { canvas.restoreToCount(save) }
         }
     }
 
@@ -80,6 +86,7 @@ internal object KeycapStyleHook {
         val style: KeycapStyle, val owner: View, val normal: Any?, val pressed: Any?,
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
+        val nativeScale = style.label?.nativeTextScale?.takeIf { caption.isNotBlank() }
         var nativeShift = false
         var compactShift = false
         var legend: Legend? = null
@@ -249,7 +256,7 @@ internal object KeycapStyleHook {
             val style = if (hiddenHint != null && arranged.label?.hint == hiddenHint)
                 arranged.copy(label = arranged.label.copy(hint = "")) else arranged
             val legend = if (hiddenHint != null) Legend(null, 0, hiddenHint)
-            else if ((stack || shortcutLabels) && style.label?.custom != true) {
+            else if ((stack || shortcutLabels) && (style.label == null || style.label.nativeTextScale != null)) {
                 (hint.get(source) as? String)?.takeIf { it.isNotBlank() }?.let {
                     // Native layouts retain their horizontal alignment and hint position.
                     Legend(if (stack) it else null, WechatQwerty.letterY(shortcutLabels))
@@ -414,7 +421,7 @@ internal object KeycapStyleHook {
                         val tint = label?.mode == KeycapText.AUTO || label?.mode == KeycapText.CUSTOM ||
                             label == null && (background == KeycapFill.SOLID || background == KeycapFill.IMAGE)
                         drawing.feedback(canvas, render.style.background, amount, color)
-                        if (!render.nativeShift && drawKeyLegend(canvas, bounds, label, render.caption, color,
+                        if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap)) {
                             tinted = true
                         } else if (render.compactShift || tint || label?.outline == true) {
