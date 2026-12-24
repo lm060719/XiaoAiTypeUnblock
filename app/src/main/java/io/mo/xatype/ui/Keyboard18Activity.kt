@@ -2,6 +2,7 @@ package io.mo.xatype.ui
 
 import android.graphics.Typeface
 import android.os.Bundle
+import io.mo.xatype.keyboard.KeyboardPositions
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -100,6 +101,7 @@ class Keyboard18Activity : SettingsActivity() {
         }
         settings.addView(enabled, LinearLayout.LayoutParams(-1, -2))
         val initialSettings = Keyboard18Store.snapshot(this)
+        val schemeRow = column()
         val doublePinyin = SwitchCompat(this).apply {
             text = "${keys.title}双拼"
             textSize = ShapeUiStyle.HEADING
@@ -109,16 +111,21 @@ class Keyboard18Activity : SettingsActivity() {
             setOnCheckedChangeListener { view, checked ->
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 val snapshot = Keyboard18Store.snapshot(this@Keyboard18Activity)
+                schemeRow.visibility = if (checked) View.VISIBLE else View.GONE
                 saveShuangpin(checked, ShuangpinScheme.resolve(snapshot.getString(Keyboard18Store.SCHEME)))
             }
         }
         settings.addView(doublePinyin, spaced())
         val schemes = ShuangpinScheme.entries
         fun selectedScheme() = ShuangpinScheme.resolve(Keyboard18Store.snapshot(this).getString(Keyboard18Store.SCHEME))
-        settings.addView(SettingsKit(this).choiceRow("${keys.title}双拼方案", R.drawable.ic_nav_keyboard, null,
+        schemeRow.addView(SettingsKit(this).choiceRow("${keys.title}双拼方案", R.drawable.ic_nav_keyboard, null,
             schemes.map { it.title }, { schemes.indexOf(selectedScheme()) }) { index ->
             if (schemes[index] != selectedScheme()) saveShuangpin(doublePinyin.isChecked, schemes[index])
         }, spaced())
+        schemeRow.visibility = if (doublePinyin.isChecked) View.VISIBLE else View.GONE
+        settings.addView(schemeRow)
+        val profile = if (keys == Keyboard14Keys) KeyboardPositions.GROUPED14 else KeyboardPositions.GROUPED18
+        settings.addView(SettingsKit(this).positionsRow(profile), spaced())
         body.addView(settings)
 
         body.addView(text("键盘预览", ShapeUiStyle.HEADING, strong = true), spaced())

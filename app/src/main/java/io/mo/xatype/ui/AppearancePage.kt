@@ -255,12 +255,22 @@ class AppearancePage(
         styleSwitch = toggle.switch
         kit.group(root, null, listOf(toggle.view))
 
-        kit.group(root, "配置", listOf(
+        kit.group(root, "主题与配置", listOf(
             optionRow(Option("深浅色配置", Focus.NONE,
                 { Summary((if (editingDark) "深色" else "浅色") +
                     if (prefs.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)) " · 跟随系统" else "") },
                 ::buildProfilePanel)),
             presetRow(),
+            kit.navRow("键盘主题", R.drawable.ic_nav_keyboard) {
+                if (officialAppearance()) {
+                    Toast.makeText(this, "请先切换到可编辑的外观预设", Toast.LENGTH_SHORT).show()
+                } else if (!styleSwitch.isChecked) {
+                    Toast.makeText(this, "请先启用键盘外观个性化", Toast.LENGTH_SHORT).show()
+                } else {
+                    openKeycapEditor.launch(Intent(activity, KeycapEditorActivity::class.java)
+                        .putExtra(AppearanceProfiles.EXTRA_DARK, editingDark))
+                }
+            },
             kit.navRow("主题商店", R.drawable.ic_nav_palette) {
                 activity.startActivity(Intent(activity, ThemeStoreActivity::class.java))
             },
@@ -312,6 +322,11 @@ class AppearancePage(
             }
         ))
 
+        val hints = FeatureCatalog.hideKeyHints
+        val hintToggle = kit.switchRow(hints.title, prefs.getBoolean(hints.key, false)) { checked ->
+            prefs.edit().putBoolean(hints.key, checked).apply()
+            onConfigChanged()
+        }.view
         section(root, "文字与可读性", listOf(
             colorOption("键盘文字与图标颜色", Focus.TEXT,
                 ConfigManager.KEY_TEXT_COLOR, null, "#FFFFFF",
@@ -327,20 +342,7 @@ class AppearancePage(
                         if (color == null) " · 自动" else "", color)
                 }
             }, ::buildScrimPanel)
-        ))
-
-        kit.group(root, "主题", listOf(
-            kit.navRow("键盘主题", R.drawable.ic_nav_keyboard, summary = "整盘底图、键帽、封面与试打") {
-                if (officialAppearance()) {
-                    Toast.makeText(this, "请先切换到可编辑的外观预设", Toast.LENGTH_SHORT).show()
-                } else if (!styleSwitch.isChecked) {
-                    Toast.makeText(this, "请先启用键盘外观个性化", Toast.LENGTH_SHORT).show()
-                } else {
-                    openKeycapEditor.launch(Intent(activity, KeycapEditorActivity::class.java)
-                        .putExtra(AppearanceProfiles.EXTRA_DARK, editingDark))
-                }
-            }
-        ))
+        ), firstRow = hintToggle)
 
         section(root, "按键提示与选择框", listOf(
             colorOption("提示与选择框背景色", Focus.KEY_POPUP,
@@ -966,8 +968,8 @@ class AppearancePage(
 
     // ------------------------------------------------------------- view kit
 
-    private fun section(root: LinearLayout, title: String, options: List<Option>) {
-        kit.group(root, title, options.map { optionRow(it) })
+    private fun section(root: LinearLayout, title: String, options: List<Option>, firstRow: View? = null) {
+        kit.group(root, title, listOfNotNull(firstRow) + options.map { optionRow(it) })
     }
 
     private fun optionRow(option: Option): View {

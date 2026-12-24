@@ -1,5 +1,6 @@
 package io.mo.xatype.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -42,7 +43,8 @@ class KeyboardPositionsActivity : SettingsActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         kit = SettingsKit(this)
-        profile = KeyboardPositions.entries.firstOrNull { it.name == savedInstanceState?.getString(STATE_PROFILE) }
+        val requested = savedInstanceState?.getString(STATE_PROFILE) ?: intent.getStringExtra(STATE_PROFILE)
+        profile = KeyboardPositions.entries.firstOrNull { it.name == requested }
             ?: KeyboardPositions.QWERTY
         selectedSlot = savedInstanceState?.getInt(STATE_SLOT, -1) ?: -1
 
@@ -208,7 +210,7 @@ class KeyboardPositionsActivity : SettingsActivity() {
             kit.choiceRow(
                 getString(R.string.key_positions_t9_sidebar_count_title),
                 R.drawable.ic_open_in_full,
-                getString(R.string.key_positions_t9_sidebar_count_summary),
+                null,
                 visibleLabels,
                 {
                     val saved = prefs.getInt(sidebar.countKey, Sidebar.DEFAULT_VISIBLE_COUNT)
@@ -415,9 +417,16 @@ class KeyboardPositionsActivity : SettingsActivity() {
     }
 
     private companion object {
-        const val STATE_PROFILE = "key_positions_profile"
         const val STATE_SLOT = "key_positions_slot"
         const val DISABLED_ALPHA = 0.5f
         const val NINE_SIDEBAR_WEIGHT = 65f
     }
 }
+
+private const val STATE_PROFILE = "key_positions_profile"
+
+internal fun SettingsKit.positionsRow(profile: KeyboardPositions? = null) =
+    navRow(context.getString(R.string.key_positions_title), R.drawable.ic_nav_keyboard) {
+        context.startActivity(Intent(context, KeyboardPositionsActivity::class.java)
+            .putExtra(STATE_PROFILE, profile?.name))
+    }

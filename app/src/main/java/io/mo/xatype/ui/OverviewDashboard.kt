@@ -103,12 +103,7 @@ private fun InfoLine(label: String, value: String) {
 internal fun enabledCounts(prefs: SharedPreferences): Map<Int, Int> {
     fun read(): Map<Int, Int> {
         val purify = FeatureCatalog.purifyGroups.sumOf { (_, features) -> features.count { prefs.getBoolean(it.key, false) } }
-        val keyboard = listOf(FeatureCatalog.keyboardShortcuts, FeatureCatalog.textEditPanel, FeatureCatalog.shortcutLabels,
-            FeatureCatalog.disableEnglishAutoSpace,
-            FeatureCatalog.disableEnglishPrediction, FeatureCatalog.inlinePinyin,
-            FeatureCatalog.keyboardHandwriting, FeatureCatalog.fuzzyPinyin, FeatureCatalog.emojiCandidates,
-            FeatureCatalog.hideKeyHints, FeatureCatalog.wechatQwerty, FeatureCatalog.qwertyNumberRow, FeatureCatalog.tabletQwerty, FeatureCatalog.landscapeSplit, FeatureCatalog.keyboardHeight, FeatureCatalog.matchExpandedCandidateTextSize, FeatureCatalog.toolbarHeight,
-            FeatureCatalog.bottomSpacing, FeatureCatalog.t9Shuangpin).count { prefs.getBoolean(it.key, false) }
+        val keyboard = FeatureCatalog.enabledCount(prefs, FeatureCatalog.keyboardSwitchFeatures)
         val haptics = if (ConfigManager.keyboardHapticsMode(prefs) == KeyboardHaptics.Mode.OFF) 0 else 1
         return mapOf(1 to purify, 2 to keyboard + haptics)
     }

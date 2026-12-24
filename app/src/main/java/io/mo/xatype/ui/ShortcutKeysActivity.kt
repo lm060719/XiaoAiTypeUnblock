@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.Button
@@ -47,11 +46,13 @@ internal object ShortcutMappings {
 class ShortcutKeysActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private lateinit var body: LinearLayout
+    private var changed = false
     private var selected = ShortcutKeyboard.QWERTY
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         kit = SettingsKit(this)
+        if (savedInstanceState?.getBoolean("edited") == true) markChanged()
         val style = ShapeUiStyle(this)
         selected = savedInstanceState?.getString(STATE_KEYBOARD)
             ?.let { name -> ShortcutKeyboard.entries.firstOrNull { it.name == name } } ?: ShortcutKeyboard.QWERTY
@@ -60,31 +61,47 @@ class ShortcutKeysActivity : SettingsActivity() {
             setBackgroundColor(kit.color(R.color.background_light))
         }
         val toolbar = Toolbar(this).apply {
-            title = "下滑快捷键"
+            title = "下滑快捷操作"
             setTitleTextColor(style.primary)
             setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
             navigationIcon?.setTint(style.primary)
             setNavigationContentDescription("返回")
             setNavigationOnClickListener { finish() }
-            FeatureCatalog.keyboardShortcuts.detail?.let { detail ->
-                menu.add("快捷键帮助").apply {
-                    setIcon(R.drawable.ic_info)
-                    icon?.setTint(style.primary)
-                    setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                    setOnMenuItemClickListener {
-                        InfoSheet.show(this@ShortcutKeysActivity, "下滑快捷键", detail)
-                        true
-                    }
-                }
-            }
         }
         root.addView(toolbar, LinearLayout.LayoutParams(-1, style.dp(ShapeUiStyle.BUTTON)))
-        body = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val side = kit.dimen(R.dimen.space_lg)
             setPadding(side, kit.dimen(R.dimen.space_sm), side, kit.dimen(R.dimen.space_xl))
         }
-        root.addView(NestedScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        val prefs = ConfigManager.getLocalPrefs(this)
+        val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val master = FeatureCatalog.keyboardShortcuts
+        val toggle = kit.switchRow("启用下滑快捷操作", prefs.getBoolean(master.key, false),
+            detail = master.detail) { checked ->
+            prefs.edit().putBoolean(master.key, checked).apply()
+            options.visibility = if (checked) View.VISIBLE else View.GONE
+            markChanged()
+        }
+        kit.group(content, null, listOf(toggle.view))
+        content.addView(options)
+        options.visibility = if (toggle.switch.isChecked) View.VISIBLE else View.GONE
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        options.addView(body)
+        val labels = FeatureCatalog.shortcutLabels
+        val controls = kit.shortcutLabelControls(::markChanged)
+        val showLabels = kit.switchRow(labels.title, prefs.getBoolean(labels.key, false)) { checked ->
+            prefs.edit().putBoolean(labels.key, checked).apply()
+            controls.visibility = if (checked) View.VISIBLE else View.GONE
+            markChanged()
+        }
+        controls.visibility = if (showLabels.switch.isChecked) View.VISIBLE else View.GONE
+        kit.group(options, "操作文字", listOf(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(showLabels.view)
+            addView(controls)
+        }))
+        root.addView(NestedScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val side = kit.dimen(R.dimen.space_lg)
@@ -100,6 +117,10 @@ class ShortcutKeysActivity : SettingsActivity() {
             setOnClickListener { button ->
                 button.isEnabled = false
                 ImeRestarter.restart(this@ShortcutKeysActivity) {
+                    if (it) {
+                        changed = false
+                        setResult(RESULT_CANCELED)
+                    }
                     if (!isDestroyed) button.isEnabled = true
                 }
             }
@@ -112,14 +133,20 @@ class ShortcutKeysActivity : SettingsActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("edited", changed)
         outState.putString(STATE_KEYBOARD, selected.name)
         super.onSaveInstanceState(outState)
+    }
+
+    private fun markChanged() {
+        changed = true
+        setResult(RESULT_OK)
     }
 
     private fun render() {
         body.removeAllViews()
         val keyboards = ShortcutKeyboard.entries
-        kit.group(body, null, listOf(kit.choiceRow("键盘布局", R.drawable.ic_nav_keyboard, null,
+        kit.group(body, "快捷键配置", listOf(kit.choiceRow("键盘布局", R.drawable.ic_nav_keyboard, null,
             keyboards.map { it.title }, { selected.ordinal }) { index ->
             if (selected != keyboards[index]) {
                 selected = keyboards[index]
@@ -152,6 +179,7 @@ class ShortcutKeysActivity : SettingsActivity() {
         kit.group(body, null, listOf(
             kit.navRow("恢复默认快捷键", R.drawable.ic_shape_restore) {
                 ShortcutMappings.reset(this, selected)
+                markChanged()
                 render()
             }
         )).apply {
@@ -218,6 +246,7 @@ class ShortcutKeysActivity : SettingsActivity() {
                     val updated = ShortcutMappings.load(this, keyboard).toMutableMap()
                     updated[key] = action
                     ShortcutMappings.save(this, keyboard, updated)
+                    markChanged()
                     render()
                 }
                 return@selection
@@ -225,6 +254,7 @@ class ShortcutKeysActivity : SettingsActivity() {
             val updated = mapping.toMutableMap()
             if (index == 0) updated.remove(key) else updated[key] = options[index]
             ShortcutMappings.save(this, selected, updated)
+            markChanged()
             render()
         }
     }

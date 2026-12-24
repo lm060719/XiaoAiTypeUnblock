@@ -157,6 +157,7 @@ internal class ShapeSettingsView(context: Context, private val actions: Actions)
         tables.addView(actionRow("恢复内置虎码", R.drawable.ic_shape_restore, action = actions.restore))
 
         val rules = group(body, "输入规则")
+        rules.addView(SettingsKit(context).positionsRow(io.mo.xatype.keyboard.KeyboardPositions.QWERTY))
         rules.addView(codeLengthSlot)
         rules.addView(toggleRow("唯一候选自动上屏", "达到最大码长，且只有一个候选时提交", ShapeStore.AUTO_COMMIT))
         rules.addView(toggleRow("满码顶屏", "继续输入时提交首选，再开始下一组编码", ShapeStore.OVERFLOW))

@@ -19,7 +19,6 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -43,12 +42,8 @@ import io.mo.xatype.R
 import io.mo.xatype.compat.AdaptationStatus
 import io.mo.xatype.compat.RepairRequest
 import io.mo.xatype.config.ConfigManager
-import io.mo.xatype.keyboard.KeyboardHaptics
-import io.mo.xatype.keyboard.T9ShuangpinScheme
-import io.mo.xatype.keyboard.PredictionMode
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.roundToInt
 
 class MainActivity : SettingsActivity() {
 
@@ -95,7 +90,14 @@ class MainActivity : SettingsActivity() {
     private lateinit var statusDesc: TextView
     private lateinit var updater: AppUpdater
     private lateinit var updateValue: TextView
+    private val categoryValues = mutableMapOf<KeyboardCategory, TextView>()
     private var splashShowing = false
+
+    private val openKeyboardCategory = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (it.resultCode == RESULT_OK) markRestartNeeded()
+    }
 
     private val backToHome = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = selectTab(TAB_HOME)
@@ -173,6 +175,7 @@ class MainActivity : SettingsActivity() {
         // Reports arrive whenever the input method restarts.
         reports.registerOnSharedPreferenceChangeListener(reportListener)
         checkModuleUpdate()
+        refreshKeyboardSummaries()
         updater.onResume()
     }
 
@@ -572,19 +575,24 @@ class MainActivity : SettingsActivity() {
 
     private fun buildHomeSettings(root: LinearLayout) {
         val launcherAlias = ComponentName(this, "$packageName.ui.LauncherAlias")
-        kit.group(root, "模块设置", listOfNotNull(
+        kit.group(root, "运行与维护", listOfNotNull(
             if (kit.miuiX) kit.navRow("重启输入法", R.drawable.ic_restart) { restartInputMethod() }
                 .also { restartButtons += it } else null,
             kit.switchRow("自动修复旧版模块缓存", prefs.getBoolean(ModuleReload.KEY, false),
-                iconRes = if (kit.miuiX) R.drawable.ic_restart else null,
-                summary = "优先使用 Root，框架拒绝时使用本机无线调试。修复后重启输入法和剪贴板") { enabled ->
+                iconRes = if (kit.miuiX) R.drawable.ic_restart else null) { enabled ->
                 prefs.edit().putBoolean(ModuleReload.KEY, enabled).apply()
                 checkModuleUpdate()
             }.view,
             if (Build.VERSION.SDK_INT >= 30) kit.navRow("本机无线调试配对", R.drawable.ic_restart,
-                summary = if (LocalDebug.paired(this)) "已配对 · 管理连接端口或删除密钥" else "使用手机系统配对码，无需电脑") {
+                value = kit.rowValue(if (LocalDebug.paired(this)) "已配对" else "未配对")) {
                 showLocalPairing(kit)
             } else null,
+            kit.navRow("输入法与外观诊断", R.drawable.ic_bug) {
+                startActivity(Intent(this, io.mo.xatype.diagnostics.DiagnosticsActivity::class.java))
+            }
+        ))
+
+        kit.group(root, "应用外观与行为", listOfNotNull(
             kit.choiceRow("界面风格", R.drawable.ic_nav_palette, "选择应用的界面风格",
                 listOf("Miuix", "原版"), { if (MiuiXStyle.enabled(this)) 0 else 1 }) { index ->
                 if ((index == 0) != kit.miuiX) {
@@ -592,11 +600,11 @@ class MainActivity : SettingsActivity() {
                     recreate()
                 }
             },
-            if (kit.miuiX) kit.navRow("主题设置", R.drawable.ic_nav_palette, summary = "颜色、导航栏和返回手势") {
+            if (kit.miuiX) kit.navRow("主题设置", R.drawable.ic_nav_palette) {
                 startActivity(Intent(this, ManagerThemeActivity::class.java))
             } else null,
             kit.switchRow("启动动画", prefs.getBoolean(ConfigManager.KEY_SPLASH_ANIMATION, true),
-                iconRes = if (kit.miuiX) R.drawable.ic_open_in_full else null, summary = "打开设置时播放启动动画") { checked ->
+                iconRes = if (kit.miuiX) R.drawable.ic_open_in_full else null) { checked ->
                 prefs.edit().putBoolean(ConfigManager.KEY_SPLASH_ANIMATION, checked).apply()
             }.view,
             // Component state, not a preference: the launcher reads it directly.
@@ -616,10 +624,7 @@ class MainActivity : SettingsActivity() {
                     if (hide) "已隐藏桌面图标，可在 LSPosed 管理器的模块列表中进入" else "已恢复桌面图标",
                     Toast.LENGTH_SHORT
                 ).show()
-            }.view,
-            kit.navRow("输入法与外观诊断", R.drawable.ic_bug) {
-                startActivity(Intent(this, io.mo.xatype.diagnostics.DiagnosticsActivity::class.java))
-            }
+            }.view
         ))
 
         updateValue = kit.rowValue("")
@@ -629,7 +634,7 @@ class MainActivity : SettingsActivity() {
                 if (available != null) updater.show(available) else updater.check(manual = true)
             },
             kit.switchRow("打开设置时自动检查更新", updater.autoCheck,
-                iconRes = if (kit.miuiX) R.drawable.ic_shape_restore else null, summary = "在应用启动后检查是否有新版本") { checked ->
+                iconRes = if (kit.miuiX) R.drawable.ic_shape_restore else null) { checked ->
                 updater.autoCheck = checked
                 if (checked) updater.maybeAutoCheck()
             }.view
@@ -768,345 +773,65 @@ class MainActivity : SettingsActivity() {
     // --------------------------------------------------------- keyboard
 
     private fun buildKeyboard(root: LinearLayout) {
-        // Key shortcuts are independent of experimental keyboards and appearance.
-        kit.group(root, "输入增强", listOf(
-            featureSwitch(FeatureCatalog.keyboardShortcuts).view,
-            kit.choiceRow("长按删除速度", R.drawable.ic_nav_keyboard, null,
-                listOf("慢", "默认", "快"), { prefs.getInt(ConfigManager.KEY_DELETE_SPEED, 1).coerceIn(0, 2) }) {
-                prefs.edit().putInt(ConfigManager.KEY_DELETE_SPEED, it).apply()
-            },
-            featureSwitch(FeatureCatalog.backspaceSwipeClear).view,
-            featureSwitch(FeatureCatalog.textEditPanel).view,
-            kit.navRow("自定义快捷键", R.drawable.ic_nav_keyboard) {
-                startActivity(Intent(this, ShortcutKeysActivity::class.java))
-            },
-            shortcutLabelRow(),
-            kit.navRow("个人字典", R.drawable.ic_text_fields) {
-                startActivity(Intent(this, PersonalDictionaryActivity::class.java))
-            },
-            handwritingRow(),
-            featureSwitch(FeatureCatalog.disableEnglishAutoSpace).view,
-            featureSwitch(FeatureCatalog.disableEnglishPrediction).view,
-            featureSwitch(FeatureCatalog.inlinePinyin).view,
-            featureSwitch(FeatureCatalog.fuzzyPinyin).view,
-            featureSwitch(FeatureCatalog.emojiCandidates).view,
-            predictionModeRow()
+        fun category(page: KeyboardCategory): View {
+            val value = kit.rowValue("")
+            categoryValues[page] = value
+            return kit.navRow(page.title, R.drawable.ic_nav_keyboard, value = value) {
+                openKeyboardCategory.launch(Intent(this, KeyboardCategoryActivity::class.java)
+                    .putExtra(KeyboardCategoryActivity.EXTRA_CATEGORY, page.name))
+            }
+        }
+
+        kit.group(root, "输入与编辑", listOf(
+            category(KeyboardCategory.BEHAVIOR),
+            category(KeyboardCategory.SHORTCUTS),
+            category(KeyboardCategory.CLIPBOARD)
         ), first = true)
 
-        kit.group(root, "按键反馈", listOf(keyboardHapticsRow()))
-
-        kit.group(root, "尺寸与布局", listOf(
-            kit.navRow(getString(R.string.key_positions_title), R.drawable.ic_nav_keyboard) {
-                startActivity(Intent(this, KeyboardPositionsActivity::class.java))
-            },
-            featureSwitch(FeatureCatalog.hideKeyHints).view,
-            featureSwitch(FeatureCatalog.wechatQwerty).view,
-            featureSwitch(FeatureCatalog.qwertyNumberRow).view,
-            featureSwitch(FeatureCatalog.tabletQwerty).view,
-            featureSwitch(FeatureCatalog.landscapeSplit).view,
-            featureSwitch(FeatureCatalog.keyboardHeight).view,
-            featureSwitch(FeatureCatalog.matchExpandedCandidateTextSize).view,
-            toolbarHeightRow(),
-            bottomSpacingRow()
+        kit.group(root, "布局与手感", listOf(
+            category(KeyboardCategory.LAYOUT),
+            category(KeyboardCategory.HEIGHT),
+            category(KeyboardCategory.HAPTICS)
         ))
 
         kit.group(root, "输入方案", listOf(
-            featureSwitch(FeatureCatalog.t9Shuangpin).view,
-            t9ShuangpinSchemeRow(),
-            kit.navRow("形码输入", R.drawable.ic_text_fields) {
-                startActivity(Intent(this, ShapeInputActivity::class.java))
-            },
-            kit.navRow("18 键键盘", R.drawable.ic_nav_keyboard) {
-                startActivity(Intent(this, Keyboard18Activity::class.java))
-            },
+            category(KeyboardCategory.T9),
             kit.navRow("14 键键盘", R.drawable.ic_nav_keyboard) {
                 startActivity(Intent(this, Keyboard18Activity::class.java)
                     .putExtra(Keyboard18Activity.EXTRA_LAYOUT, Keyboard18Activity.LAYOUT_14))
             },
+            kit.navRow("18 键键盘", R.drawable.ic_nav_keyboard) {
+                startActivity(Intent(this, Keyboard18Activity::class.java))
+            },
+            kit.navRow("形码输入", R.drawable.ic_text_fields) {
+                startActivity(Intent(this, ShapeInputActivity::class.java))
+            },
+            category(KeyboardCategory.HANDWRITING)
+        ))
+
+        kit.group(root, "词库管理", listOf(
+            kit.navRow("个人字典", R.drawable.ic_text_fields) {
+                startActivity(Intent(this, PersonalDictionaryActivity::class.java))
+            },
             kit.navRow("在线词库", R.drawable.ic_shape_import) {
                 startActivity(Intent(this, OnlineDictActivity::class.java))
             },
-            kit.navRow("记忆词库迁移", R.drawable.ic_shape_import, summary = "查看小爱词库，或从微信、搜狗、豆包、百度、讯飞和手心导入") {
+            kit.navRow("记忆词库迁移", R.drawable.ic_shape_import) {
                 startActivity(Intent(this, DictionaryMigrationActivity::class.java))
             }
         ))
     }
 
-    private fun keyboardHapticsRow(): View {
-        val modes = KeyboardHaptics.Mode.entries
-        fun selected() = ConfigManager.keyboardHapticsMode(prefs)
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(settingSlider("振动强度", KeyboardHaptics.AMPLITUDE_RANGE,
-                prefs.getInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE),
-                "单次按键振动的马达振幅", { "${(it * 100 + 127) / 255}%" }, tickStep = 51,
-                onCommit = { previewKeyboardHaptics() }) {
-                prefs.edit().putInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, it).apply()
-            })
-            addView(settingSlider("振动时长", KeyboardHaptics.DURATION_RANGE_MS,
-                prefs.getInt(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS),
-                "单次按键振动的持续时间", { "$it ms" }, tickStep = 5,
-                onCommit = { previewKeyboardHaptics() }) {
-                prefs.edit().putInt(ConfigManager.KEY_HAPTIC_DURATION, it).apply()
-            })
-            addView(kit.navRow("试振", R.drawable.ic_nav_keyboard) { previewKeyboardHaptics(showUnavailable = true) })
-        }
-        val panel = HapticControlsPanel(this, selected() == KeyboardHaptics.Mode.ONE_SHOT).apply {
-            addView(controls, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        val choice = kit.choiceRow("振动加强", R.drawable.ic_nav_keyboard, null,
-            modes.map { it.title }, { selected().ordinal }) { index ->
-            val previous = selected()
-            val next = modes[index]
-            if (next != previous) {
-                prefs.edit().putString(ConfigManager.KEY_KEYBOARD_HAPTICS_MODE, next.name).apply()
-                panel.setExpanded(next == KeyboardHaptics.Mode.ONE_SHOT)
-                if (previous == KeyboardHaptics.Mode.NATIVE_200 || next == KeyboardHaptics.Mode.NATIVE_200) {
-                    markRestartNeeded()
-                }
-            }
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(choice)
-            addView(panel)
-        }
+    private fun refreshKeyboardSummaries() {
+        val summaries = KeyboardSummaries(prefs)
+        categoryValues.forEach { (page, value) -> value.text = summaries.forPage(page) }
     }
 
-    /** The controls keep their natural height while their visible area expands. */
-    private class HapticControlsPanel(context: Context, private var expanded: Boolean) : FrameLayout(context) {
-        private var progress = if (expanded) 1f else 0f
-        private val spring = SpringAnimator(SpringAnimator.STANDARD_STIFFNESS, SpringAnimator.STANDARD_DAMPING,
-            precision = 0.005f, onUpdate = ::showProgress).apply {
-            onEnd = { if (!expanded) visibility = View.GONE }
+    private fun featureSwitch(feature: Feature) =
+        kit.switchRow(feature.title, prefs.getBoolean(feature.key, false), detail = feature.detail) { checked ->
+            prefs.edit().putBoolean(feature.key, checked).apply()
+            markRestartNeeded()
         }
-
-        init {
-            visibility = if (expanded) View.VISIBLE else View.GONE
-        }
-
-        fun setExpanded(next: Boolean) {
-            if (expanded == next) return
-            expanded = next
-            if (next) {
-                alpha = progress
-                visibility = View.VISIBLE
-            }
-            importantForAccessibility = if (next) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-                else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            spring.start(progress, if (next) 1f else 0f)
-        }
-
-        private fun showProgress(value: Float) {
-            progress = value.coerceIn(0f, 1f)
-            alpha = progress
-            requestLayout()
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            if (progress < 1f) {
-                setMeasuredDimension(measuredWidthAndState,
-                    resolveSize((measuredHeight * progress).roundToInt(), heightMeasureSpec))
-            }
-        }
-
-        override fun onDetachedFromWindow() {
-            spring.stop()
-            showProgress(if (expanded) 1f else 0f)
-            visibility = if (expanded) View.VISIBLE else View.GONE
-            super.onDetachedFromWindow()
-        }
-    }
-
-    private fun previewKeyboardHaptics(showUnavailable: Boolean = false) {
-        val played = runCatching {
-            KeyboardHaptics.playOneShot(this,
-                prefs.getInt(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE),
-                prefs.getInt(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS))
-        }.getOrDefault(false)
-        if (!played && showUnavailable) Toast.makeText(this, "当前设备无法试振", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun predictionModeRow(): View {
-        val modes = PredictionMode.entries
-        fun selected() = PredictionMode.resolve(prefs.getString(ConfigManager.KEY_PREDICTION_MODE, null))
-        return kit.choiceRow("上屏后联想", R.drawable.ic_text_fields, "选择文字上屏后的联想方式",
-            modes.map { it.title }, { selected().ordinal }) { index ->
-            if (modes[index] != selected()) {
-                prefs.edit().putString(ConfigManager.KEY_PREDICTION_MODE, modes[index].name).apply()
-                markRestartNeeded()
-            }
-        }
-    }
-
-    private fun t9ShuangpinSchemeRow(): View {
-        val schemes = T9ShuangpinScheme.entries
-        fun selected() = T9ShuangpinScheme.resolve(
-            prefs.getString(ConfigManager.KEY_T9_SHUANGPIN_SCHEME, null))
-        return kit.choiceRow("九键双拼方案", R.drawable.ic_nav_keyboard, "选择九键键盘使用的双拼方案",
-            schemes.map { it.title }, { schemes.indexOf(selected()) }) { index ->
-            val scheme = schemes[index]
-            if (scheme != selected()) {
-                prefs.edit().putString(ConfigManager.KEY_T9_SHUANGPIN_SCHEME, scheme.name).apply()
-                markRestartNeeded()
-            }
-        }
-    }
-
-    private fun toolbarHeightRow(): View {
-        val range = ConfigManager.TOOLBAR_HEIGHT_RANGE
-        return featureControls(FeatureCatalog.toolbarHeight,
-            settingSlider("高度", range,
-                prefs.getInt(ConfigManager.KEY_TOOLBAR_HEIGHT, ConfigManager.TOOLBAR_HEIGHT_DEFAULT),
-                "顶部功能栏高度（dp）", { "$it dp" }, tickStep = 4) {
-                prefs.edit().putInt(ConfigManager.KEY_TOOLBAR_HEIGHT, it).apply()
-            }
-        )
-    }
-
-    private fun bottomSpacingRow(): View =
-        featureControls(FeatureCatalog.bottomSpacing,
-            settingSlider("间距", 0..100, prefs.getInt(ConfigManager.KEY_BOTTOM_SPACING, 0),
-                "键盘底部间距（dp）", { "$it dp" }, tickStep = 10) {
-                prefs.edit().putInt(ConfigManager.KEY_BOTTOM_SPACING, it).apply()
-            }
-        )
-
-    private fun featureSwitch(feature: Feature, onChange: ((Boolean) -> Unit)? = null) =
-        prefSwitch(feature.key, feature.title, feature.detail, onChange = onChange)
-
-    private fun featureControls(feature: Feature, vararg controls: View): View {
-        val children = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            controls.forEach { addView(it) }
-        }
-        val toggle = featureSwitch(feature) { checked ->
-            children.visibility = if (checked) View.VISIBLE else View.GONE
-        }
-        children.visibility = if (toggle.switch.isChecked) View.VISIBLE else View.GONE
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(toggle.view)
-            addView(children)
-        }
-    }
-
-    private val editShortcutLabel = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == RESULT_OK) markRestartNeeded()
-    }
-
-    private fun shortcutLabelRow(): View = featureControls(FeatureCatalog.shortcutLabels,
-        kit.navRow("按键文字", R.drawable.ic_text_fields) {
-            editShortcutLabel.launch(Intent(this, ShortcutLabelActivity::class.java))
-        }
-    )
-
-    private fun handwritingRow(): View = featureControls(FeatureCatalog.keyboardHandwriting,
-        settingSlider("上滑起笔距离", ConfigManager.HANDWRITING_UP_DISTANCE_RANGE,
-            prefs.getInt(ConfigManager.KEY_HANDWRITING_UP_DISTANCE, ConfigManager.HANDWRITING_UP_DISTANCE_DEFAULT),
-            "上滑起笔距离（dp）", { "$it dp" }) { distance ->
-            prefs.edit().putInt(ConfigManager.KEY_HANDWRITING_UP_DISTANCE, distance).apply()
-        },
-        settingSlider("左右起笔距离", ConfigManager.HANDWRITING_SIDE_DISTANCE_RANGE,
-            prefs.getInt(ConfigManager.KEY_HANDWRITING_SIDE_DISTANCE, ConfigManager.HANDWRITING_SIDE_DISTANCE_DEFAULT),
-            "左右起笔距离（dp）", { "$it dp" }) { distance ->
-            prefs.edit().putInt(ConfigManager.KEY_HANDWRITING_SIDE_DISTANCE, distance).apply()
-        }
-    )
-
-    private fun settingSlider(
-        title: String,
-        range: IntRange,
-        initial: Int,
-        description: String,
-        format: (Int) -> String,
-        tickStep: Int = 8,
-        onCommit: () -> Unit = ::markRestartNeeded,
-        save: (Int) -> Unit
-    ): View {
-        if (kit.miuiX) {
-            var lastTick = (initial.coerceIn(range) - range.first) / tickStep
-            return settingsSliderView(this, title, range, initial, format, description, onCommit) { value ->
-                save(value)
-                val tick = (value - range.first) / tickStep
-                if (tick != lastTick) SettingsKit.tickHaptic(window.decorView)
-                lastTick = tick
-            }.apply {
-                val side = kit.dimen(R.dimen.settings_row_padding)
-                setPadding(side, 0, side, 0)
-            }
-        }
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val pad = kit.dimen(R.dimen.settings_row_padding)
-            setPadding(pad, kit.dimen(R.dimen.space_sm), pad, 0)
-        }
-        head.addView(kit.label(title, 14f, R.color.text_primary),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val currentValue = format(initial.coerceIn(range))
-        val value = kit.rowValue(currentValue)
-        head.addView(value)
-        column.addView(head)
-        val seek = kit.seekBar(range.last - range.first,
-            (initial - range.first).coerceIn(0, range.last - range.first), description)
-        ViewCompat.setStateDescription(seek, currentValue)
-        head.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val pad = kit.dimen(R.dimen.settings_row_padding)
-            setPadding(pad - kit.dp(8), 0, pad, 0)
-        }
-        body.addView(seek, LinearLayout.LayoutParams(0, kit.dimen(R.dimen.settings_touch_height), 1f))
-        column.addView(body)
-        var lastTick = seek.progress / tickStep
-        var trackingTouch = false
-        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                val current = range.first + progress
-                val formatted = format(current)
-                value.text = formatted
-                ViewCompat.setStateDescription(seekBar, formatted)
-                if (!fromUser) return
-                save(current)
-                if (!trackingTouch) onCommit()
-                if (progress / tickStep != lastTick) {
-                    lastTick = progress / tickStep
-                    SettingsKit.tickHaptic(seekBar)
-                }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar) {
-                trackingTouch = true
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar) {
-                trackingTouch = false
-                onCommit()
-            }
-        })
-        return column
-    }
-
-    /** A switch bound to a boolean preference that defaults to off. */
-    private fun prefSwitch(
-        key: String,
-        title: String,
-        detail: SettingsKit.Detail? = null,
-        needsRestart: Boolean = true,
-        icon: Int? = null,
-        onChange: ((Boolean) -> Unit)? = null
-    ): SettingsKit.SwitchRow = kit.switchRow(title, prefs.getBoolean(key, false),
-        iconRes = if (kit.miuiX) icon else null, detail = detail) { checked ->
-        prefs.edit().putBoolean(key, checked).apply()
-        if (key == ConfigManager.KEY_SCREENSHOT_CLIPBOARD) {
-            contentResolver.notifyChange(ConfigManager.SCREENSHOT_CONFIG_URI, null)
-        }
-        onChange?.invoke(checked)
-        if (needsRestart && key != ConfigManager.KEY_SCREENSHOT_CLIPBOARD) markRestartNeeded()
-    }
 
     private companion object {
         const val STATE_TEST_OPEN = "miui_keyboard_test_open"

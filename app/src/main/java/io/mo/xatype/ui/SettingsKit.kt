@@ -210,7 +210,7 @@ internal class SettingsKit(val context: Context) {
         addLeading(row, iconRes)
         row.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         row.isFocusable = false
-        row.addView(rowText(title, summary ?: detail?.about).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS },
+        row.addView(rowText(title, summary).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val target = dimen(R.dimen.settings_touch_height)
         detail?.let { row.addView(infoButton(title, it), LinearLayout.LayoutParams(target, target)) }
@@ -241,7 +241,7 @@ internal class SettingsKit(val context: Context) {
     ): LinearLayout {
         val row = row()
         addLeading(row, iconRes)
-        row.addView(rowText(title, summary ?: detail?.about), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(rowText(title, summary), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         value?.let { row.addView(it) }
         val target = dimen(R.dimen.settings_touch_height)
         detail?.let { row.addView(infoButton(title, it), LinearLayout.LayoutParams(target, target)) }

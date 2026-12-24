@@ -4,7 +4,7 @@
     <string name="keyboard_test_hint">键盘测试</string>
     <string name="keyboard_test_clear">清空</string>
     <string name="restart_to_apply">重启输入法以应用更改</string>
-    <string name="key_positions_title">自定义按键位置</string>
+    <string name="key_positions_title">自定义键位</string>
     <string name="key_positions_back">返回</string>
     <string name="key_positions_layout">键盘布局</string>
     <string name="key_positions_instructions">依次点选两个按键交换位置。上滑和下滑快捷动作留在原键位。</string>
@@ -15,7 +15,6 @@
     <string name="key_positions_t9_sidebar_dialog_message">直接输入想在左侧显示的符号，无需分隔符，最多 20 个。留空将恢复默认。</string>
     <string name="key_positions_t9_sidebar_reset">恢复默认</string>
     <string name="key_positions_t9_sidebar_count_title">同屏显示数量</string>
-    <string name="key_positions_t9_sidebar_count_summary">在左侧符号栏内同时显示的符号个数</string>
     <string name="key_positions_reset">恢复当前布局默认位置</string>
     <string name="key_positions_apply">重启输入法并应用</string>
     <string name="app_name">超级小爱输入法净化</string>
