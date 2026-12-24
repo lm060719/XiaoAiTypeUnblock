@@ -52,9 +52,19 @@ class HostEngine @JvmOverloads constructor(
         resultProbe.map { value -> fieldWithValue(probe, value!!) }
     }
     private val rawField = fieldWithValue(composing("composing-raw-probe", "composing-display-probe"), "composing-raw-probe")
+    private val candidateProbe = candidate("cand-text-probe", "cand-note-probe", 987654, "cand-display-probe")
+    private val candidateTextField = fieldWithValue(candidateProbe, "cand-text-probe")
+    private val candidateNoteField = fieldWithValue(candidateProbe, "cand-note-probe")
+    private val candidateFreqField = fieldWithValue(candidateProbe, 987654)
+    private val candidateSourceField = fieldWithValue(candidateProbe, systemSource)
 
     fun candidate(text: String, annotation: String?, frequency: Int, display: String?): Any =
         candidateConstructor.newInstance(text, annotation, frequency, systemSource, display)
+
+    fun candidateTextOf(candidate: Any): String = candidateTextField.get(candidate) as String
+    fun candidateAnnotationOf(candidate: Any): String? = candidateNoteField.get(candidate) as? String
+    fun candidateFrequencyOf(candidate: Any): Int = candidateFreqField.getInt(candidate)
+    fun candidateIsSystem(candidate: Any): Boolean = candidateSourceField.get(candidate) === systemSource
 
     fun result(consumed: Boolean, composing: String, candidates: List<Any>, commit: String?, accepted: String?): Any =
         resultConstructor.newInstance(*arrayOf<Any?>(consumed, composing, candidates, commit, 0, emptyList<Any>(), accepted)

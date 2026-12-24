@@ -65,6 +65,7 @@ object ConfigManager {
     val HANDWRITING_SIDE_DISTANCE_RANGE get() = ConfigSchema.HANDWRITING_SIDE_DISTANCE_RANGE
     const val KEY_T9_SHUANGPIN = "pref_t9_shuangpin"
     const val KEY_DELETE_SPEED = "pref_delete_speed"
+    const val KEY_BACKSPACE_SWIPE_CLEAR = "pref_backspace_swipe_clear"
     const val KEY_DISABLE_ENGLISH_AUTO_SPACE = "pref_disable_english_auto_space"
     const val KEY_DISABLE_ENGLISH_PREDICTION = "pref_disable_english_prediction"
     const val KEY_INLINE_PINYIN = "pref_inline_pinyin"
@@ -419,6 +420,7 @@ object ConfigManager {
     fun isT9ShuangpinEnabled() = bool(KEY_T9_SHUANGPIN)
     fun getT9ShuangpinScheme() = string(KEY_T9_SHUANGPIN_SCHEME)
     fun getDeleteSpeed() = int(KEY_DELETE_SPEED)
+    fun isBackspaceSwipeClearEnabled() = bool(KEY_BACKSPACE_SWIPE_CLEAR)
     fun isEnglishAutoSpaceDisabled() = bool(KEY_DISABLE_ENGLISH_AUTO_SPACE)
     fun isEnglishPredictionDisabled() = bool(KEY_DISABLE_ENGLISH_PREDICTION)
     fun isInlinePinyinEnabled() = bool(KEY_INLINE_PINYIN)

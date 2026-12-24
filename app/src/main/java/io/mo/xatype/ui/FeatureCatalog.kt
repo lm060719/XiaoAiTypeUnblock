@@ -55,6 +55,12 @@ internal object FeatureCatalog {
     /** Hint text drawn on the same keys that carry the swipe action. */
     val shortcutLabels = Feature(ConfigManager.KEY_SHORTCUT_LABELS, "在按键上显示操作文字")
 
+    val backspaceSwipeClear = Feature(
+        ConfigManager.KEY_BACKSPACE_SWIPE_CLEAR,
+        "左滑退格键清空输入",
+        Detail("组词状态下按住退格键向左滑动，轻震后松手直接清空当前候选区域的全部未上屏输入；无组词时保持退格键原行为。")
+    )
+
     val textEditPanel = Feature(
         ConfigManager.KEY_TEXT_EDIT_PANEL,
         "文字编辑面板",

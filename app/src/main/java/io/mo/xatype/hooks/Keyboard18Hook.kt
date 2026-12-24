@@ -221,6 +221,15 @@ object Keyboard18Hook {
                     val sp = device.getSharedPreferences("keyboard18_frequency", Context.MODE_PRIVATE)
                     val compositions = Keyboard18CompositionStore(
                         device.getSharedPreferences("keyboard18_compositions", Context.MODE_PRIVATE))
+                    val nativeEngine = runCatching { chain.proceed() }
+                        .onFailure { XposedUtils.logWarn(module, "Native PINYIN advisor unavailable: ${it.javaClass.simpleName}") }
+                        .getOrNull()
+                        ?.let(io.mo.xatype.keyboard.EmojiHostBridge::unwrap)
+                    val advisor = nativeEngine?.let {
+                        bridge.NativeAdvisor(it) { failure ->
+                            XposedUtils.logError(module, "Grouped-key native advisor failed; falling back to offline", failure)
+                        }
+                    }
                     val engine = Keyboard18Engine(config.dictionary,
                         frequency = { text -> sp.getInt(text, 0) },
                         learn = { text ->
@@ -228,12 +237,14 @@ object Keyboard18Hook {
                                 .putInt(text, (sp.getInt(text, 0) + 1).coerceAtMost(10_000)).apply()
                         },
                         compositionCandidates = compositions::candidates,
-                        recordComposition = compositions::record)
+                        recordComposition = compositions::record,
+                        nativeCandidates = { queries -> advisor?.query(queries).orEmpty() },
+                        onNativeSelect = { query, index -> advisor?.select(query, index) })
                     val first = AtomicBoolean(false)
                     report(context, config.settings, "${grouped.title}离线引擎已接入，等待输入")
-                    bridge.create(engine, context) {
+                    bridge.create(engine, context, {
                         if (first.compareAndSet(false, true)) report(context, config.settings, "已收到${grouped.title}输入（未做运行验收）")
-                    }
+                    }, nativeEngine)
                 }.onSuccess { if (engineRequest === request) active = config }
                     .onFailure {
                         XposedUtils.logError(module, "Grouped-key engine creation failed", it)

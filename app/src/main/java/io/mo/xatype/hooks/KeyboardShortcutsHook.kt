@@ -260,10 +260,34 @@ object KeyboardShortcutsHook {
         fun swipeEnabled() =
             supported == true && ConfigManager.isKeyboardShortcutsEnabled() &&
                 service?.let { KeyboardSelectionHook.selected(it) in shortcutKeyboards } == true
+        val serviceScope = if (coroutines != null) runCatching { hostService.imeMethod("getServiceScope") }.getOrNull() else null
+        fun hasPendingInput(): Boolean {
+            val ime = service ?: return false
+            val target = callbackGetter?.let { runCatching { it.invoke(ime) }.getOrNull() } ?: return false
+            return runCatching { actions.hasPending(target) }.getOrDefault(false)
+        }
+        fun clearPendingInput() {
+            val ime = service ?: return
+            val target = callbackGetter?.let { runCatching { it.invoke(ime) }.getOrNull() } ?: return
+            runCatching {
+                if (!actions.hasPending(target)) return
+                if (coroutines == null) {
+                    actions.cancelInput(target)
+                } else {
+                    val ctx = serviceScope?.invoke(ime)?.let(coroutines::scopeContext) ?: return
+                    actions.cancelInput(coroutines, ctx, target) { result ->
+                        result.exceptionOrNull()?.let { XposedUtils.logError(module, "Backspace swipe clear failed", it) }
+                    }
+                }
+            }.onFailure { XposedUtils.logError(module, "Backspace swipe clear failed", it) }
+        }
         swipe = ShortcutSwipeHostHook(floating = ::floating, enabled = ::swipeEnabled,
             layout = ::visibleLayout, geometry = {
                 handwriting != null && supported == true && ConfigManager.isKeyboardHandwritingEnabled()
-            }, suppress = { handwriting?.suppressing == true })
+            }, suppress = { handwriting?.suppressing == true },
+            backspaceSwipe = { supported == true && ConfigManager.isBackspaceSwipeClearEnabled() },
+            hasPendingInput = ::hasPendingInput,
+            onBackspaceClear = ::clearPendingInput)
         swipe!!.install(module, loader)
         runCatching {
             KeycapStyleHook.install(module, loader, ::swipeEnabled) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }

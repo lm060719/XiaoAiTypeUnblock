@@ -114,6 +114,7 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_QWERTY_NUMBER_ROW, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
+        add(Bool(ConfigManager.KEY_BACKSPACE_SWIPE_CLEAR, false))
         add(Bool(ConfigManager.KEY_TEXT_EDIT_PANEL, false))
         add(Bool(ConfigManager.KEY_DISABLE_ANTI_MISTOUCH, false))
         add(Bool(ConfigManager.KEY_NATIVE_VIBRATION_LIMIT, false))

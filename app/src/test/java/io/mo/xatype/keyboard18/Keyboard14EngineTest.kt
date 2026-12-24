@@ -78,6 +78,81 @@ class Keyboard14EngineTest {
         assertTrue(engine.candidates.take(3).any { it.text == "你好" })
     }
 
+    @Test fun `native reading locks the original double pinyin syllables`() {
+        val dict = File(asset).inputStream().use {
+            Keyboard18Dictionary.read(it, ShuangpinScheme.XIAOHE, Keyboard14Keys)
+        }
+        val engine = Keyboard18Engine(dict, nativeCandidates = { queries ->
+            if ("ni'hao" in queries) listOf(
+                NativePinyinCandidate("倪好", "ni'hao", "ni'hao", 0, 5000, userSource = true, rank = 0)
+            ) else emptyList()
+        })
+        val original = taps("nihc")
+        engine.inputText(original)
+        assertTrue(engine.choosePinyin(engine.pinyinVariants().indexOf("ni'hao")).consumed)
+        assertEquals("nihc", engine.raw)
+        assertTrue(engine.candidates.any { it.text == "倪好" && it.code == "ni hc" })
+        assertEquals(original, engine.backspace().raw)
+    }
+
+    @Test fun `14-key M CV CV queries mcc and promotes native user name to first candidate`() {
+        var queried = emptyList<String>()
+        var selected: Pair<String, Int>? = null
+        val engine = Keyboard18Engine(
+            dictionary,
+            nativeCandidates = { queries ->
+                queried = queries
+                if ("mcc" in queries) listOf(
+                    NativePinyinCandidate("马成翀", "m'c'c", "mcc", 0, 5000, userSource = true, rank = 0),
+                    NativePinyinCandidate("马", "m", "mcc", 1, 10000, userSource = false, rank = 1)
+                ) else emptyList()
+            },
+            onNativeSelect = { query, index -> selected = query to index }
+        )
+        engine.inputText(taps("mcc"))
+        assertTrue("mcc must be queried directly: $queried", "mcc" in queried)
+        assertFalse("v cannot start a pinyin syllable: $queried", queried.any { 'v' in it })
+        assertEquals("马成翀", engine.candidates.first().text)
+        assertEquals("m'c'c", engine.display)
+        assertFalse("m'c'c" in engine.pinyinVariants())
+        assertEquals("马成翀", engine.select(0))
+        assertTrue(engine.raw.isEmpty())
+        assertEquals("mcc" to 0, selected)
+    }
+
+    @Test fun `14-key M CV CV still promotes native system-source candidate over stitched abbreviations`() {
+        val engine = Keyboard18Engine(
+            dictionary,
+            nativeCandidates = { queries ->
+                if ("mcc" in queries) listOf(
+                    NativePinyinCandidate("马成翀", "m'c'c", "mcc", 0, 500, userSource = false, rank = 0)
+                ) else emptyList()
+            }
+        )
+        engine.inputText(taps("mcc"))
+        assertEquals("马成翀", engine.candidates.first().text)
+        assertEquals("m'c'c", engine.display)
+    }
+
+    @Test fun `18-key M XC XC queries mcc and promotes native user name to first candidate`() {
+        val dict18 = File(asset).inputStream().use { Keyboard18Dictionary.read(it, null, Keyboard18Keys) }
+        var queried = emptyList<String>()
+        val engine = Keyboard18Engine(
+            dict18,
+            nativeCandidates = { queries ->
+                queried = queries
+                buildList {
+                    if ("mxx" in queries) add(NativePinyinCandidate("没消息", "m'x'x", "mxx", 0, 200, userSource = false, rank = 0))
+                    if ("mcc" in queries) add(NativePinyinCandidate("马成翀", "m'c'c", "mcc", 0, 5000, userSource = true, rank = 0))
+                }
+            }
+        )
+        val taps18 = listOf("m", "xc", "xc").joinToString("") { Keyboard18Keys.code(it).toChar().toString() }
+        engine.inputText(taps18)
+        assertTrue("18-key must query mcc: $queried", "mcc" in queried)
+        assertEquals("马成翀", engine.candidates.first().text)
+    }
+
     companion object {
         private val asset = listOf("src/main/assets/keyboard18/pinyin.table", "app/src/main/assets/keyboard18/pinyin.table")
             .first { File(it).isFile }
