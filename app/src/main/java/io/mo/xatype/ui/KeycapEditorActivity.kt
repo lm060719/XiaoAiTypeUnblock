@@ -74,6 +74,7 @@ class KeycapEditorActivity : SettingsActivity() {
     }
     private data class CollageDraft(val layout: KeycapLayout, val image: String, val framing: KeycapCollage.Framing)
 
+    private val hideHints get() = prefs.getBoolean(ConfigManager.KEY_HIDE_KEY_HINTS, false)
     private val prefs by lazy { ConfigManager.getLocalPrefs(this) }
     private var dark = false
     private val profile get() = AppearanceProfiles.forProfile(prefs, dark)
@@ -403,8 +404,9 @@ class KeycapEditorActivity : SettingsActivity() {
         var query: Job? = null
         return KeyboardThemeTrialView(this, images, config, ::layoutRows, ::sidebarPreviewKeys, { current, key, sidebar ->
             val item = keyTarget(key, current)
-            if (sidebar) styles.sidebarCell(item.id, current) else if (styles.artwork == null) effective(item)
+            val style = if (sidebar) styles.sidebarCell(item.id, current) else if (styles.artwork == null) effective(item)
             else styles.resolve(item.id, item.letter)
+            style.withoutHints(hideHints)
         }) { layout, raw, callback ->
             query?.cancel()
             query = lifecycleScope.launch {
@@ -1866,7 +1868,7 @@ class KeycapEditorActivity : SettingsActivity() {
         override fun onDraw(canvas: Canvas) {
             if (width <= edge * 2 || height <= edge * 2) return
             rect.set(edge, edge, width - edge, height - edge)
-            val style = if (item == sidebar) styles.get(item.id).inherit(styles.sidebarPanel(this@KeycapEditorActivity.layout)) else effective(item)
+            val style = if (item == sidebar) styles.get(item.id).inherit(styles.sidebarPanel(this@KeycapEditorActivity.layout)) else effective(item).withoutHints(hideHints)
             val background = style.background
             val image = images.get(background?.image)
             val native = nativeFill(item.letter)

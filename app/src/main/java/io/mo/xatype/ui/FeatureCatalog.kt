@@ -69,6 +69,8 @@ internal object FeatureCatalog {
 
     val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式")
 
+    val hideKeyHints = Feature(ConfigManager.KEY_HIDE_KEY_HINTS, "隐藏副字标")
+
     val qwertyNumberRow = Feature(
         ConfigManager.KEY_QWERTY_NUMBER_ROW,
         "26 键顶部数字行",

@@ -49,6 +49,11 @@ internal object KeycapKeys {
         "QWERTY:${PositionKeyCode.SEPARATOR}" to "QWERTY:${PositionKeyCode.SHIFT}"
     )
 
+    // The text hook identifies nodes by content. Keep the main label when both strings match.
+    fun hiddenHint(caption: String, hint: String?, hideAll: Boolean, hideDigit: Boolean): String? =
+        hint?.takeIf { it.isNotBlank() && !it.equals(caption, ignoreCase = true) &&
+            (hideAll || (hideDigit && it.singleOrNull() in '0'..'9')) }
+
     fun id(layout: KeycapLayout, code: Int, kind: String): String? {
         if (kind == "GAP" || kind == "PLACEHOLDER" || code == 0) return null
         return "${layout.name}:${normalize(code, kind)}"

@@ -111,6 +111,11 @@ internal data class KeycapStyle(
     val pressed: KeycapBackground? = null,
     val label: KeycapLabel? = null
 ) {
+    fun withoutHints(hideAll: Boolean, hiddenDigit: String? = null): KeycapStyle {
+        if (label == null || label.hint.isEmpty() || (!hideAll && label.hint != hiddenDigit)) return this
+        return copy(label = label.copy(hint = ""))
+    }
+
     val empty get() = this == KeycapStyle()
 
     fun inherit(default: KeycapStyle) = KeycapStyle(

@@ -798,6 +798,7 @@ class MainActivity : SettingsActivity() {
             kit.navRow(getString(R.string.key_positions_title), R.drawable.ic_nav_keyboard) {
                 startActivity(Intent(this, KeyboardPositionsActivity::class.java))
             },
+            featureSwitch(FeatureCatalog.hideKeyHints).view,
             featureSwitch(FeatureCatalog.wechatQwerty).view,
             featureSwitch(FeatureCatalog.qwertyNumberRow).view,
             featureSwitch(FeatureCatalog.tabletQwerty).view,

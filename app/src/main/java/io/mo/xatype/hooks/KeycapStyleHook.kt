@@ -221,7 +221,8 @@ internal object KeycapStyleHook {
             val wechat = ConfigManager.isWechatQwertyEnabled() || KeyboardPositionsHook.splitActive
             val labels = ConfigManager.isShortcutLabelsEnabled() && ConfigManager.isKeyboardShortcutsEnabled()
             val numberRow = KeyboardPositionsHook.numberRowActive
-            if (drawFailureReported || (!themed && !wechat && !labels && !numberRow)) return@intercept chain.proceed()
+            val hideHints = ConfigManager.hideKeyHints()
+            if (drawFailureReported || (!themed && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val source = chain.getArg(0)!!
             val keyKind = (kind.get(source) as Enum<*>).name
@@ -231,8 +232,8 @@ internal object KeycapStyleHook {
             val caption = if (keyKind == "CHAR") bridge.label(source) else ""
             val qwertyLetter = WechatQwerty.applies(currentLayout, keyKind, caption)
             val stack = wechat && qwertyLetter
-            val hiddenHint = if (numberRow && qwertyLetter) (hint.get(source) as? String)
-                ?.takeIf { it.singleOrNull() in '0'..'9' } else null
+            val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
+            val hiddenHint = KeycapKeys.hiddenHint(caption, hintText, hideHints, numberRow && qwertyLetter)
             if (!themed && !stack && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
             val isLetter = KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
             val slot = styles.resolve(id, isLetter)
@@ -253,14 +254,12 @@ internal object KeycapStyleHook {
             val shortcutLabels = qwertyLetter && labels &&
                 owner.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
                 swipeEnabled()
-            val arranged = if (stack) WechatQwerty.arrange(base, shortcutLabels, numberRow) else base
-            val style = if (hiddenHint != null && arranged.label?.hint == hiddenHint)
-                arranged.copy(label = arranged.label.copy(hint = "")) else arranged
-            val letterY = WechatQwerty.letterY(shortcutLabels, numberRow)
+            val arranged = if (stack && !hideHints) WechatQwerty.arrange(base, shortcutLabels, numberRow) else base
+            val style = arranged.withoutHints(hideHints, hiddenHint)
+            val letterY = WechatQwerty.letterY(shortcutLabels, numberRow || hideHints)
             val legend = if (hiddenHint != null) Legend(null, if (shortcutLabels) letterY else 0, hiddenHint)
             else if ((stack || shortcutLabels) && (style.label == null || style.label.nativeTextScale != null)) {
-                val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
-                if (hintText != null || (numberRow && shortcutLabels))
+                if (hintText != null || ((numberRow || hideHints) && shortcutLabels))
                     Legend(if (stack) hintText else null, letterY)
                 else null
             } else null
