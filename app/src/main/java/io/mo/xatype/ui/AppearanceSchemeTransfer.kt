@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
 /** Keeps document I/O and its pending result alive while the activity is recreated. */
 class AppearanceSchemeTransfer : ViewModel() {
     sealed class Result {
-        data class Imported(val document: AppearanceSchemeFile.Document) : Result()
+        data class Imported(val document: AppearanceSchemeFile.Document, val source: AppearancePresetStore.ForkSource? = null) : Result()
         object Exported : Result()
         data class Shared(val uri: Uri, val mimeType: String) : Result()
         data class Failed(val action: String, val message: String) : Result()
@@ -36,9 +36,9 @@ class AppearanceSchemeTransfer : ViewModel() {
         }
     }
 
-    fun importTheme(context: Context, id: String) {
+    fun importTheme(context: Context, id: String, source: AppearancePresetStore.ForkSource? = null, hash: String? = null) {
         val app = context.applicationContext
-        submit("下载") { Result.Imported(ThemeStoreClient(app).download(id)) }
+        submit("下载") { Result.Imported(ThemeStoreClient(app).download(id, hash), source) }
     }
 
     fun exportFile(context: Context, uri: Uri, scheme: AppearancePresetStore.Scheme) {

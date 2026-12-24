@@ -31,6 +31,9 @@ import androidx.lifecycle.ViewModelProvider
 import io.mo.xatype.R
 import io.mo.xatype.config.AppearancePresetStore
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.config.AppearancePresetStore.ForkSource
+import io.mo.xatype.config.AppearancePresetStore.Scheme
+import io.mo.xatype.config.AppearanceSchemeFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -55,6 +58,7 @@ class ThemeStoreActivity : SettingsActivity() {
     private var shelfIds = emptySet<String>()
     private var cursor: String? = null
     private var selected: String? = null
+    private val detailHistory = arrayListOf<String>()
     private var loadJob: Job? = null
     private val transfer by lazy { ViewModelProvider(this)[AppearanceSchemeTransfer::class.java] }
     private var downloadDialog: AlertDialog? = null
@@ -120,10 +124,14 @@ class ThemeStoreActivity : SettingsActivity() {
             when (result) {
                 is AppearanceSchemeTransfer.Result.Imported -> {
                     val imported = runCatching {
-                        AppearancePresetStore.importScheme(ConfigManager.getLocalPrefs(this), result.document)
+                        AppearancePresetStore.importScheme(ConfigManager.getLocalPrefs(this), result.document, result.source)
                             ?: error("无法保存配置")
                     }
-                    imported.onSuccess { toast("已导入「${it.name}」，可在我的外观配置中应用") }
+                    imported.onSuccess {
+                        if (it.source == null) toast("已导入「${it.name}」，可在我的外观配置中应用")
+                        else EditorDialog(kit, "已创建「${it.name}」", message =
+                            "在「我的外观配置」中应用副本，修改后覆盖保存。回到商店「投稿」选择该副本即可发布分支。").show()
+                    }
                         .onFailure { toast("导入失败：${it.message}") }
                 }
                 is AppearanceSchemeTransfer.Result.Failed -> toast("${result.action}失败：${result.message}")
@@ -133,6 +141,7 @@ class ThemeStoreActivity : SettingsActivity() {
         }
         query = savedInstanceState?.getString("query").orEmpty()
         sort = savedInstanceState?.getString("sort") ?: "hot"
+        savedInstanceState?.getStringArrayList("detailHistory")?.let { detailHistory.addAll(it) }
         val incoming = ThemeStoreClient.installId(intent.data)
         val initial = if (savedInstanceState == null) incoming else savedInstanceState.getString("selected")
         if (downloading) {
@@ -151,6 +160,7 @@ class ThemeStoreActivity : SettingsActivity() {
         outState.putString("sort", sort)
         outState.putBoolean("composing", composing)
         outState.putString("selected", selected)
+        outState.putStringArrayList("detailHistory", ArrayList(detailHistory))
         super.onSaveInstanceState(outState)
     }
 
@@ -230,6 +240,7 @@ class ThemeStoreActivity : SettingsActivity() {
     private fun back() {
         when {
             draft.busy -> toast("正在上传，请稍候")
+            selected != null && detailHistory.isNotEmpty() -> showDetail(detailHistory.removeAt(detailHistory.lastIndex))
             composing || selected != null -> showList()
             sort == "mine" -> { sort = "hot"; showList() }
             else -> finish()
@@ -258,6 +269,7 @@ class ThemeStoreActivity : SettingsActivity() {
         search = null
         if (listing) body.setPadding(inset, listTop, inset, listBottom)
         else body.setPadding(inset, inset, inset, inset)
+        if (id == null) detailHistory.clear()
         selected = id
         composing = false
         loadJob?.cancel()
@@ -409,7 +421,7 @@ class ThemeStoreActivity : SettingsActivity() {
                 }
                 tile.addView(preview, LinearLayout.LayoutParams(-1, -2))
                 theme.previews.firstOrNull()?.let { loadPreview(preview, it, !single) }
-                tile.addView(kit.label(theme.title, 15f, R.color.text_primary).apply {
+                tile.addView(kit.label(if (theme.isFork) "分支 · ${theme.title}" else theme.title, 15f, R.color.text_primary).apply {
                     setPadding(gap, gap, gap, 0)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -448,6 +460,13 @@ class ThemeStoreActivity : SettingsActivity() {
         })
     }
 
+    private fun openRelated(id: String) {
+        val previous = detailHistory.indexOf(id)
+        if (previous >= 0) detailHistory.subList(previous, detailHistory.size).clear()
+        else selected?.let { detailHistory.add(it) }
+        showDetail(id)
+    }
+
     private fun showDetail(id: String) {
         if (downloading) return
         reset(id)
@@ -465,6 +484,17 @@ class ThemeStoreActivity : SettingsActivity() {
                 val metadataSummary = metadata(card, theme)
                 if (theme.description.isNotBlank()) card.addView(kit.label(theme.description, 16f, R.color.text_primary)
                     .apply { setPadding(0, inset, 0, 0) })
+                val source = theme.source
+                if (source != null) {
+                    card.addView(action("源自 ${source.title} v${source.version} · ${source.nickname}  ›") { openRelated(source.id) })
+                } else if (theme.isFork) card.addView(kit.rowTitle("原主题已不可用"))
+                if (theme.forks.isNotEmpty()) {
+                    val forks = panel(content)
+                    forks.addView(kit.rowTitle("最新分支"))
+                    theme.forks.forEach {
+                        forks.addView(action("${it.title} · ${it.nickname}  ›") { openRelated(it.id) })
+                    }
+                }
                 if (theme.status != "approved") return@onSuccess
                 val actions = row().apply { setPadding(0, inset, 0, 0) }
                 fun likeLabel(liked: Boolean, count: Int) = if (liked) "♥ 已赞  $count" else "♡ 点赞  $count"
@@ -481,6 +511,7 @@ class ThemeStoreActivity : SettingsActivity() {
                 actions.item(like, 1f)
                 actions.item(action("下载并导入", true) { confirmImport(theme) }, 1.4f)
                 content.addView(actions)
+                if (theme.version > 0) content.addView(action("创建分支") { createFork(theme) })
                 val comments = panel(content)
                 val heading = row()
                 heading.item(kit.rowTitle("评论"), 1f)
@@ -621,31 +652,64 @@ class ThemeStoreActivity : SettingsActivity() {
         dialog.show()
     }
 
+    private fun createFork(theme: ThemeStoreClient.Theme) {
+        val origin = ForkSource(theme.id, theme.title, theme.version)
+        val choices = column()
+        val dialog = EditorDialog(kit, "创建分支 · ${theme.title} v${theme.version}", choices, confirm = "取消")
+        choices.addView(action("下载为可编辑副本", true) {
+            dialog.dismiss()
+            transfer.importTheme(this, theme.id, origin, theme.sha256)
+            showDownloadDialog()
+        })
+        choices.addView(action("使用已修改的本地方案") {
+            dialog.dismiss()
+            signedIn { chooseScheme(origin) }
+        })
+        dialog.show()
+    }
+
+    private fun chooseScheme(origin: ForkSource? = null) {
+        val prefs = ConfigManager.getLocalPrefs(this)
+        val saved = AppearancePresetStore.saved(prefs).filter { origin == null || it.source == null || it.source == origin }
+        if (saved.isEmpty()) return toast("暂无可用的外观配置")
+        val list = column()
+        val dialog = EditorDialog(kit, "选择外观配置", list, confirm = "取消")
+        saved.forEach { scheme ->
+            val label = scheme.source?.let { "${scheme.name} · 源自 ${it.title} v${it.version}" } ?: scheme.name
+            list.addView(action(label) {
+                dialog.dismiss()
+                if (origin == null || scheme.source != null) selectScheme(scheme)
+                else EditorDialog(kit, "创建分支副本？",
+                    message = "确认「${scheme.name}」基于「${origin.title}」v${origin.version} 修改。原方案会保留。",
+                    confirm = "创建", cancel = "取消") {
+                    val document = AppearanceSchemeFile.Document(scheme.name, scheme.snapshot)
+                    runCatching {
+                        AppearancePresetStore.importScheme(prefs, document, origin, modified = true)
+                            ?: error("无法保存配置")
+                    }.onSuccess(::selectScheme).onFailure { toast(it.message ?: "创建失败") }
+                }.show()
+            })
+        }
+        dialog.show()
+    }
+
+    private fun selectScheme(scheme: Scheme) {
+        if (draft.title.isBlank() || draft.title == draft.scheme?.name) draft.title = scheme.name
+        draft.file = null
+        draft.scheme = scheme
+        showSubmission()
+    }
+
     private fun showSubmission() {
         reset()
         composing = true
-        body.addView(kit.label("投稿", 22f, R.color.text_primary, true))
+        val origin = draft.scheme?.source
+        body.addView(kit.label(if (origin == null) "投稿" else "投稿分支", 22f, R.color.text_primary, true))
         val source = panel(body)
         source.addView(kit.rowTitle(draft.scheme?.name ?: draft.filename.ifBlank { "主题包" }))
+        origin?.let { source.addView(action("源自 ${it.title} v${it.version}  ›") { showDetail(it.id) }) }
         source.addView(row().apply {
-            item(action("我的外观配置") {
-                val saved = AppearancePresetStore.saved(ConfigManager.getLocalPrefs(this@ThemeStoreActivity))
-                if (saved.isEmpty()) toast("暂无已保存的外观配置")
-                else {
-                    val list = column()
-                    val dialog = EditorDialog(kit, "选择外观配置", list, confirm = "取消")
-                    saved.forEach { scheme ->
-                        list.addView(action(scheme.name) {
-                            dialog.dismiss()
-                            draft.file = null
-                            draft.scheme = scheme
-                            if (draft.title.isBlank()) draft.title = scheme.name
-                            showSubmission()
-                        })
-                    }
-                    dialog.show()
-                }
-            }, 1f)
+            item(action("我的外观配置") { chooseScheme() }, 1f)
             item(action("选择文件") { chooseFile.launch(arrayOf("*/*")) }, 1f)
         })
         val images = panel(body)
@@ -692,8 +756,11 @@ class ThemeStoreActivity : SettingsActivity() {
                 draft.file == null && draft.scheme == null -> toast("请选择主题包")
                 draft.pictures.isEmpty() -> toast("请添加预览图")
                 else -> signedIn {
-                    EditorDialog(kit, "确认投稿？", message = "主题包和预览图上架后将公开。", confirm = "上传", cancel = "取消") {
-                        draft.submit(this, client)
+                    val message = if (origin == null) "主题包和预览图上架后将公开。"
+                        else "我已获得「${origin.title}」v${origin.version} 的改编和公开发布授权。分支将作为新主题投稿，原主题保持不变。"
+                    EditorDialog(kit, if (origin == null) "确认投稿？" else "确认分支授权", message = message,
+                        confirm = if (origin == null) "上传" else "已获授权并上传", cancel = "取消") {
+                        draft.submit(this, client, reuseConfirmed = origin != null)
                         showSubmission()
                     }.show()
                 }

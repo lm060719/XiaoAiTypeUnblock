@@ -14,6 +14,45 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AppearanceSchemeFileTest {
+    @Test fun alreadyEditedSchemeCanBeCopiedForSubmissionWithoutRebindingOriginal() {
+        val prefs = preferences()
+        AppearanceProfiles.initialize(prefs)
+        assertTrue(AppearancePresetStore.save(prefs, "本地修改"))
+        val local = AppearancePresetStore.saved(prefs).single()
+        val source = AppearancePresetStore.ForkSource("source-id", "原作", 2)
+        val document = AppearanceSchemeFile.Document(local.name, local.snapshot)
+        val copy = AppearancePresetStore.importScheme(prefs, document, source, modified = true)!!
+        val saved = AppearancePresetStore.saved(prefs)
+        assertNull(saved.single { it.id == local.id }.source)
+        val fork = saved.single { it.id == copy.id }
+        assertEquals(source, fork.source)
+        assertFalse(fork.unchangedFork())
+        assertNotEquals(local.name, fork.name)
+    }
+
+    @Test fun forkSurvivesRenameAndOverwriteWithoutChangingOriginalOrExportingAttribution() {
+        val prefs = preferences()
+        AppearanceProfiles.initialize(prefs)
+        assertTrue(AppearancePresetStore.save(prefs, "原作"))
+        val original = AppearancePresetStore.saved(prefs).single()
+        val document = AppearanceSchemeFile.Document(original.name, original.snapshot)
+        val source = AppearancePresetStore.ForkSource("source-id", "原作", 7)
+        val fork = AppearancePresetStore.importScheme(prefs, document, source)!!
+        assertNotEquals(original.id, fork.id)
+        assertTrue(AppearancePresetStore.rename(prefs, fork.id, "新名字"))
+        fun reload() = AppearancePresetStore.saved(prefs).single { it.id == fork.id }
+        assertTrue(reload().unchangedFork())
+        prefs.edit().putBoolean(ConfigManager.KEY_STYLE_ENABLED, !original.snapshot.getBoolean("enabled")).apply()
+        assertTrue(AppearancePresetStore.overwrite(prefs, fork.id))
+        assertEquals(source, reload().source)
+        assertFalse(reload().unchangedFork())
+        assertFalse(AppearanceSchemeFile.encode(reload()).contains("source-id"))
+        assertTrue(AppearancePresetStore.delete(prefs, fork.id))
+        val remaining = AppearancePresetStore.saved(prefs).single()
+        assertNull(remaining.source)
+        assertEquals(original.snapshot.toString(), remaining.snapshot.toString())
+    }
+
     @Test fun themeAssetsAndPerLayoutCropsSurviveSavedSchemeAndPortableRoundTrip() {
         val backdrop = "a".repeat(64)
         val cover = "b".repeat(64)

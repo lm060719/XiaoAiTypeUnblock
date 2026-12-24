@@ -51,10 +51,16 @@ internal class ThemeStoreClient(context: Context) {
         }
     }
 
+    data class Related(val id: String, val title: String, val nickname: String, val version: Int) {
+        constructor(data: JSONObject) : this(data.getString("id"), data.getString("title"),
+            data.optString("nickname"), data.optInt("version"))
+    }
+
     data class Theme(
         val id: String, val title: String, val author: String, val description: String,
         val previews: List<String>, val downloads: Int, val likes: Int, val liked: Boolean, val comments: Int,
-        val tags: String, val status: String, val reason: String
+        val tags: String, val status: String, val reason: String,
+        val version: Int, val sha256: String, val isFork: Boolean, val source: Related?, val forks: List<Related>
     )
     data class Page(val themes: List<Theme>, val nextCursor: String?)
 
@@ -75,7 +81,7 @@ internal class ThemeStoreClient(context: Context) {
             (cursor?.let { "&cursor=${Uri.encode(it)}" } ?: "")
         val data = json(path)
         val items = data.getJSONArray("items")
-        return Page(List(items.length()) { parseTheme(items.getJSONObject(it)) },
+        return Page(List(items.length()) { Parser.parseTheme(items.getJSONObject(it)) },
             data.optString("nextCursor").takeUnless { data.isNull("nextCursor") || it.isBlank() })
     }
 
@@ -83,20 +89,26 @@ internal class ThemeStoreClient(context: Context) {
 
     fun detail(id: String): Theme {
         require(themeId.matches(id)) { "主题链接无效" }
-        return details.get(id) { parseTheme(json("/api/v1/themes/$id")) }
+        return details.get(id) { Parser.parseTheme(json("/api/v1/themes/$id")) }
     }
 
-    private fun parseTheme(data: JSONObject): Theme {
-        val author = data.getJSONObject("author")
-        val previews = data.optJSONArray("previewUrls")
-        return Theme(data.getString("id"), data.getString("title"),
-            author.optString("nickname").ifBlank { author.optString("username") },
-            data.optString("description"),
-            List(previews?.length() ?: 0) { previews!!.getString(it) },
-            data.optInt("downloadCount"), data.optInt("likeCount"), data.optBoolean("liked"),
-            data.optInt("commentCount"), data.optJSONArray("tags")?.let { tags ->
-                (0 until tags.length()).joinToString("   ") { "#" + tags.getString(it) }
-            }.orEmpty(), data.optString("status"), if (data.isNull("rejectReason")) "" else data.getString("rejectReason"))
+    internal object Parser {
+        fun parseTheme(data: JSONObject): Theme {
+            val author = data.getJSONObject("author")
+            val forks = data.optJSONArray("forks")
+            val previews = data.optJSONArray("previewUrls")
+            return Theme(data.getString("id"), data.getString("title"),
+                author.optString("nickname").ifBlank { author.optString("username") },
+                data.optString("description"),
+                List(previews?.length() ?: 0) { previews!!.getString(it) },
+                data.optInt("downloadCount"), data.optInt("likeCount"), data.optBoolean("liked"),
+                data.optInt("commentCount"), data.optJSONArray("tags")?.let { tags ->
+                    (0 until tags.length()).joinToString("   ") { "#" + tags.getString(it) }
+                }.orEmpty(), data.optString("status"), if (data.isNull("rejectReason")) "" else data.getString("rejectReason"),
+                data.optInt("version"), data.optString("packageSha256"), data.optBoolean("isFork"),
+                data.optJSONObject("source")?.let(::Related),
+                List(forks?.length() ?: 0) { Related(forks!!.getJSONObject(it)) })
+        }
     }
 
     fun cachedPreview(path: String, thumbnail: Boolean) = bitmaps.peek(path to thumbnail)
@@ -119,9 +131,13 @@ internal class ThemeStoreClient(context: Context) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("预览图无效")
     }
 
-    fun download(id: String): AppearanceSchemeFile.Document {
+    fun download(id: String, expectedHash: String? = null): AppearanceSchemeFile.Document {
         require(themeId.matches(id)) { "主题链接无效" }
         val ticket = json("/api/v1/themes/$id/download-ticket", "POST")
+        check(expectedHash == null || expectedHash.equals(ticket.getString("sha256"), true)) {
+            invalidateData()
+            "原主题已更新，请重新创建分支"
+        }
         val size = ticket.getInt("sizeBytes")
         require(size in 1..MAX_PACKAGE) { "主题包大小无效" }
         val url = ticket.getString("downloadUrl")
@@ -253,7 +269,12 @@ internal class ThemeStoreClient(context: Context) {
             if (status !in 200..299) {
                 val message = runCatching {
                     connection.errorStream?.bufferedReader()?.use { JSONObject(it.readText()) }
-                        ?.optJSONObject("error")?.optString("message")
+                        ?.optJSONObject("error")?.let { error ->
+                            when (error.optString("code")) {
+                                "SOURCE_CHANGED", "SOURCE_UNAVAILABLE" -> invalidateData()
+                            }
+                            storeErrorMessage(error)
+                        }
                 }.getOrNull()
                 val fallback = if (status == 413 && method == "POST" && path == "/api/v1/themes") {
                     "投稿内容过大，请压缩主题包或减少预览图。主题包最大 3 MB，每张预览图最大 5 MB，总计不超过 25 MB。"
@@ -277,4 +298,11 @@ internal class ThemeStoreClient(context: Context) {
             connection.disconnect()
         }
     }
+}
+
+internal fun storeErrorMessage(error: JSONObject): String = when (error.optString("code")) {
+    "SOURCE_CHANGED" -> "原主题已更新，请重新下载后创建分支"
+    "SOURCE_UNAVAILABLE" -> "原主题不存在或已下架，无法投稿分支"
+    "UNCHANGED_PACKAGE" -> "请先修改外观并覆盖保存分支副本"
+    else -> error.optString("message")
 }

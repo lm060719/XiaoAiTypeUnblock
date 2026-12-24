@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.mo.xatype.config.AppearancePresetStore
 import io.mo.xatype.config.AppearanceSchemeFile
+import io.mo.xatype.config.ConfigManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,20 +35,27 @@ internal class ThemeSubmission : ViewModel() {
         tags = ""
     }
 
-    fun submit(context: Context, client: ThemeStoreClient) {
+    fun submit(context: Context, client: ThemeStoreClient, reuseConfirmed: Boolean) {
         if (busy) return
         val app = context.applicationContext
         busy = true
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val theme = scheme?.let {
+                    val selected = scheme?.let { draft ->
+                        if (draft.source == null) return@let draft
+                        AppearancePresetStore.saved(ConfigManager.getLocalPrefs(app))
+                            .firstOrNull { it.id == draft.id && it.source == draft.source }
+                            ?: error("请重新选择本地方案")
+                    }
+                    val theme = selected?.let {
+                        require(!it.unchangedFork()) { "请先修改外观并覆盖保存分支副本" }
                         val output = ByteArrayOutputStream()
                         AppearanceSchemeFile.write(app, output, it)
                         output.toByteArray()
                     } ?: read(app, requireNotNull(file), ThemeStoreClient.MAX_PACKAGE, "主题包")
                     val images = pictures.map { read(app, it, 5 * 1024 * 1024, "预览图") }
-                    client.submit(ThemeUpload(title, description, tags, theme, images)).getString("status")
+                    client.submit(ThemeUpload(title, description, tags, theme, images, selected?.source, reuseConfirmed)).getString("status")
                 }
             }
             busy = false

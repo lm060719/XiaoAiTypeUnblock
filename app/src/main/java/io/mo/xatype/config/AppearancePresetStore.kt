@@ -26,7 +26,18 @@ object AppearancePresetStore
         val values: Map<String, Any>
     )
 
-    data class Scheme(val id: String, val name: String, val snapshot: JSONObject)
+    data class ForkSource(val id: String, val title: String, val version: Int)
+    data class Scheme(
+        val id: String, val name: String, val snapshot: JSONObject,
+        val source: ForkSource? = null, val originalDigest: String? = null
+    ) {
+        fun unchangedFork() = originalDigest != null && originalDigest == digest(snapshot)
+    }
+
+    // Compare normalized appearance only, independent of archive name and ZIP timestamps.
+    private fun digest(snapshot: JSONObject): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(AppearanceSchemeFile.validateSnapshot(snapshot).toString().toByteArray())
+        .joinToString("") { "%02x".format(it) }
 
     val presets = listOf(
         Preset(OFFICIAL, "官方", "保留输入法原始样式，仅可调整圆角与边缘高光", mapOf(
@@ -181,7 +192,10 @@ object AppearancePresetStore
             val name = item.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val snapshot = item.optJSONObject("snapshot") ?: return@mapNotNull null
             if (snapshot.optInt("version", -1) != SNAPSHOT_VERSION) return@mapNotNull null
-            Scheme(id, name, snapshot)
+            val source = item.optJSONObject("source")?.let {
+                ForkSource(it.optString("id"), it.optString("title"), it.optInt("version"))
+            }
+            Scheme(id, name, snapshot, source, item.optString("originalDigest").takeIf { item.has("originalDigest") })
         }
     }
 
@@ -223,10 +237,14 @@ object AppearancePresetStore
     }
 
     /** Import adds a separate archive; active settings and existing schemes stay intact. */
-    fun importScheme(prefs: SharedPreferences, document: AppearanceSchemeFile.Document): Scheme?
+    fun importScheme(
+        prefs: SharedPreferences, document: AppearanceSchemeFile.Document,
+        source: ForkSource? = null, modified: Boolean = false
+    ): Scheme?
     {
         val snapshot = AppearanceSchemeFile.validateSnapshot(document.snapshot)
-        val base = document.name.trim()
+        val base = if (source == null) document.name.trim()
+            else document.name.trim().take(MAX_NAME_LENGTH - 3) + " 分支"
         require(validName(base)) { "配置名称须为 1–30 个字符" }
         val items = saved(prefs)
         var name = base
@@ -236,7 +254,8 @@ object AppearancePresetStore
             val tail = " (${suffix++})"
             name = base.take(MAX_NAME_LENGTH - tail.length) + tail
         }
-        val scheme = Scheme(UUID.randomUUID().toString(), name, snapshot)
+        val scheme = Scheme(UUID.randomUUID().toString(), name, snapshot, source,
+            if (source != null && !modified) digest(snapshot) else null)
         return if (persist(prefs, items + scheme)) scheme else null
     }
 
@@ -247,7 +266,11 @@ object AppearancePresetStore
         val array = JSONArray()
         schemes.forEach { scheme ->
             array.put(JSONObject().put("id", scheme.id).put("name", scheme.name)
-                .put("snapshot", scheme.snapshot))
+                .put("snapshot", scheme.snapshot)
+                .put("source", scheme.source?.let {
+                    JSONObject().put("id", it.id).put("title", it.title).put("version", it.version)
+                })
+                .put("originalDigest", scheme.originalDigest))
         }
         return prefs.edit().putString(STORAGE_KEY, array.toString()).commit()
     }
