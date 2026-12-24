@@ -146,7 +146,7 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
                   referenceHeight: Float, keyBounds: RectF?, letterBounds: RectF?, compact: Boolean, density: Float,
                   minimumTextSizePx: Float, outline: Boolean = false) {
         content.invoke(scope)
-        if (text.isEmpty() || textSizePx <= 0f) return
+        if (text.isEmpty() || textSizePx <= 0f || Color.alpha(color) == 0) return
         val size = drawSize.invoke(scope) as Long
         val width = Float.fromBits((size shr 32).toInt())
         val height = Float.fromBits(size.toInt())
@@ -177,15 +177,27 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
                 labelPaint.ascent(), offsetX * scale, bottomInset * scale)
         }
         val canvas = nativeCanvas.get(canvasGetter.invoke(context.invoke(scope))) as Canvas
-        if (outline) {
-            labelPaint.color = if (io.mo.xatype.hooks.KeyboardContrast.isDark(color)) Color.WHITE else Color.BLACK
-            labelPaint.style = Paint.Style.STROKE
-            labelPaint.strokeWidth = 1.5f * density
+        // Fade the outline and fill together so the stroke does not bleed through the glyph.
+        val layer = if (outline && Color.alpha(color) < 255) {
+            val pad = 2f * density
+            val half = labelPaint.measureText(text) / 2f + pad
+            canvas.saveLayerAlpha(position.x - half, position.baseline + labelPaint.ascent() - pad,
+                position.x + half, position.baseline + labelPaint.descent() + pad, Color.alpha(color))
+        } else null
+        try {
+            if (outline) {
+                labelPaint.color = if (io.mo.xatype.hooks.KeyboardContrast.isDark(color)) Color.WHITE else Color.BLACK
+                labelPaint.style = Paint.Style.STROKE
+                labelPaint.strokeWidth = 1.5f * density
+                canvas.drawText(text, position.x, position.baseline, labelPaint)
+                labelPaint.style = Paint.Style.FILL
+            }
+            labelPaint.color = if (outline) color or 0xff000000.toInt() else color
             canvas.drawText(text, position.x, position.baseline, labelPaint)
+        } finally {
             labelPaint.style = Paint.Style.FILL
+            if (layer != null) canvas.restoreToCount(layer)
         }
-        labelPaint.color = if (outline) color or 0xff000000.toInt() else color
-        canvas.drawText(text, position.x, position.baseline, labelPaint)
     }
 
     private fun glyphBounds(text: String): ShortcutLabelPosition.Bounds {

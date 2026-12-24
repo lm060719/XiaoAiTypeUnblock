@@ -996,26 +996,9 @@ class MainActivity : SettingsActivity() {
         if (it.resultCode == RESULT_OK) markRestartNeeded()
     }
 
-    private fun shortcutLabelRow(): View = if (kit.miuiX) {
-        featureControls(FeatureCatalog.shortcutLabels, kit.navRow("按键文字", R.drawable.ic_text_fields,
-            summary = "预览文字大小和位置") {
+    private fun shortcutLabelRow(): View = featureControls(FeatureCatalog.shortcutLabels,
+        kit.navRow("按键文字", R.drawable.ic_text_fields) {
             editShortcutLabel.launch(Intent(this, ShortcutLabelActivity::class.java))
-        })
-    } else featureControls(FeatureCatalog.shortcutLabels,
-        settingSlider("文字大小", 8..20,
-            prefs.getInt(ConfigManager.KEY_SHORTCUT_LABEL_SIZE, 11),
-            "快捷操作文字大小（sp）", { "$it sp" }) { size ->
-            prefs.edit().putInt(ConfigManager.KEY_SHORTCUT_LABEL_SIZE, size).apply()
-        },
-        settingSlider("水平位置", -40..40,
-            prefs.getInt(ConfigManager.KEY_SHORTCUT_LABEL_X, 0),
-            "快捷操作文字水平位置，负值向左", ::labelOffset) { x ->
-            prefs.edit().putInt(ConfigManager.KEY_SHORTCUT_LABEL_X, x).apply()
-        },
-        settingSlider("垂直位置", -40..40,
-            prefs.getInt(ConfigManager.KEY_SHORTCUT_LABEL_Y, -2),
-            "快捷操作文字垂直位置，负值向上", ::labelOffset) { y ->
-            prefs.edit().putInt(ConfigManager.KEY_SHORTCUT_LABEL_Y, y).apply()
         }
     )
 
@@ -1031,12 +1014,6 @@ class MainActivity : SettingsActivity() {
             prefs.edit().putInt(ConfigManager.KEY_HANDWRITING_SIDE_DISTANCE, distance).apply()
         }
     )
-
-    private fun labelOffset(value: Int) = when {
-        value == 0 -> "居中"
-        value > 0 -> "+$value dp"
-        else -> "$value dp"
-    }
 
     private fun settingSlider(
         title: String,

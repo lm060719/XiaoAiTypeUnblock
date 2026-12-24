@@ -84,6 +84,8 @@ object ConfigManager {
     val TOOLBAR_HEIGHT_RANGE get() = ConfigSchema.TOOLBAR_HEIGHT_RANGE
     // Action text drawn on keys that carry a downward-swipe shortcut.
     const val KEY_SHORTCUT_LABELS = "pref_shortcut_labels"
+    const val KEY_SHORTCUT_LABEL_COLOR = "pref_shortcut_label_color" // RGB, -1 follows the key
+    const val KEY_SHORTCUT_LABEL_OPACITY = "pref_shortcut_label_opacity"
     const val KEY_SHORTCUT_LABEL_SIZE = "pref_shortcut_label_size" // sp, 8 to 20
     const val KEY_SHORTCUT_LABEL_X = "pref_shortcut_label_x" // dp offset, -40 to 40
     const val KEY_SHORTCUT_LABEL_Y = "pref_shortcut_label_y" // dp offset, -40 to 40
@@ -441,6 +443,8 @@ object ConfigManager {
     fun shouldMatchExpandedCandidateTextSize() = bool(KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE)
     fun getToolbarHeight() = int(KEY_TOOLBAR_HEIGHT)
     fun isShortcutLabelsEnabled() = bool(KEY_SHORTCUT_LABELS)
+    fun getShortcutLabelColor() = int(KEY_SHORTCUT_LABEL_COLOR)
+    fun getShortcutLabelOpacity() = int(KEY_SHORTCUT_LABEL_OPACITY)
     fun getShortcutLabelSize() = int(KEY_SHORTCUT_LABEL_SIZE)
     fun getShortcutLabelX() = int(KEY_SHORTCUT_LABEL_X)
     fun getShortcutLabelY() = int(KEY_SHORTCUT_LABEL_Y)

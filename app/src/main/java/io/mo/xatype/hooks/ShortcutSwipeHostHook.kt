@@ -14,6 +14,7 @@ import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.BackspaceSwipeGesture
 import io.mo.xatype.keyboard.KeyboardShortcutLayout
+import io.mo.xatype.keyboard.ShortcutLabelColor
 import io.mo.xatype.keyboard.ShortcutSwipeGesture
 import io.mo.xatype.keyboard.ShortcutSwipeHostBridge
 import io.mo.xatype.util.XposedUtils
@@ -142,7 +143,10 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                         val reference = if (floating()) dockedKeyHeight.takeIf { it > 0f }
                             ?: REFERENCE_KEY_HEIGHT_DP * dm.density
                         else 0f.also { bridge.keyHeight(scope).takeIf { it > 0f }?.let { dockedKeyHeight = it } }
-                        bridge.drawLabel(scope, key.action?.let(io.mo.xatype.keyboard.KeyboardShortcuts::label) ?: "", key.labelColor,
+                        val outline = KeyboardThemeRuntime.artwork() != null
+                        val color = ShortcutLabelColor.resolve(key.labelColor, ConfigManager.getShortcutLabelColor(),
+                            ConfigManager.getShortcutLabelOpacity(), outline)
+                        bridge.drawLabel(scope, key.action?.let(io.mo.xatype.keyboard.KeyboardShortcuts::label) ?: "", color,
                             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, ConfigManager.getShortcutLabelSize().toFloat(), dm),
                             offsetX = ConfigManager.getShortcutLabelX() * dm.density,
                             bottomInset = (4f - ConfigManager.getShortcutLabelY()) * dm.density,
@@ -153,7 +157,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             compact = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
                             density = dm.density,
                             minimumTextSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MIN_COMPACT_LABEL_SIZE_SP, dm),
-                            outline = KeyboardThemeRuntime.artwork() != null)
+                            outline = outline)
                     } catch (failure: Throwable) {
                         if (!labelFailureReported) {
                             labelFailureReported = true

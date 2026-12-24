@@ -15,7 +15,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
-import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -30,7 +29,6 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.toColorInt
 import androidx.core.widget.NestedScrollView
-import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -565,7 +563,7 @@ class KeycapEditorActivity : SettingsActivity() {
         fun label(color: Int?) = when (color) {
             null -> "默认"
             0 -> "透明"
-            else -> hex(color)
+            else -> rgbHex(color)
         }
         for (role in SymbolColor.entries) {
             val value = kit.rowValue(label(styles.symbolColors[role]))
@@ -580,7 +578,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 if (role != SymbolColor.TEXT) actions.add("透明")
                 options(role.title, actions, -1) {
                     when (it) {
-                        0 -> chooseColor(current ?: if (role == SymbolColor.TEXT) defaultText() else surface()) { update(it) }
+                        0 -> kit.chooseColor(current ?: if (role == SymbolColor.TEXT) defaultText() else surface()) { update(it) }
                         1 -> update(null)
                         2 -> update(0)
                     }
@@ -627,17 +625,17 @@ class KeycapEditorActivity : SettingsActivity() {
         dimension("上下边距", styles.toolbar.vertical, 12) { updatePanel(styles.toolbar.copy(vertical = it)) }
         dimension("阴影", styles.toolbar.shadow, 8) { updatePanel(styles.toolbar.copy(shadow = it)) }
         for (key in BarColor.entries) {
-            val value = kit.rowValue(styles.barColors[key]?.let(::hex) ?: "默认")
+            val value = kit.rowValue(styles.barColors[key]?.let(::rgbHex) ?: "默认")
             fun update(color: Int?) {
                 val colors = if (color == null) styles.barColors - key else styles.barColors + (key to color)
                 changeTheme(styles.copy(barColors = colors))
-                value.text = color?.let(::hex) ?: "默认"
+                value.text = color?.let(::rgbHex) ?: "默认"
                 board.theme = styles
             }
             content.addView(kit.navRow(key.title, value = value) {
                 val current = styles.barColors[key]
                 val ink = key in listOf(BarColor.ICON, BarColor.WORD, BarColor.FIRST)
-                fun pick() = chooseColor(current ?: if (ink) defaultText() else surface()) { update(it) }
+                fun pick() = kit.chooseColor(current ?: if (ink) defaultText() else surface()) { update(it) }
                 if (current == null) pick() else options(key.title, listOf("更改颜色", "恢复默认"), -1) {
                     if (it == 0) pick() else update(null)
                 }
@@ -1351,19 +1349,19 @@ class KeycapEditorActivity : SettingsActivity() {
                     }
                 }
             }
-            KeycapFill.SOLID -> panel.addView(kit.navRow(if (value.finish == Finish.FLAT) "纯色" else "起始色", value = kit.rowValue(hex(value.color))) {
-                chooseColor(value.color) { setBackground(latest().copy(color = it)) }
+            KeycapFill.SOLID -> panel.addView(kit.navRow(if (value.finish == Finish.FLAT) "纯色" else "起始色", value = kit.rowValue(rgbHex(value.color))) {
+                kit.chooseColor(value.color) { setBackground(latest().copy(color = it)) }
             })
             else -> Unit
         }
         if (value?.fill == KeycapFill.IMAGE || value?.fill == KeycapFill.SOLID) {
             if (value.fill == KeycapFill.SOLID && value.finish != Finish.FLAT)
-                panel.addView(kit.navRow("结束色", value = kit.rowValue(hex(value.end))) {
-                    chooseColor(latest().end) { setBackground(latest().copy(end = it)) }
+                panel.addView(kit.navRow("结束色", value = kit.rowValue(rgbHex(value.end))) {
+                    kit.chooseColor(latest().end) { setBackground(latest().copy(end = it)) }
                 })
             if (professional) {
-                panel.addView(kit.navRow("描边颜色", value = kit.rowValue(hex(value.edge))) {
-                    chooseColor(latest().edge) { setBackground(latest().copy(edge = it)) }
+                panel.addView(kit.navRow("描边颜色", value = kit.rowValue(rgbHex(value.edge))) {
+                    kit.chooseColor(latest().edge) { setBackground(latest().copy(edge = it)) }
                 })
                 slider("描边宽度", value.border, 0, 10) { n -> changeBackground { it.copy(border = n) } }
                 slider("边缘高光", value.light, 0, 100) { n -> changeBackground { it.copy(light = n) } }
@@ -1520,8 +1518,8 @@ class KeycapEditorActivity : SettingsActivity() {
                 setLabel(latest().copy(mode = KeycapText.entries[it]))
             }
             if (current.mode == KeycapText.CUSTOM) {
-                panel.addView(kit.navRow("自定义字色", value = kit.rowValue(hex(current.color))) {
-                    chooseColor(current.color) { setLabel(latest().copy(color = it)) }
+                panel.addView(kit.navRow("自定义字色", value = kit.rowValue(rgbHex(current.color))) {
+                    kit.chooseColor(current.color) { setLabel(latest().copy(color = it)) }
                 })
             }
             panel.addView(kit.switchRow("加粗", current.bold) { setLabel(latest().copy(bold = it)) }.view)
@@ -1557,8 +1555,8 @@ class KeycapEditorActivity : SettingsActivity() {
         slider("主标水平位置", current.x, -50, 50) { n -> adjust { it.copy(x = n) } }
         slider("主标垂直位置", current.y, -50, 50) { n -> adjust { it.copy(y = n) } }
         if (current.hint.isNotEmpty()) {
-            panel.addView(kit.navRow("副字符颜色", value = kit.rowValue(current.hintColor?.let(::hex) ?: "跟随")) {
-                chooseColor(current.hintColor ?: defaultText()) { setLabel(latest().copy(hintColor = it)) }
+            panel.addView(kit.navRow("副字符颜色", value = kit.rowValue(current.hintColor?.let(::rgbHex) ?: "跟随")) {
+                kit.chooseColor(current.hintColor ?: defaultText()) { setLabel(latest().copy(hintColor = it)) }
             })
             if (current.hintColor != null) panel.addView(kit.navRow("跟随主字色") { setLabel(latest().copy(hintColor = null)) })
             slider("副字符大小", current.hintSize, 20, 120) { n -> adjust { it.copy(hintSize = n) } }
@@ -1570,8 +1568,8 @@ class KeycapEditorActivity : SettingsActivity() {
             setLabel(KeycapText.entries.getOrNull(index - 1)?.let { latest().copy(mode = it) })
         }
         if (current.mode == KeycapText.CUSTOM) {
-            panel.addView(kit.navRow("自定义字色", value = kit.rowValue(hex(current.color))) {
-                chooseColor(current.color) { setLabel(latest().copy(color = it)) }
+            panel.addView(kit.navRow("自定义字色", value = kit.rowValue(rgbHex(current.color))) {
+                kit.chooseColor(current.color) { setLabel(latest().copy(color = it)) }
             })
         }
         panel.addView(kit.switchRow("字标描边", current.outline) { setLabel(latest().copy(outline = it)) }.view)
@@ -1690,7 +1688,7 @@ class KeycapEditorActivity : SettingsActivity() {
                     remove(legacyColor(letter))
                     remove(legacyOpacity(letter))
                 } else {
-                    putString(legacyColor(letter), hex(background.color))
+                    putString(legacyColor(letter), rgbHex(background.color))
                     putInt(legacyOpacity(letter), background.opacity)
                 }
             }
@@ -1765,59 +1763,6 @@ class KeycapEditorActivity : SettingsActivity() {
             })
         })
     }
-
-    private fun chooseColor(color: Int, saveColor: (Int) -> Unit) {
-        val content = column().apply {
-            val spacing = kit.dimen(R.dimen.space_lg)
-            setPadding(spacing, kit.dimen(R.dimen.space_sm), spacing, 0)
-        }
-        val input = kit.editorInput().apply {
-            setText(hex(color))
-            hint = "#RRGGBB"
-            filters = arrayOf(InputFilter.LengthFilter(7))
-            maxLines = 1
-        }
-        content.addView(input)
-        val wheel = ColorWheelView(this).apply { setColor(color) }
-        val size = kit.dimen(R.dimen.keycap_color_wheel_size)
-        content.addView(wheel, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        val initial = FloatArray(3).also { Color.colorToHSV(color, it) }
-        val brightness = kit.seekBar(100, (initial[2] * 100).roundToInt(), "明度")
-        content.addView(brightness, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.settings_touch_height)))
-        wheel.onColorChangedListener = { current, _, _, value, fromUser ->
-            brightness.progress = (value * 100).roundToInt()
-            if (fromUser && hex(current) != input.text.toString()) {
-                input.setText(hex(current))
-                input.setSelection(input.length())
-            }
-        }
-        input.doAfterTextChanged {
-            val typed = it?.toString()?.trim()?.removePrefix("#").orEmpty()
-            if (typed.length == 6 && typed.toIntOrNull(16) != null) {
-                val current = "#$typed".toColorInt()
-                if (current != wheel.getColor()) wheel.setColor(current)
-            }
-        }
-        brightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(bar: SeekBar) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar) = Unit
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) wheel.setBrightness(progress / 100f, fromUser = true)
-            }
-        })
-        val dialog = EditorDialog(kit, "颜色", content, confirm = "确定", cancel = "取消")
-        dialog.show()
-        dialog.positive.setOnClickListener {
-            val text = input.text.toString().trim().removePrefix("#")
-            if (text.length != 6 || text.toIntOrNull(16) == null) input.error = "请输入 6 位十六进制颜色"
-            else {
-                saveColor("#$text".toColorInt())
-                dialog.dismiss()
-            }
-        }
-    }
-
-    private fun hex(value: Int) = "#%06X".format(value and 0xffffff)
 
     private fun tabGroup() = LinearLayout(this).apply {
         background = kit.rounded(R.color.surface_light, R.dimen.radius_card)

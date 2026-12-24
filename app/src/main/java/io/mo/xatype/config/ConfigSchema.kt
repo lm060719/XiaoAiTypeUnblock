@@ -143,6 +143,8 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE, false))
         add(Int32(ConfigManager.KEY_TOOLBAR_HEIGHT, ConfigManager.TOOLBAR_HEIGHT_DEFAULT, TOOLBAR_HEIGHT_RANGE))
         add(Bool(ConfigManager.KEY_SHORTCUT_LABELS, false))
+        add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_COLOR, -1, -1..0xffffff))
+        add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_OPACITY, 100, PERCENT))
         add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_SIZE, 11, 8..20))
         add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_X, 0, -40..40))
         add(Int32(ConfigManager.KEY_SHORTCUT_LABEL_Y, -2, -40..40))
