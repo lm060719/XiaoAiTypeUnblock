@@ -112,6 +112,12 @@ object KeyboardShortcutsHook {
         var swipe: ShortcutSwipeHostHook? = null
         val handwriting = installHandwriting(module, loader, hostService, actions, coroutines, ::visibleLayout) { swipe }
 
+        if (handwriting != null && coroutines != null && abi.hasType("candidate.Select")) {
+            runCatching {
+                handwriting.nativeCandidates = HandwritingCandidates(module, abi, coroutines.unit, handwriting::choose)
+            }.onFailure { XposedUtils.logWarn(module, "Native handwriting row unavailable: $it") }
+        }
+
         fun captureManager(instance: Any) {
             service = context.get(instance) as InputMethodService
             supported = true
@@ -123,6 +129,7 @@ object KeyboardShortcutsHook {
         val editorChange = manager.abiMethod(abi, "G", android.view.inputmethod.EditorInfo::class.java, engineType)
         for ((method, index) in listOf(modeChange to 0, editorChange to 1)) {
             module.hook(method).intercept { chain ->
+                handwriting?.reset()
                 captureManager(chain.thisObject!!)
                 (chain.getArg(index) as? Enum<*>)?.let { layoutMode = it.name }
                 chain.proceed()
@@ -157,10 +164,35 @@ object KeyboardShortcutsHook {
         val setMode = uiManager?.returnType?.declaredMethods?.singleOrNull {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(uiMode, Boolean::class.javaPrimitiveType))
         }?.apply { isAccessible = true }
+        // Native Shift cycles OFF -> ON -> LOCKED -> OFF. Advance ON once more
+        // through the host callback so its icon and one-shot reset stay in sync.
+        val advanceShift = runCatching {
+            val name = when (callbacks.name) {
+                "jb.t0" -> "N"
+                "fb.n1", "fb.l1", "ie2" -> "O"
+                "hb.p1" -> "P"
+                else -> return@runCatching null
+            }
+            callbacks.getDeclaredMethod(name).apply { isAccessible = true }
+        }.getOrNull()
+        val shiftState = callbacks.declaredMethods.singleOrNull {
+            it.parameterCount == 0 && it.returnType.isEnum &&
+                it.returnType.enumConstants.map { value -> (value as Enum<*>).name } == listOf("OFF", "ON", "LOCKED")
+        }?.apply { isAccessible = true }
         module.hook(handler).intercept { chain ->
             // A null key resumes the native handler's own state machine.
             val key = chain.args[0] ?: return@intercept chain.proceed()
             val code = layouts.code(key)
+            if (code == io.mo.xatype.keyboard.PositionKeyCode.SHIFT && advanceShift != null && shiftState != null &&
+                ConfigManager.isShiftLockEnabled() && (kind.get(key) as? Enum<*>)?.name == "SHIFT") {
+                val target = chain.getArg(1)
+                val english = (mode.invoke(target) as? Enum<*>)?.name == "ENGLISH"
+                val result = chain.proceed()
+                if (english) runCatching {
+                    if ((shiftState.invoke(target) as Enum<*>).name == "ON") advanceShift.invoke(target)
+                }.onFailure { XposedUtils.logWarn(module, "Shift lock unavailable: $it") }
+                return@intercept result
+            }
             if (CustomKey.isCustom(code)) {
                 val text = CustomKey.textFor(code, ConfigManager::getKeyboardPositions)
                     ?.takeIf { it.caption == layouts.label(key) } ?: return@intercept coroutines?.unit
@@ -286,6 +318,8 @@ object KeyboardShortcutsHook {
                 handwriting != null && supported == true && ConfigManager.isKeyboardHandwritingEnabled()
             }, suppress = { handwriting?.suppressing == true },
             backspaceSwipe = { supported == true && ConfigManager.isBackspaceSwipeClearEnabled() },
+            slideDelete = { supported == true && ConfigManager.isSlideDeleteEnabled() },
+            editor = { service },
             hasPendingInput = ::hasPendingInput,
             onBackspaceClear = ::clearPendingInput)
         swipe!!.install(module, loader)

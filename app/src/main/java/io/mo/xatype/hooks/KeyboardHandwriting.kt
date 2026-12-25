@@ -41,7 +41,7 @@ import kotlin.math.max
  * stroke and the key press is cancelled. While strokes are pending, every touch in the keyboard
  * area is ink, dots included. [RECOGNITION_DELAY_MS] after the last stroke the ink goes to the
  * host's own handwriting engine; the best candidate is committed and the others are offered on
- * a strip above the keys, where a tap replaces it.
+ * the native candidate row, where a tap replaces it.
  * Pending pinyin keeps touches on the native keyboard until the composition clears.
  */
 class KeyboardHandwriting(private val module: XposedInterface, private val host: Host,
@@ -84,6 +84,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     private val recognizeLater = Runnable { recognize() }
     private val ink = Ink()
     private var decor = WeakReference<View>(null)
+    private var service = WeakReference<InputMethodService>(null)
     private var attachedWindow = WeakReference<Window>(null)
     private var pending: Pending? = null
     private var stroke: FloatList? = null
@@ -92,6 +93,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     /** The session's keyboard area and letter-key box, in screen pixels. */
     private var area: RectF? = null
     private var letters: RectF? = null
+    internal var nativeCandidates: HandwritingCandidates? = null
     private var candidates: List<String> = emptyList()
     private val readings = HandwritingPinyin { module.moduleApplicationInfo.sourceDir }
     private var firstReading: String? = null
@@ -114,6 +116,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         detach()
         window.callback = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Window.Callback::class.java),
             Dispatch(current)) as Window.Callback
+        this.service = WeakReference(service)
         attachedWindow = WeakReference(window)
         val view = window.decorView
         if (decor.get() !== view) {
@@ -133,6 +136,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             }
         }
         attachedWindow.clear()
+        service.clear()
         decor.get()?.overlay?.remove(ink)
         decor.clear()
     }
@@ -196,12 +200,13 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             // Once handwriting owns a touch, consume its remaining events even after dropping the ink.
             discardingGesture = action != MotionEvent.ACTION_DOWN && (stroke != null || stripGesture)
             if (action == MotionEvent.ACTION_DOWN || pending != null || discardingGesture ||
-                strokes.isNotEmpty() || strip != null) {
+                strokes.isNotEmpty() || candidates.isNotEmpty()) {
                 clearSession()
             }
             return discardingGesture || pass(event)
         }
         if (action == MotionEvent.ACTION_DOWN) {
+            if (strip == null && candidates.isNotEmpty() && (!active || y >= (letters?.top ?: 0f))) hideStrip()
             strip?.let { bar ->
                 if (bar.contains(x, y)) {
                     stripGesture = true
@@ -381,14 +386,14 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         }
     }
 
-    private fun choose(index: Int) {
+    internal fun choose(index: Int) {
         val word = candidates.getOrNull(index)
         val previous = committed
         hideStrip()
-        if (word == null || previous == null || index == 0) return
+        if (word == null || previous == null || index == 0 || !host.active() || host.blocksHandwriting()) return
         val connection = host.connection() ?: return
         if (connection.getTextBeforeCursor(previous.length, 0)?.toString() != previous) return
-        connection.deleteSurroundingText(previous.length, 0)
+        if (!connection.getSelectedText(0).isNullOrEmpty() || !connection.deleteSurroundingText(previous.length, 0)) return
         host.commit(word)
         committed = word
     }
@@ -398,6 +403,12 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         val view = decor.get() ?: return
         val density = density()
         val location = IntArray(2).also(view::getLocationOnScreen)
+        val ime = service.get()
+        if (ime != null && nativeCandidates?.show(ime, words) == true) {
+            candidates = words
+            return
+        }
+        // Hosts without a compatible selection callback use the existing toolbar area.
         val scaled = view.resources.displayMetrics.scaledDensity
         ink.text.textSize = STRIP_TEXT_SP * scaled
         ink.pinyin.textSize = 11f * scaled
@@ -408,9 +419,11 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         val height = if (han) max(STRIP_HEIGHT_DP * density,
             ink.text.descent() - ink.text.ascent() + ink.readingHeight + 4 * density)
         else STRIP_HEIGHT_DP * density
-        val margin = 4 * density
-        val top = if (keys.top - height - margin >= location[1]) keys.top - height - margin else keys.top + margin
-        val bar = RectF(keys.left + margin, top, keys.right - margin, top + height)
+        val bottom = keys.top - if (KeyboardPositionsHook.numberRowActive) keys.height() / 5f else 0f
+        val top = max(location[1].toFloat(), bottom - KeyboardThemeRuntime.headerDp * density)
+        if (bottom <= top) return
+        val bar = RectF(keys.left, top, keys.right, bottom)
+        if (bar.height() < height) ink.readingHeight = 0f
         items.clear()
         val padding = 14 * density
         var left = bar.left + 6 * density
@@ -425,7 +438,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         strip = bar
         firstReading = null
         invalidate()
-        if (han && items.isNotEmpty()) {
+        if (ink.readingHeight > 0 && items.isNotEmpty()) {
             ForkJoinPool.commonPool().execute {
                 val reading = runCatching { readings.firstSyllable(first) }.getOrNull() ?: return@execute
                 main.post {
@@ -439,7 +452,8 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     }
 
     private fun hideStrip() {
-        if (strip == null) return
+        nativeCandidates?.clear()
+        if (strip == null && candidates.isEmpty()) return
         strip = null
         firstReading = null
         items.clear()
@@ -485,14 +499,9 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             for (points in strokes) drawStroke(canvas, points, points.size, dx, dy, density)
             stroke?.let { drawStroke(canvas, it.data, it.size, dx, dy, density) }
             val bar = strip ?: return
-            val radius = 12 * density
             fill.style = Paint.Style.FILL
             fill.color = if (night) 0xFF2C2C2E.toInt() else 0xFFFFFFFF.toInt()
-            canvas.drawRoundRect(bar.left + dx, bar.top + dy, bar.right + dx, bar.bottom + dy, radius, radius, fill)
-            fill.style = Paint.Style.STROKE
-            fill.strokeWidth = density
-            fill.color = if (night) 0x33FFFFFF else 0x1F000000
-            canvas.drawRoundRect(bar.left + dx, bar.top + dy, bar.right + dx, bar.bottom + dy, radius, radius, fill)
+            canvas.drawRect(bar.left + dx, bar.top + dy, bar.right + dx, bar.bottom + dy, fill)
             val baseline = HandwritingLabel.baseline(bar.centerY() + dy, text, readingHeight)
             for ((rect, index) in items) {
                 text.color = when {

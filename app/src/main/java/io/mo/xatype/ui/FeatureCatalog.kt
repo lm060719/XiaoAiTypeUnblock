@@ -54,10 +54,12 @@ internal object FeatureCatalog {
     /** Hint text drawn on the same keys that carry the swipe action. */
     val shortcutLabels = Feature(ConfigManager.KEY_SHORTCUT_LABELS, "在按键上显示操作文字")
 
+    val shiftLock = Feature(ConfigManager.KEY_SHIFT_LOCK, "英文单击锁定大写")
+    val slideDelete = Feature(ConfigManager.KEY_SLIDE_DELETE, "退格键滑动删除与恢复")
     val backspaceSwipeClear = Feature(
         ConfigManager.KEY_BACKSPACE_SWIPE_CLEAR,
         "左滑退格键清空输入",
-        Detail("组词状态下按住退格键向左滑动，轻震后松手直接清空当前候选区域的全部未上屏输入；无组词时保持退格键原行为。")
+        Detail("组词状态下按住退格键向左滑动，轻震后松手直接清空当前候选区域的全部未上屏输入；滑回可取消清除。")
     )
 
     val textEditPanel = Feature(
@@ -115,7 +117,7 @@ internal object FeatureCatalog {
         "统一候选词字号")
 
     val keyboardShortcutFeatures = listOf(
-        keyboardShortcuts, shortcutLabels, backspaceSwipeClear, textEditPanel, disableAntiMistouch
+        keyboardShortcuts, shortcutLabels, shiftLock, slideDelete, backspaceSwipeClear, textEditPanel, disableAntiMistouch
     )
 
     val keyboardBehaviorFeatures = listOf(

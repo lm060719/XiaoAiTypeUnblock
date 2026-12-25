@@ -57,12 +57,14 @@ internal object KeycapStyleHook {
             text.isNotBlank() && text == legend?.hint -> WechatQwerty.HINT_Y
             else -> return null
         }
-        var bounds: RectF? = null
-        val positioned = if (legend == null) modifier else bridge.positioned(modifier) { bounds = bridge.bounds(it) }
+        var coordinates: Any? = null
+        val positioned = if (legend == null) modifier else bridge.positioned(modifier) { coordinates = it }
         val local = RectF()
         return bridge.drawing(positioned) { scope ->
-            val cap = legend?.cap
-            val node = bounds
+            // Read both positions in one frame. Floating window movement can otherwise
+            // leave one screen-space snapshot a frame behind the other.
+            val cap = legend?.cap?.let(bridge::bounds)
+            val node = coordinates?.let(bridge::bounds)
             val canvas = bridge.hostCanvas(scope)
             val save = canvas.save()
             try {
@@ -80,7 +82,7 @@ internal object KeycapStyleHook {
     }
 
     private class Legend(val hint: String?, val letterY: Int, val hiddenHint: String? = null) {
-        var cap: RectF? = null
+        var cap: Any? = null
     }
 
     private class Render(
@@ -348,7 +350,7 @@ internal object KeycapStyleHook {
             render.reachedCap = true
             val modifier = if (render.style.shape == null) chain.proceed() else chain.getArg(0)
             val legend = render.legend ?: return@intercept modifier
-            bridge.positioned(checkNotNull(modifier)) { legend.cap = bridge.bounds(it) }
+            bridge.positioned(checkNotNull(modifier)) { legend.cap = it }
         }
         val symbolRail = ThreadLocal<SidebarRender>()
         for (background in listOf(solid, brush)) {

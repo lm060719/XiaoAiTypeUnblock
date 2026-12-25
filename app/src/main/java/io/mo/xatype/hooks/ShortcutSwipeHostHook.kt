@@ -32,6 +32,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             private val geometry: () -> Boolean = { false },
                             private val suppress: () -> Boolean = { false },
                             private val backspaceSwipe: () -> Boolean = { false },
+                            private val slideDelete: () -> Boolean = { false },
+                            private val editor: () -> android.inputmethodservice.InputMethodService? = { null },
                             private val hasPendingInput: () -> Boolean = { false },
                             private val onBackspaceClear: () -> Unit = {}) {
     /** The last docked key height, the reference for labels on the smaller floating keyboard. */
@@ -46,8 +48,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
         var labelModifier: Any? = null
         @Volatile var labelColor: Int = 0xFFFFFFFF.toInt()
         var width = Float.MAX_VALUE
-        var bounds: RectF? = null
-        var letterBounds: RectF? = null
+        var letterCoordinates: WeakReference<Any>? = null
         var blockNative = false
         var lastRendered = 0L
     }
@@ -57,9 +58,38 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
         var haptic = false
     }
     private class BackspaceTouch(val key: Key, val pointer: Int, val x: Float, val y: Float, val density: Float,
+                                 val composing: Boolean,
                                  val gesture: BackspaceSwipeGesture = BackspaceSwipeGesture()) {
         var nativeCancelled = false
         var haptic = false
+        var deletion: SlideDeletion? = null
+        var hint: android.widget.TextView? = null
+
+        fun showHint(view: View, show: Boolean) {
+            if (view !is android.view.ViewGroup || show == (hint != null)) return
+            hint?.let { view.overlay.remove(it) }
+            hint = null
+            if (!show) return
+            val location = IntArray(2).also(view::getLocationOnScreen)
+            val w = (74 * density).toInt().coerceAtMost(view.width)
+            val h = (42 * density).toInt()
+            val left = (x - location[0] - w / 2).toInt().coerceIn(0, view.width - w)
+            val top = (y - location[1] - h - 28 * density).toInt().coerceAtLeast(0)
+            hint = android.widget.TextView(view.context).apply {
+                text = "清除"
+                gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                textSize = 18f
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0xEE26262A.toInt())
+                    cornerRadius = 10 * density
+                }
+                measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+                layout(left, top, left + w, top + h)
+                view.overlay.add(this)
+            }
+        }
     }
     private val keys = WeakHashMap<View, MutableMap<String, Key>>()
     private val rendering = ThreadLocal<Key?>()
@@ -92,7 +122,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             if (drawFailureReported) return@intercept chain.proceed()
             val swipe = enabled()
             val tracking = geometry()
-            val backspaceEnabled = backspaceSwipe()
+            val backspaceEnabled = backspaceSwipe() || slideDelete()
             if (!swipe && !tracking && !backspaceEnabled) return@intercept chain.proceed()
             val source = chain.getArg(0)!!
             val currentLayout = layout()
@@ -127,8 +157,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                 key.originalModifier = args[MODIFIER_INDEX]
                 key.decoratedModifier = bridge.positioned(args[MODIFIER_INDEX]!!) {
                     key.coordinates = WeakReference(it)
-                    key.bounds = bridge.bounds(it)
-                    key.width = key.bounds?.width() ?: Float.MAX_VALUE
+                    key.width = bridge.bounds(it)?.width() ?: Float.MAX_VALUE
                 }
                 // Geometry/parent modifiers change on resize and layout switches.
                 key.labelModifier = null
@@ -151,8 +180,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             offsetX = ConfigManager.getShortcutLabelX() * dm.density,
                             bottomInset = (4f - ConfigManager.getShortcutLabelY()) * dm.density,
                             referenceHeight = reference,
-                            keyBounds = key.bounds,
-                            letterBounds = key.letterBounds,
+                            keyBounds = key.coordinates?.get()?.let(bridge::bounds),
+                            letterBounds = key.letterCoordinates?.get()?.let(bridge::bounds),
                             // Portrait letters can move on the canvas without changing their Compose bounds.
                             compact = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
                             density = dm.density,
@@ -196,7 +225,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             key.labelColor = color
             // Native staggered rows extend the edge keys' hit regions beyond their keycaps.
             // Anchor the shortcut to the actual letter rather than the larger hit region.
-            val positioned = bridge.positioned(args[1]!!) { key.letterBounds = bridge.bounds(it) }
+            val positioned = bridge.positioned(args[1]!!) { key.letterCoordinates = WeakReference(it) }
             args[1] = bridge.drawing(positioned) { scope ->
                 if (drawFailureReported) { bridge.drawContent(scope); return@drawing }
                 try {
@@ -224,6 +253,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                 }
                 touch = null
                 backspaceTouch?.let { current ->
+                    current.key.owner.get()?.let { current.showHint(it, false) }
                     current.key.owner.get()?.post { current.key.blockNative = false }
                 }
                 backspaceTouch = null
@@ -246,16 +276,18 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                         key.blockNative = false
                         touch = Touch(key, event.getPointerId(0), event.rawX, event.rawY,
                             view.resources.displayMetrics.density)
-                    } else if (backspaceSwipe() && hasPendingInput()) {
+                    } else if (backspaceSwipe() || slideDelete()) {
                         val bsKey = keys[view]?.values?.filter { candidate ->
                             candidate.backspace && candidate.coordinates?.get()?.let {
                                 bridge.bounds(it)?.contains(event.rawX, event.rawY)
                             } == true
                         }?.maxByOrNull { it.lastRendered }
                         if (bsKey != null) {
+                            val composing = hasPendingInput()
+                            if (!(if (composing) backspaceSwipe() else slideDelete())) return@intercept chain.proceed()
                             bsKey.blockNative = false
                             backspaceTouch = BackspaceTouch(bsKey, event.getPointerId(0), event.rawX, event.rawY,
-                                view.resources.displayMetrics.density)
+                                view.resources.displayMetrics.density, composing)
                         }
                     }
                 }
@@ -264,21 +296,29 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             val bs = backspaceTouch?.takeIf { it.key.owner.get() === view }
             if (bs != null) {
                 val nativeWasCancelled = bs.nativeCancelled
-                if (drawFailureReported || !backspaceSwipe() || event.pointerCount != 1 ||
+                if (drawFailureReported || !(if (bs.composing) backspaceSwipe() else slideDelete()) || event.pointerCount != 1 ||
                     event.actionMasked == MotionEvent.ACTION_CANCEL || event.findPointerIndex(bs.pointer) < 0) {
+                    bs.showHint(view, false)
+                    bs.deletion?.move(0)
+                    bs.deletion = null
                     bs.gesture.cancel()
                     if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.actionMasked == MotionEvent.ACTION_UP) reset()
                     return@intercept if (nativeWasCancelled) true else chain.proceed()
                 }
                 if (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP) {
-                    bs.gesture.move((event.rawX - bs.x) / bs.density, (event.rawY - bs.y) / bs.density)
+                    val dx = (event.rawX - bs.x) / bs.density
+                    val dy = (event.rawY - bs.y) / bs.density
+                    val moving = bs.gesture.move(dx, dy)
                     if (bs.gesture.dragging && !bs.nativeCancelled) {
                         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
                         bs.nativeCancelled = true
                         bs.key.blockNative = true
                         try { chain.proceed(arrayOf(cancel)) } finally { cancel.recycle() }
                         view.parent?.requestDisallowInterceptTouchEvent(true)
+                        if (!bs.composing && !hasPendingInput()) bs.deletion = SlideDeletion.start(editor)
                     }
+                    if (bs.composing) bs.showHint(view, bs.gesture.armed)
+                    else if (moving) bs.deletion?.move(slideDeleteCount(dx, dy))
                     if (bs.gesture.armed && !bs.haptic) {
                         bs.haptic = true
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -287,7 +327,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                         val result = bs.gesture.release()
                         val cancelled = bs.nativeCancelled
                         reset()
-                        if (result == BackspaceSwipeGesture.Release.CLEAR) runCatching {
+                        if (bs.composing && result == BackspaceSwipeGesture.Release.CLEAR) runCatching {
                             onBackspaceClear()
                         }.onFailure { XposedUtils.logError(module, "Backspace swipe clear failed", it) }
                         return@intercept if (cancelled) true else chain.proceed()

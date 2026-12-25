@@ -122,6 +122,7 @@ class KeyboardCategoryActivity : SettingsActivity() {
     private fun buildShortcuts(root: LinearLayout) {
         kit.group(root, "触控与手势", listOf(
             featureSwitch(FeatureCatalog.disableAntiMistouch).view,
+            featureSwitch(FeatureCatalog.shiftLock).view,
             kit.navRow("下滑快捷操作", R.drawable.ic_nav_keyboard) {
                 editShortcuts.launch(Intent(this, ShortcutKeysActivity::class.java))
             }
@@ -129,6 +130,7 @@ class KeyboardCategoryActivity : SettingsActivity() {
 
         kit.group(root, "退格与编辑", listOf(
             featureSwitch(FeatureCatalog.backspaceSwipeClear).view,
+            featureSwitch(FeatureCatalog.slideDelete).view,
             kit.choiceRow("长按删除速度", R.drawable.ic_nav_keyboard, null,
                 listOf("慢", "默认", "快"), { prefs.getInt(ConfigManager.KEY_DELETE_SPEED, 1).coerceIn(0, 2) }) {
                 prefs.edit().putInt(ConfigManager.KEY_DELETE_SPEED, it).apply()

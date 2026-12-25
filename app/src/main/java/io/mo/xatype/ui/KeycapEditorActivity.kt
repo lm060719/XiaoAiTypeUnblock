@@ -1032,6 +1032,7 @@ class KeycapEditorActivity : SettingsActivity() {
                         shapeSelection.clear()
                         pressed = false
                         target = if (next == null) symbolGrid else letters
+                        if (next == null) section = Section.SHAPE
                     }
                     editingSymbols = next == null
                     if (next != null && layout != next) {
@@ -1171,6 +1172,11 @@ class KeycapEditorActivity : SettingsActivity() {
                 val gap = (100 - size) / 2
                 val opposite = 100 - size - gap
                 changeShape { it.copy(insets = KeycapInsets(gap, opposite, opposite, gap)) }
+            }
+        }
+        if (editingSymbols && shapes.isEmpty()) {
+            slider("圆角", 0, 0, 100, minimumLabel = "原生") { value ->
+                editShapes { if (value == 0) null else KeycapShape(corners = KeycapEdges.all(value)) }
             }
         }
         if (shapes.size != current.size) return
@@ -1758,7 +1764,7 @@ class KeycapEditorActivity : SettingsActivity() {
                 }
                 override fun onStopTrackingTouch(bar: SeekBar) {
                     SettingsKit.tickHaptic(bar)
-                    if (editingSymbols && section == Section.SHAPE && !professional) showPanel()
+                    if (editingSymbols && section == Section.SHAPE) showPanel()
                 }
             })
         })

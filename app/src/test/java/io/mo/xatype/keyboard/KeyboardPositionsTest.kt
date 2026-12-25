@@ -230,12 +230,13 @@ class KeyboardPositionsTest {
         assertEquals(false, layouts.isSplit(nativePanel))
         assertEquals(listOf("qwert", "asdfg", "↑zxcv", "123☺︎, "),
             split.c.map { row -> row.a.joinToString("") { it.b } })
-        assertEquals(listOf("yuiop", "ghjkl", "vbnm⌫", " 中英搜索"),
+        assertEquals(listOf("yuiop", "ghjkl", "vbnm⌫", " .中英搜索"),
             split.c.map { row -> row.c!!.joinToString("") { it.b } })
         for (row in split.c) for (half in listOf(row.a, row.c!!)) {
             assertEquals(5.5f, half.map { it.c }.sum())
             assertEquals(true, half.all { it.d == null })
         }
+        assertEquals(46, split.c.last().c!![1].a)
         assertEquals(3, split.c.last().c!!.last().r)
         val floating = switchMode(split, true)
         assertSame(original, floating)

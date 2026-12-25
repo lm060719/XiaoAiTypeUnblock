@@ -99,7 +99,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
                 profile.rows.take(3).map { items -> items.map { it?.id } }
         ) allKeys.firstOrNull(::isSpacer) else null
         val bottom = if ((wechat || spacer != null) && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
-            wechatBottom(keyRows.last(), layoutFields[5].get(original) as? Float) else null
+            wechatBottom(keyRows.last(), layoutFields[5].get(original) as? Float, spacer != null) else null
         val numberTemplate = if (numberRow && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
             keyRows.first().firstOrNull { !isSpacer(it) }?.takeIf { keys.code(it) != '1'.code } else null
         val addNumberRow = numberTemplate != null
@@ -213,13 +213,15 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             1 -> (listOf(sized(spacer, .5f)) + letters(0, 5)) to (letters(4, 9) + sized(spacer, .5f))
             2 -> (listOf(sized(row[0], 1.5f)) + letters(1, 5)) to (letters(4, 8) + sized(row[8], 1.5f))
             else -> listOf(sized(row[0], 2f), sized(row[1]), sized(row[2]), sized(row[3], 1.5f)) to
-                listOf(sized(row[3], 2.5f), sized(row[4]), sized(row[5], 2f))
+                listOf(sized(row[3], 1.5f), sized(row[4]), sized(row[5]), sized(row[6], 2f))
         }
     }
 
-    private fun wechatBottom(row: List<Any>, spacing: Float?): List<Any>? {
+    private fun wechatBottom(row: List<Any>, spacing: Float?, split: Boolean): List<Any>? {
         val codes = row.map { identity(it, KeyboardPositions.QWERTY) }
         if (codes != KeyboardPositions.QWERTY.rows.last().map { it?.id }) return null
+        // Split rows are weighted separately. Keep the actual period key and its native actions.
+        if (split) return listOf(row[1], keys.emojiKey(row[2])) + row.drop(2)
         val widths = row.map(keys::width)
         if (widths.any { it != null } && widths.any { it == null }) return null
         // One fewer separator. Preserve fixed-width rows and the host’s weighted sizing.
