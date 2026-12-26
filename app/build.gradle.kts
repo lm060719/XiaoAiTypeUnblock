@@ -18,8 +18,8 @@ android {
         applicationId = "io.mo.xatype"
         minSdk = 26
         targetSdk = 34
-        versionCode = 294
-        versionName = "2.3.0.74"
+        versionCode = 296
+        versionName = "2.3.0.76"
         testInstrumentationRunner = "io.mo.xatype.Issue9DeviceInstrumentation"
         // DexKit ships a native library; the module only runs in ARM host processes.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

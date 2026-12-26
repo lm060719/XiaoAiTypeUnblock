@@ -137,6 +137,7 @@ internal object KeyboardPositionsHook {
                     }
             }.onFailure { XposedUtils.logError(module, "Could not apply custom key positions", it) }
                 .getOrDefault(incoming)
+            KeycapStyleHook.refreshLanguageLabel()
             try {
                 if (layout === incoming) chain.proceed() else chain.proceed(arrayOf(layout))
             } catch (failure: Throwable) {

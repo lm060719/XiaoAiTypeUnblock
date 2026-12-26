@@ -147,7 +147,10 @@ object KeyboardShortcutsHook {
             module.hook(method).intercept { chain ->
                 handwriting?.reset()
                 captureManager(chain.thisObject!!)
-                (chain.getArg(index) as? Enum<*>)?.let { layoutMode = it.name }
+                (chain.getArg(index) as? Enum<*>)?.let {
+                    layoutMode = it.name
+                    KeycapStyleHook.refreshLanguageLabel()
+                }
                 chain.proceed()
             }
             module.deoptimize(method)
