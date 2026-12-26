@@ -12,6 +12,7 @@ import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.language.KanaFlick
 import io.mo.xatype.keyboard.BackspaceSwipeGesture
 import io.mo.xatype.keyboard.KeyboardShortcutLayout
 import io.mo.xatype.keyboard.ShortcutLabelColor
@@ -41,6 +42,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
     private class Key(val owner: WeakReference<View>, var source: Any, var slot: Any, var action: String?,
                       var callback: Any, val state: Any, var layout: KeyboardShortcutLayout?) {
         var letter = false
+        var japanese = false
         var backspace = false
         var coordinates: WeakReference<Any>? = null
         var originalModifier: Any? = null
@@ -123,19 +125,21 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             val swipe = enabled()
             val tracking = geometry()
             val backspaceEnabled = backspaceSwipe() || slideDelete()
-            if (!swipe && !tracking && !backspaceEnabled) return@intercept chain.proceed()
             val source = chain.getArg(0)!!
+            val japanese = JapaneseLayout.visible && (bridge.isSpace(source) ||
+                bridge.kanaCode(source) in KanaFlick.groups)
+            if (!swipe && !tracking && !backspaceEnabled && !japanese) return@intercept chain.proceed()
             val currentLayout = layout()
             val backspace = backspaceEnabled && bridge.isBackspace(source)
-            if (currentLayout == null && !backspace) return@intercept chain.proceed()
+            if (currentLayout == null && !backspace && !japanese) return@intercept chain.proceed()
             val slot = KeyboardPositionsHook.originalSlot(source)
             val action = if (swipe && currentLayout != null) bridge.action(slot, currentLayout) else null
             val letter = tracking && currentLayout != null && bridge.letter(source)
-            if (action == null && !letter && !backspace && keys.isEmpty()) return@intercept chain.proceed()
+            if (action == null && !letter && !backspace && !japanese && keys.isEmpty()) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composerIndex)!!)
             val code = slot.javaClass.abiField(abi, "a").getInt(slot)
             val id = "${currentLayout ?: "ANY"}:${code}:${bridge.label(slot)}"
-            if (action == null && !letter && !backspace) {
+            if (action == null && !letter && !backspace && !japanese) {
                 keys[owner]?.remove(id)
                 return@intercept chain.proceed()
             }
@@ -146,6 +150,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             key.source = source
             key.slot = slot
             key.action = action
+            key.japanese = japanese
             key.letter = letter
             key.backspace = backspace
             key.layout = currentLayout
@@ -242,9 +247,20 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             chain.proceed(args)
         }
         module.deoptimize(text)
+        var japaneseTouch: JapaneseKeyGesture? = null
+        io.mo.xatype.util.HookLifetime.onMainCleanup { japaneseTouch?.cancel(); japaneseTouch = null }
         module.hook(dispatch).intercept { chain ->
             val view = chain.thisObject as View
             val event = chain.getArg(0) as MotionEvent
+            if (event.actionMasked != MotionEvent.ACTION_DOWN) {
+                japaneseTouch?.takeIf { it.view === view }?.let { gesture ->
+                    gesture.event(event)
+                    if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        japaneseTouch = null
+                    }
+                    return@intercept true
+                }
+            }
             fun reset() {
                 touch?.let { current ->
                     bridge.progress(current.key.state, 0f)
@@ -260,6 +276,29 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             }
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 reset()
+                japaneseTouch?.cancel()
+                japaneseTouch = null
+                if (JapaneseLayout.visible && !drawFailureReported && event.pointerCount == 1) {
+                    val ime = editor()
+                    val hit = keys[view]?.values?.filter { it.japanese }?.mapNotNull { key ->
+                        val rect = key.coordinates?.get()?.let { runCatching { bridge.bounds(it) }.getOrNull() }
+                        if (rect?.contains(event.rawX, event.rawY) == true) key to rect else null
+                    }?.maxByOrNull { it.first.lastRendered }
+                    if (ime != null && hit != null) {
+                        val (key, rect) = hit
+                        val source = key.source
+                        val callback = key.callback
+                        val group = KanaFlick.groups[bridge.kanaCode(source)]
+                        if (bridge.isSpace(source) || (group != null && JapaneseLayout.kana)) {
+                            val gesture = JapaneseKeyGesture(module, view, ime, group, rect, event) { c ->
+                                bridge.dispatch(callback, if (c == null) source else bridge.japaneseKey(source, c))
+                            }
+                            japaneseTouch = gesture
+                            gesture.start()
+                            return@intercept true
+                        }
+                    }
+                }
                 if (!drawFailureReported && event.pointerCount == 1) {
                     val currentLayout = layout()
                     val key = if (enabled() && currentLayout != null) {

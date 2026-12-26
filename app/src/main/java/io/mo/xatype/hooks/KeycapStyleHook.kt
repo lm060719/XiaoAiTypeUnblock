@@ -246,8 +246,15 @@ internal object KeycapStyleHook {
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val source = chain.getArg(0)!!
             val keyKind = (kind.get(source) as Enum<*>).name
-            val currentLayout = layout()
-            val keyCode = code.getInt(source)
+            val kana = JapaneseLayout.kana
+            val currentLayout = if (kana) KeycapLayout.T9 else layout()
+            val rawCode = code.getInt(source)
+            val kanaSlot = if (kana) io.mo.xatype.language.KanaFlick.slot(rawCode) else -1
+            val keyCode = when (kanaSlot) {
+                0 -> KeycapKeys.T9_SYMBOLS
+                in 1..8 -> '1'.code + kanaSlot
+                else -> rawCode
+            }
             val id = KeycapKeys.id(currentLayout, keyCode, keyKind) ?: return@intercept chain.proceed()
             val caption = if (keyKind == "CHAR") bridge.label(source) else ""
             val qwertyLetter = WechatQwerty.applies(currentLayout, keyKind, caption)
@@ -256,7 +263,7 @@ internal object KeycapStyleHook {
             val hiddenHint = KeycapKeys.hiddenHint(caption, hintText, hideHints, numberRow && qwertyLetter)
             val corner = numberRow && qwertyLetter && !hideHints && ConfigManager.numberRowCornerHints()
             if (!themed && !stack && !corner && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
-            val isLetter = KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
+            val isLetter = kanaSlot >= 0 || KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
             val slot = styles.resolve(id, isLetter)
             // Some skins bake a static arrow into the Shift tile. Use the unlabelled
             // function tile from that same sheet so the live glyph has a clean background.

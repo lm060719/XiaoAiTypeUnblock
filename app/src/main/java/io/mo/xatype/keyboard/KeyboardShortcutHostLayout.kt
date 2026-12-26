@@ -46,6 +46,20 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
         return constructor.newInstance(*(if (fields.size == 19) args + false else args))
     }
 
+    internal fun japaneseKey(template: Any, character: Char, label: String = character.toString()): Any {
+        val args = fields.map { it.get(template) }.toTypedArray()
+        args[0] = character.code
+        args[1] = label
+        args[5] = checkNotNull(kind.enumConstants).single { (it as Enum<*>).name == "CHAR" }
+        for (index in listOf(6, 7, 8, 9, 10, 15, 17)) args[index] = null
+        args[11] = false
+        args[12] = false
+        args[13] = false
+        args[14] = false
+        args[16] = false
+        return constructor.newInstance(*args)
+    }
+
     internal fun textSlot(slot: Any, preview: PositionKey): Any {
         val char = checkNotNull(kind.enumConstants).single { (it as Enum<*>).name == "CHAR" }
         val args = arrayOf<Any?>(preview.id, preview.label, fields[2].get(slot), width(slot), height(slot), char,

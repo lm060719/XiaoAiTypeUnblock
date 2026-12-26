@@ -16,7 +16,8 @@ data class ShapeResult(
     val consumed: Boolean,
     val code: String,
     val candidates: List<ShapeEntry>,
-    val commit: String? = null
+    val commit: String? = null,
+    val display: String = code
 )
 
 /** Shared contract for independent engines using the host QWERTY and candidate bar. */

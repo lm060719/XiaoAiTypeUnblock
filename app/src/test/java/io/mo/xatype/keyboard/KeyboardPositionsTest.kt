@@ -433,6 +433,35 @@ class KeyboardPositionsTest {
         }
     }
 
+    @Test fun kanaUsesNativeNineColumnsWithoutChangingPinyinOrEnglish() {
+        fun letters(s: String) = s.map { key(it.code, it.toString(), hint = "1") }
+        val original = layout("qwerty", listOf(
+            e(1f, letters("qwertyuiop"), null),
+            e(1f, letters("asdfghjkl"), null),
+            e(1f, letters("zxcvbnm") + key(-2, "⌫", f.BACKSPACE, repeatable = true), null),
+            e(1f, listOf(key(-9, "符号", f.FUNCTION), key(-15, "123", f.FUNCTION),
+                key(-10, "中英", f.SWITCH), key(32, "空格", f.SPACE), key(-6, "发送", f.ENTER, action = 4)), null)))
+        val kana = layouts.japanese(original) as g
+        assertEquals(true, layouts.isKana(kana))
+        assertEquals(listOf("あかさ", "たなは", "まやら", "゛゜わ、"),
+            kana.c.map { row -> row.a.subList(1, 4).joinToString("") { it.b } })
+        assertEquals(4, kana.c.last().a.last().r)
+        assertEquals(f.SPACE, kana.c[2].a.last().f)
+        assertEquals(true, kana.c.first().a.last().l)
+        for (row in kana.c) {
+            assertEquals(5, row.a.size)
+            assertEquals(356f, row.a.sumOf { it.d!!.toDouble() }.toFloat() + 4 * 4, .01f)
+            assertEquals(true, row.a.all { it.e == 48f })
+            assertEquals(true, row.a.subList(1, 4).all { it.g == null && !it.o })
+        }
+        assertSame(original, layouts.reorder(kana) { null })
+        assertSame(original, layouts.reorder(original) { null })
+        val t9 = layout("t9", original.c)
+        assertSame(t9, layouts.japanese(t9))
+        val split = layout("qwerty", original.c.map { e(it.b, it.a, it.a) })
+        assertSame(split, layouts.japanese(split))
+    }
+
     private fun swap(original: g, profile: KeyboardPositions, first: Int, last: Int): g {
         val order = profile.defaultOrder.map { when (it) { first -> last; last -> first; else -> it } }
         return layouts.reorder(original) { if (it == profile) order.joinToString(",") else null } as g

@@ -7,6 +7,7 @@ import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.keyboard.HostEngineFactory
 import io.mo.xatype.keyboard.KeyboardChoice
+import io.mo.xatype.language.LanguageRuntime
 import io.mo.xatype.keyboard.installMacroGuard
 import io.mo.xatype.provider.ShapeContentProvider
 import io.mo.xatype.shape.ShapeDictionary
@@ -50,7 +51,15 @@ object ShapeInputHook {
                 val choice = KeyboardSelectionHook.selected(context)
                 if (choice.languageTag != null) {
                     val engine = runCatching {
-                        io.mo.xatype.language.LanguageRuntime.create(choice)?.let { bridge.create(it) }
+                        val session = if (choice == KeyboardChoice.JAPANESE) LanguageRuntime.japanese(true)?.apply {
+                            allowLearning = {
+                                val info = context.currentInputEditorInfo
+                                info != null && TypingCount.allowed(info.inputType) &&
+                                    info.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
+                            }
+                        }
+                            else LanguageRuntime.create(choice)
+                        session?.let { bridge.create(it) }
                     }.onFailure { XposedUtils.logError(module, "Language engine unavailable", it) }.getOrNull()
                     return@intercept engine ?: chain.proceed()
                 }

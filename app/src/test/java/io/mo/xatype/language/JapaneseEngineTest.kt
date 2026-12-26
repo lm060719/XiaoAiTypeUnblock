@@ -69,6 +69,15 @@ class JapaneseEngineTest {
         assertSame(z8.t, proxy.f())
         proxy.o("nihongo")
         assertEquals("ニホンゴ", proxy.n(2, "").first)
+        for (c in "か゛つ゛こう") assertTrue(keys.handle(ka.c(c.code, ka.f.CHAR), callbacks))
+        assertEquals("がっこう", engine.code)
+        assertTrue(keys.handle(ka.c(KanaFlick.SHORTEN.code, ka.f.CHAR), callbacks))
+        assertEquals("【がっこ】う", engine.snapshot().display)
+        assertTrue(keys.handle(ka.c(KanaFlick.EXTEND.code, ka.f.CHAR), callbacks))
+        assertEquals("がっこう", engine.snapshot().display)
+        assertTrue(keys.handle(ka.c(32, ka.f.SPACE), callbacks))
+        assertTrue(keys.handle(ka.c('。'.code, ka.f.CHAR), callbacks))
+        assertEquals("日本語がっこう。", commits.toString())
         proxy.destroy()
     }
 

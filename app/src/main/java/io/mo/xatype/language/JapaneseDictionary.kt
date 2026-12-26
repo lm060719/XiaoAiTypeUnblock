@@ -80,10 +80,48 @@ internal class JapaneseDictionary private constructor(private val bytes: ByteBuf
         private const val BUCKETS = 1 shl 20
         private const val DATA = TABLE + BUCKETS * 4
 
-        private fun bucket(key: ByteArray): Int {
+        private fun bucket(key: ByteArray, length: Int = key.size): Int {
             var hash = 1
-            for (b in key) hash = 31 * hash + b
+            for (i in 0 until length) hash = 31 * hash + key[i]
             return (hash xor (hash ushr 16)) and (BUCKETS - 1)
+        }
+
+        /** Verify every chain and transition index before publishing a new dictionary revision. */
+        fun validate(file: File) {
+            val heads = IntArray(BUCKETS)
+            val buffer = ByteArray(127)
+            java.io.DataInputStream(file.inputStream().buffered(131072)).use { input ->
+                require(input.readInt() == MAGIC)
+                input.skipFully(TABLE - 4)
+                val table = IntArray(BUCKETS) { input.readInt() }
+                var pos = DATA
+                val length = file.length()
+                require(length > pos)
+                while (pos < length) {
+                    val previous = input.readInt()
+                    repeat(2) { require(input.readUnsignedShort() < SIZE) }
+                    require(input.readShort() >= 0)
+                    val key = input.readUnsignedByte()
+                    val text = input.readUnsignedByte()
+                    require(key in 1..127 && text in 1..127)
+                    input.readFully(buffer, 0, key)
+                    val slot = bucket(buffer, key)
+                    require(previous == heads[slot])
+                    heads[slot] = pos
+                    input.readFully(buffer, 0, text)
+                    pos += 12 + key + text
+                }
+                require(table.contentEquals(heads))
+            }
+        }
+
+        private fun java.io.DataInputStream.skipFully(size: Int) {
+            var left = size
+            while (left > 0) {
+                val skipped = skipBytes(left)
+                require(skipped > 0)
+                left -= skipped
+            }
         }
 
         // Only open files verified against the release digest before atomic installation.

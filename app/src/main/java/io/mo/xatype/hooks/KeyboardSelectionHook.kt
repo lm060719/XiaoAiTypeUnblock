@@ -3,6 +3,7 @@ package io.mo.xatype.hooks
 import io.mo.xatype.compat.imeMethod
 
 import android.content.Context
+import androidx.core.content.edit
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
@@ -235,6 +236,14 @@ object KeyboardSelectionHook {
         }
         module.deoptimize(bind)
         module.deoptimize(abi.namedMethods(fragment, "h").single())
+    }
+
+    internal fun returnToPinyin(module: XposedInterface, ime: InputMethodService): Boolean {
+        if (engineSwitcher == null) return false
+        val prefs = ime.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit { putString(SELECTED, KeyboardChoice.PINYIN.id) }
+        refreshEngine(module, ime, "PINYIN")
+        return true
     }
 
     internal fun refreshEngine(module: XposedInterface, expectedService: InputMethodService?, id: String) {

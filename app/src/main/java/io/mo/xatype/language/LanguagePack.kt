@@ -16,6 +16,8 @@ internal data class LanguagePack(
     val sources: Map<String, String>,
     val mirrors: List<String>,
     val compile: (File, File, (Int) -> Unit) -> Unit,
+    val version: Int = 1,
+    val validate: (File) -> Unit = {},
     val load: (File) -> () -> CompositionEngine
 ) {
     val tag = requireNotNull(choice.languageTag)
@@ -36,6 +38,7 @@ internal data class LanguagePack(
 
     private fun publish(temp: File, directory: File) {
         require(verify(temp)) { "语言包版本不匹配或文件损坏" }
+        if (version > 1) validate(temp)
         Files.move(temp.toPath(), file(directory).toPath(), StandardCopyOption.ATOMIC_MOVE,
             StandardCopyOption.REPLACE_EXISTING)
     }

@@ -94,7 +94,7 @@ class ShapeHostBridge @JvmOverloads constructor(
     private fun candidate(entry: ShapeEntry): Any = host.candidate(
         entry.text, entry.code, entry.weight.coerceIn(0.0, Int.MAX_VALUE.toDouble()).toInt(), entry.text)
 
-    fun result(value: ShapeResult): Any = host.result(value.consumed, value.code,
+    fun result(value: ShapeResult): Any = host.result(value.consumed, value.display,
         value.candidates.take(PAGE_SIZE).map(::candidate), value.commit, value.code)
 
     fun create(engine: CompositionEngine, onInput: () -> Unit = {}): Any = Proxy.newProxyInstance(
@@ -126,7 +126,7 @@ class ShapeHostBridge @JvmOverloads constructor(
             "destroy" -> { engine.clear(); HookLifetime.releaseEngine(proxy); null }
             "d" -> result(engine.replaceCode(arg[0] as String))
             "e" -> false // No prediction or resurrection of previously committed codes.
-            "f" -> if (engine.code.isEmpty()) idle else host.composing(engine.code, engine.code)
+            "f" -> if (engine.code.isEmpty()) idle else host.composing(engine.code, engine.snapshot().display)
             "g" -> result(engine.snapshot(false))
             "i" -> { onInput(); result(engine.input((arg[0] as Int).toChar())) }
             "j" -> "" // Host's T9-only buffer.

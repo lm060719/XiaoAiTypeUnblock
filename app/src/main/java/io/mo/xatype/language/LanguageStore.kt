@@ -13,6 +13,10 @@ import java.io.File
 
 internal object LanguageStore {
     fun directory(context: Context) = File(context.noBackupFilesDir, "languages")
+    fun prefs(context: Context) = context.getSharedPreferences("languages", Context.MODE_PRIVATE)
+    fun current(context: Context, pack: LanguagePack) = LanguageUpdate.resolve(pack,
+        prefs(context).getString(pack.tag + ".release", null))
+
     fun installed(context: Context, pack: LanguagePack) = pack.file(directory(context)).length() == pack.size
     fun enabled(context: Context, pack: LanguagePack) = installed(context, pack) &&
         context.getSharedPreferences("languages", Context.MODE_PRIVATE).getBoolean(pack.tag, true)
@@ -22,11 +26,21 @@ internal object LanguageStore {
     }
 
     fun snapshot(context: Context, bundle: Bundle) {
-        for (pack in LanguageCatalog.all) bundle.putBoolean(pack.tag, enabled(context, pack))
+        val prefs = prefs(context)
+        for (base in LanguageCatalog.all) {
+            val pack = current(context, base)
+            bundle.putBoolean(pack.tag, enabled(context, pack))
+            bundle.putString(pack.tag + ".release", LanguageUpdate.record(pack))
+        }
+        bundle.putString("ja.layout", prefs.getString("ja.layout", "romaji"))
+        bundle.putString("ja.words", prefs.getString("ja.words", ""))
+        bundle.putBoolean("ja.learn", prefs.getBoolean("ja.learn", false))
+        bundle.putBoolean("ja.predict", prefs.getBoolean("ja.predict", true))
+        bundle.putInt("ja.clear", prefs.getInt("ja.clear", 0))
     }
 
     fun open(context: Context, tag: String): ParcelFileDescriptor {
-        val pack = LanguageCatalog.all.single { it.tag == tag }
+        val pack = current(context, LanguageCatalog.all.single { it.tag == tag })
         check(enabled(context, pack))
         return ParcelFileDescriptor.open(pack.file(directory(context)), ParcelFileDescriptor.MODE_READ_ONLY)
     }
@@ -36,25 +50,69 @@ internal object LanguageStore {
 internal object LanguageRuntime {
     private val worker = HookLifetime.worker("xatype-languages")
     private val engines = java.util.concurrent.ConcurrentHashMap<KeyboardChoice, () -> CompositionEngine>()
-    private val requested = mutableMapOf<String, Boolean>()
+    private val requested = mutableMapOf<String, String>()
+    @Volatile var options = Bundle()
+        private set
+    @Volatile private var personal = emptyMap<String, List<String>>()
+    @Volatile private var learned: JapaneseWords? = null
+    private var epoch = -1
+
+    fun japanese(allowLearning: Boolean): JapaneseEngine? {
+        val engine = create(KeyboardChoice.JAPANESE) as? JapaneseEngine ?: return null
+        engine.personal = personal
+        engine.predictions = options.getBoolean("ja.predict", true)
+        if (allowLearning && options.getBoolean("ja.learn")) engine.learning = learned
+        return engine
+    }
     fun available(): Map<KeyboardChoice, String> = if (engines.isEmpty()) emptyMap() else
         LanguageCatalog.all.filter { engines.containsKey(it.choice) }.associate { it.choice to it.label }
 
     @Synchronized
     fun pending(id: String?) = LanguageCatalog.all.any {
-        it.choice.id == id && requested[it.tag] == true && !engines.containsKey(it.choice)
+        it.choice.id == id && !requested[it.tag].isNullOrEmpty() && !engines.containsKey(it.choice)
     }
     fun create(choice: KeyboardChoice) = engines[choice]?.invoke()
+
+    private fun removeOldPacks(dir: File, tag: String, keep: File?) {
+        val pattern = Regex("${Regex.escape(tag)}-[a-f0-9]{12}[.]xalang")
+        dir.listFiles()?.filter { it != keep && it.name.matches(pattern) }?.forEach { it.delete() }
+    }
 
     @Synchronized
     fun sync(context: Context, settings: Bundle, cached: Boolean) {
         val app = context.applicationContext ?: context
-        for (pack in LanguageCatalog.all) {
+        if (!cached || requested.isEmpty()) {
+            options = settings
+            personal = runCatching { JapaneseWords.parse(settings.getString("ja.words").orEmpty()) }.getOrDefault(emptyMap())
+            val generation = settings.getInt("ja.clear")
+            if (generation != epoch) {
+                epoch = generation
+                val file = File(ImeRuntimeCache.forIme(app).keyboards, "ja-learning.json")
+                val json = ImeRuntimeCache.readJson(file)
+                val data = json?.takeIf { it.optInt("epoch") == generation }?.optJSONObject("counts")
+                if (data == null && file.exists()) file.delete()
+                val counts = linkedMapOf<String, Int>()
+                data?.keys()?.forEach { counts[it] = data.optInt(it) }
+                learned = JapaneseWords(counts) { snapshot ->
+                    worker {
+                        runCatching {
+                            synchronized(this) {
+                                if (epoch == generation) ImeRuntimeCache.saveJson(file, org.json.JSONObject()
+                                    .put("epoch", generation).put("counts", org.json.JSONObject(snapshot)))
+                            }
+                        }.onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Could not save local Japanese preferences") }
+                    }
+                }
+            }
+        }
+        for (base in LanguageCatalog.all) {
+            val pack = LanguageUpdate.resolve(base, settings.getString(base.tag + ".release"))
             val enabled = settings.getBoolean(pack.tag)
             if (cached && (!enabled || requested.containsKey(pack.tag))) continue
             val dir = ImeRuntimeCache.forIme(app).keyboards
             val file = pack.file(dir)
-            if (!cached && requested.put(pack.tag, enabled) == enabled) continue
+            val token = if (enabled) pack.digest else ""
+            if (!cached && requested.put(pack.tag, token) == token) continue
             // Only restore atomically published private files. Recheck the digest off the UI thread.
             if (enabled && file.length() == pack.size && !engines.containsKey(pack.choice)) {
                 runCatching { engines[pack.choice] = pack.load(file) }
@@ -63,7 +121,7 @@ internal object LanguageRuntime {
             if (!enabled) engines.remove(pack.choice)
             worker {
                 if (!enabled) {
-                    file.delete()
+                    removeOldPacks(dir, pack.tag, null)
                     return@worker
                 }
                 runCatching {
@@ -73,13 +131,16 @@ internal object LanguageRuntime {
                         checkNotNull(app.contentResolver.openInputStream(uri)).use { pack.install(dir, it) }
                     }
                     val factory = pack.load(file)
+                    removeOldPacks(dir, pack.tag, file)
                     synchronized(this) {
-                        if (!HookLifetime.retired && requested[pack.tag] == true) engines[pack.choice] = factory
+                        if (!HookLifetime.retired && requested[pack.tag] == token) engines[pack.choice] = factory
                     }
                 }.onFailure {
                     synchronized(this) {
-                        engines.remove(pack.choice)
-                        requested.remove(pack.tag)
+                        if (requested[pack.tag] == token) {
+                            engines.remove(pack.choice)
+                            requested.remove(pack.tag)
+                        }
                     }
                     android.util.Log.w("XiaoAiTypeUnblock", "Language unavailable: ${pack.tag}", it)
                 }

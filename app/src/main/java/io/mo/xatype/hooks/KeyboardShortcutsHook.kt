@@ -43,12 +43,15 @@ object KeyboardShortcutsHook {
      * replaces only the PINYIN engine and keeps the native 26-key layout and candidate callbacks.
      */
     private val shortcutKeyboards = setOf(KeyboardChoice.PINYIN, KeyboardChoice.KEYBOARD18,
-        KeyboardChoice.KEYBOARD14, KeyboardChoice.SHAPE)
+        KeyboardChoice.KEYBOARD14, KeyboardChoice.SHAPE, KeyboardChoice.JAPANESE)
 
     @Volatile private var service: InputMethodService? = null
     @Volatile private var supported: Boolean? = null
     @Volatile private var layoutMode = "PINYIN"
     @Volatile private var nativeLayoutId = ""
+
+    @Volatile private var swipeInstalled = false
+    internal fun pinyinLayout() = swipeInstalled && layoutMode == "PINYIN"
 
     private var readSurface: (InputMethodService) -> ToolbarSurface = { ToolbarSurface.NONE }
 
@@ -202,6 +205,10 @@ object KeyboardShortcutsHook {
             // A null key resumes the native handler's own state machine.
             val key = chain.args[0] ?: return@intercept chain.proceed()
             val code = layouts.code(key)
+            if (code == io.mo.xatype.language.KanaFlick.GLOBE.code && JapaneseLayout.visible) {
+                service?.let { KeyboardSelectionHook.returnToPinyin(module, it) }
+                return@intercept coroutines?.unit
+            }
             if (CustomKey.isCustom(code)) {
                 val text = CustomKey.textFor(code, ConfigManager::getKeyboardPositions)
                     ?.takeIf { it.caption == layouts.label(key) } ?: return@intercept coroutines?.unit
@@ -333,6 +340,7 @@ object KeyboardShortcutsHook {
             hasPendingInput = ::hasPendingInput,
             onBackspaceClear = ::clearPendingInput)
         swipe.install(module, loader)
+        swipeInstalled = true
         runCatching {
             KeycapStyleHook.install(module, loader, ::swipeEnabled) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
         }.onFailure { XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it) }

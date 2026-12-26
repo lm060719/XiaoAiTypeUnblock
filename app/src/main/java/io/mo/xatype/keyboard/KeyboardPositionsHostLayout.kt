@@ -1,5 +1,6 @@
 package io.mo.xatype.keyboard
 
+import io.mo.xatype.language.KanaFlick
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.keyboard18.GroupedKeys
@@ -24,7 +25,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     private val string = String::class.java
     private val rowConstructor = row.getConstructor(float, List::class.java, List::class.java)
     private val layoutConstructor = layout.getConstructor(string, string, List::class.java, List::class.java,
-        java.lang.Float::class.java, java.lang.Float::class.java, bool, java.lang.Float::class.java, bool)
+        Float::class.javaObjectType, Float::class.javaObjectType, bool, Float::class.javaObjectType, bool)
     private val layoutFields = ('a'..'i').map { layout.abiField(abi, it.toString()).apply { isAccessible = true } }
     private val rowKeys = row.abiField(abi, "a").apply { isAccessible = true }
     private val rowHeight = row.abiField(abi, "b").apply { isAccessible = true }
@@ -52,6 +53,66 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         return updated
     }
 
+    fun isKana(layout: Any): Boolean {
+        val first = (layoutFields[2].get(layout) as List<*>).firstOrNull() ?: return false
+        val kana = (rowKeys.get(first) as List<*>).getOrNull(1) ?: return false
+        return keys.code(kana) == 'あ'.code
+    }
+
+    /** Use the nine-key column geometry, with a fourth kana row instead of a wide space bar.
+     * Keep the host layout ID: switching to the T9 engine here would enable numeric decoding. */
+    @Synchronized
+    @Suppress("UNCHECKED_CAST")
+    fun japanese(incoming: Any): Any {
+        applied.removeAll { it.layout.get() == null }
+        val original = applied.firstOrNull { it.layout.get() === incoming }?.original ?: incoming
+        if (layoutId(original) != "qwerty") return original
+        val rows = layoutFields[2].get(original) as List<Any>
+        if (rows.size != 4 || rows.any { rightKeys.get(it) != null }) return original
+        val grid = rows.map { rowKeys.get(it) as List<Any> }
+        val all = grid.flatten()
+        val letters = all.filter { keys.letter(it) && keys.code(it).toChar().lowercaseChar() in 'a'..'z' }
+        if (letters.size != 26) return original
+        val template = letters.first()
+        val controls = all.associateBy(keys::code)
+        val left = listOf(PositionKeyCode.SYMBOLS, PositionKeyCode.NUMBERS, PositionKeyCode.LANGUAGE, null)
+        val right = listOf(PositionKeyCode.DELETE, null, PositionKeyCode.SPACE, PositionKeyCode.ENTER)
+        val nine = KeyboardPositions.NINE.rows.first()
+        val side = checkNotNull(nine.last()).weight
+        val centre = checkNotNull(nine[1]).weight
+        val widths = listOf(side, centre, centre, centre, side)
+        val gap = layoutFields[5].get(original) as? Float ?: 0f
+        val fixed = grid.first().mapNotNull(keys::width)
+        val span = if (fixed.size == grid.first().size) fixed.sum() + gap * (fixed.size - 5) else null
+        val rebuilt = rows.mapIndexed { i, source ->
+            val items = (0..4).map { j ->
+                val key = when (j) {
+                    0 -> controls[left[i]] ?: when (i) {
+                        0 -> keys.japaneseKey(template, KanaFlick.SHORTEN, "‹")
+                        1 -> keys.japaneseKey(template, KanaFlick.EXTEND, "›")
+                        2 -> keys.japaneseKey(template, '〜')
+                        else -> keys.japaneseKey(template, KanaFlick.GLOBE, "🌐")
+                    }
+                    4 -> controls[right[i]] ?: if (i == 1) keys.japaneseKey(template, 'ー') else return original
+                    else -> {
+                        val group = KanaFlick.rows[i * 3 + j - 1]
+                        keys.japaneseKey(template, group.first(), if (group == "゛゜") group else group.first().toString())
+                    }
+                }
+                val weight = widths[j] / centre
+                val sized = keys.bottomKey(key, weight, span?.let { it * widths[j] / widths.sum() }, null)
+                grid[i].firstNotNullOfOrNull(keys::height)?.let { keys.withHeight(sized, it) } ?: sized
+            }
+            rowConstructor.newInstance(rowHeight.get(source), items, null)
+        }
+        val args = layoutFields.map { it.get(original) }.toTypedArray()
+        args[2] = rebuilt
+        val updated = layoutConstructor.newInstance(*args)
+        if (updated == incoming) return incoming
+        applied += AppliedLayout(WeakReference(updated), original, emptyMap())
+        return updated
+    }
+
     @Synchronized
     fun originalSlot(key: Any): Any = applied.firstNotNullOfOrNull { it.slots[key] } ?: key
 
@@ -67,7 +128,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
     @Suppress("UNCHECKED_CAST")
     private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?, tablet: Boolean, numberRow: Boolean,
                         settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
-        val id = layoutFields[0].get(original)
+        val id = layoutId(original) ?: return original
         if (id != "qwerty" && id != "t9" && id != "stroke" && id != "number") return original
         val rows = layoutFields[2].get(original) as List<Any>
         // Split keyboards have a separate right-hand grid and can duplicate controls.
@@ -149,18 +210,18 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
                 keys.keyInSlot(byId.getValue(source).single(), slot).also { slots[it] = slot }
             }
             if (split) {
-                val (left, right) = splitRow(index, replacements.filterNot(::isSpacer), spacer!!, slots)
+                val (left, right) = splitRow(index, replacements.filterNot(::isSpacer), spacer, slots)
                 rowConstructor.newInstance(rowHeight.get(originalRow), left.map(::fit), right.map(::fit))
             } else if (fixedHeight == null && items === originalRows[index] && items.indices.all { items[it] === replacements[it] }) originalRow
             else rowConstructor.newInstance(rowHeight.get(originalRow), replacements.map(::fit), null)
         }
         val finalRows = if (addNumberRow) {
-            val template = numberTemplate!!
+            val template = numberTemplate
             val height = (rowHeight.get(rows.first()) as Float) * DIGIT_HEIGHT_RATIO
             fun fitDigit(key: Any) = fixedHeight?.let { keys.withHeight(key, it * DIGIT_HEIGHT_RATIO) } ?: key
             val numRow = if (split) {
                 val left = "12345".map { keys.digitKey(template, it, fixedWidth = false) } +
-                    keys.bottomKey(spacer!!, .5f, null, null)
+                    keys.bottomKey(spacer, .5f, null, null)
                 val right = listOf(keys.bottomKey(spacer, .5f, null, null)) +
                     "67890".map { keys.digitKey(template, it, fixedWidth = false) }
                 rowConstructor.newInstance(height, left.map(::fitDigit), right.map(::fitDigit))

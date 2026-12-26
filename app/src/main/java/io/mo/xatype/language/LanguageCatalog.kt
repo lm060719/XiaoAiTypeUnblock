@@ -24,7 +24,7 @@ internal object LanguageCatalog {
         listOf("https://raw.githubusercontent.com/google/mozc/$REVISION${PATH}{name}",
             "https://api.github.com/repos/google/mozc/contents${PATH}{name}?ref=$REVISION",
             "https://cdn.jsdelivr.net/gh/google/mozc@$REVISION${PATH}{name}"),
-        JapaneseDictionary.Companion::compile
+        JapaneseDictionary.Companion::compile, validate = JapaneseDictionary.Companion::validate
     ) { file ->
         val dictionary = JapaneseDictionary.open(file)
         return@LanguagePack {

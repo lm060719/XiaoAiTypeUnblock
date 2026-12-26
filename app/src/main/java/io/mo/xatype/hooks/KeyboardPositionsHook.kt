@@ -8,6 +8,7 @@ import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeyboardPositionsHostLayout
+import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.Sidebar
 import io.mo.xatype.keyboard.landscapeSplitGap
 import io.mo.xatype.util.XposedUtils
@@ -98,6 +99,8 @@ internal object KeyboardPositionsHook {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(layouts.layout))
         }.apply { isAccessible = true }
         module.hook(setLayout).intercept { chain ->
+            JapaneseLayout.visible = false
+            JapaneseLayout.kana = false
             numberRowActive = false
             splitActive = false
             val incoming = chain.getArg(0) ?: return@intercept chain.proceed()
@@ -119,7 +122,13 @@ internal object KeyboardPositionsHook {
                     insets = SplitInsets(dimen("keyboard_phone_landscape_content_padding"),
                         dimen("keyboard_container_horizontal_padding_landscape"))
                 }
-                layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap,
+                val japanese = currentLayoutId == "qwerty" && KeyboardShortcutsHook.pinyinLayout() &&
+                    KeyboardSelectionHook.selected(host) == KeyboardChoice.JAPANESE
+                JapaneseLayout.visible = japanese
+                if (japanese && JapaneseLayout.flick()) layouts.japanese(incoming).also {
+                    JapaneseLayout.kana = layouts.isKana(it)
+                }
+                else layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap,
                     ConfigManager.isTabletQwertyEnabled(), ConfigManager.isQwertyNumberRowEnabled(),
                     ConfigManager::getKeyboardPositions)
                     .also {
