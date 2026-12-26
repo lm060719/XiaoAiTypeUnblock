@@ -1,6 +1,7 @@
 package io.mo.xatype.hooks
 
 import android.inputmethodservice.InputMethodService
+import android.view.ViewTreeObserver
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.imeMethod
@@ -34,16 +35,14 @@ internal class HandwritingCandidates(
         fun bind(ime: InputMethodService, tip: String): Batch =
             Batch(checkNotNull(field.get(info.invoke(ime))), constructor.newInstance(tip))
         // Committing the first word can reset DecodingInfo after we publish the row.
-        // Keep its tip through an empty reset, without blocking any other decoder updates.
+        // Decoder suggestions can be nonempty even while our row remains on screen.
         module.hook(setter).intercept { chain ->
             val current = session ?: return@intercept chain.proceed()
             val batch = current.batch ?: return@intercept chain.proceed()
-            if (chain.getArg(3) != null || (chain.getArg(0) as? List<*>)?.isEmpty() != true)
-                return@intercept chain.proceed()
+            if (chain.getArg(3) != null) return@intercept chain.proceed()
             val keepTip = runCatching {
                 field.get(chain.thisObject) === batch.flow &&
-                    read.invoke(current.flow) === current.entries &&
-                    read.invoke(batch.flow) === batch.value
+                    current.tip?.owns(read.invoke(current.flow), read.invoke(batch.flow)) == true
             }.getOrDefault(false)
             if (keepTip) chain.proceed(chain.args.toTypedArray().apply { this[3] = batch.value })
             else chain.proceed()
@@ -53,7 +52,32 @@ internal class HandwritingCandidates(
     }.getOrNull()
 
     private class Batch(val flow: Any, val value: Any)
-    private class Session(val flow: Any, val entries: List<Any>, val batch: Batch?)
+    private class Session(val flow: Any, val entries: List<Any>, val batch: Batch?) {
+        val tip = batch?.let { HandwritingTip(entries, it.value) }
+        var stopWatching: (() -> Unit)? = null
+    }
+
+    // Inlined decoder writes can bypass the setter hook. Reconcile only while
+    // this row is visible, without a timer or invalidating the window ourselves.
+    private fun watch(observer: ViewTreeObserver, current: Session) {
+        val batch = current.batch ?: return
+        val tip = current.tip ?: return
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val keep = session === current && runCatching {
+                tip.refresh(read.invoke(current.flow), read.invoke(batch.flow)) {
+                    write.invoke(batch.flow, it)
+                }
+            }.getOrDefault(false)
+            if (!keep) current.stopWatching?.invoke()
+            true
+        }
+        observer.addOnPreDrawListener(listener)
+        current.stopWatching = {
+            if (observer.isAlive) observer.removeOnPreDrawListener(listener)
+            current.stopWatching = null
+        }
+    }
+
     @Volatile private var session: Session? = null
 
     init {
@@ -79,8 +103,12 @@ internal class HandwritingCandidates(
         val entries = words.map { engine.candidate(it, null, 0, it) }
         write.invoke(flow, entries)
         if (read.invoke(flow) !== entries) return false
-        session = Session(flow, entries, batch)
-        if (batch != null) write.invoke(batch.flow, batch.value)
+        val current = Session(flow, entries, batch)
+        session = current
+        if (batch != null) {
+            write.invoke(batch.flow, batch.value)
+            ime.window?.window?.decorView?.viewTreeObserver?.let { watch(it, current) }
+        }
         true
     }.getOrElse {
         clear()
@@ -90,6 +118,7 @@ internal class HandwritingCandidates(
     fun clear() {
         val current = session ?: return
         session = null
+        current.stopWatching?.invoke()
         current.batch?.let { batch ->
             runCatching {
                 if (read.invoke(batch.flow) === batch.value) write.invoke(batch.flow, null)
