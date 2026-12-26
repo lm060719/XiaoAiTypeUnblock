@@ -123,6 +123,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                 it.parameterTypes[1] == bridge.modifier
         }
         val dispatch = abi.type("d2.w").abiMethod(abi, "dispatchTouchEvent", MotionEvent::class.java)
+        installBackspacePopups(module)
         module.hook(renderer).intercept { chain ->
             if (drawFailureReported) return@intercept chain.proceed()
             val swipe = enabled()
@@ -443,6 +444,25 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
         }
         module.deoptimize(dispatch)
         this.bridge = bridge
+    }
+
+    private fun installBackspacePopups(module: XposedInterface) {
+        val popups = HostSymbols.method(HostSymbols.BACKSPACE_POPUPS) ?: return
+        runCatching {
+            module.hook(popups).intercept { chain ->
+                if (chain.getArg(0) != true || !blockBackspaceUp()) return@intercept chain.proceed()
+                // (showClear, clearArmed, showUndo, undoArmed, palette, composer, changed)
+                // Keep the Compose group and the independent down-swipe undo branch.
+                val args = chain.args.toTypedArray()
+                args[0] = false
+                args[6] = markDifferent(args[6] as Int, 1)
+                chain.proceed(args)
+            }
+            module.deoptimize(popups)
+        }.onFailure {
+            HostSymbols.markUnavailable(HostSymbols.BACKSPACE_POPUPS, it)
+            XposedUtils.logError(module, "Backspace clear popup hook unavailable", it)
+        }
     }
 
     private var bridge: ShortcutSwipeHostBridge? = null

@@ -38,6 +38,7 @@ object AdaptationStatus {
         HostSymbols.KEYBOARD_ACTIONS to "快捷操作输入收尾",
         HostSymbols.KEYBOARD_PICKER to "独立键盘选择",
         HostSymbols.KEYBOARD_SETTINGS to "原生键盘设置入口",
+        HostSymbols.BACKSPACE_POPUPS to "禁用退格键上滑清空提示",
         HostSymbols.KEYBOARD_SWIPE to "字母下滑快捷操作",
         HostSymbols.KEYBOARD_LETTER_APPEARANCE to "18/14键字母排版",
         HostSymbols.KEYBOARD_SURFACE_TEXT to "候选栏与剪贴板条字色",

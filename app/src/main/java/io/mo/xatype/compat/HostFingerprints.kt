@@ -145,6 +145,9 @@ internal object HostFingerprints {
             }.distinctBy { it.descriptor }, "apps menu page grouping")
             listOf(listOf(grid.descriptor), listOf(card.descriptor), listOf(panel.descriptor), listOf(chunk.descriptor))
         }
+        collector.put(HostSymbols.BACKSPACE_POPUPS) {
+            listOf(listOf(backspacePopups(bridge, loader).descriptor))
+        }
         collector.put(HostSymbols.KEYBOARD_KEY_PREVIEW, HostSymbols.KEYBOARD_KEY_PREVIEW_FILL) {
             keyPreview(bridge, loader)
         }
@@ -202,6 +205,28 @@ internal object HostFingerprints {
             collector.put(group) { listOf(keyboard.resolve(group)) }
         }
         return collector.result()
+    }
+
+    // The two popup branches read the direction constants in display-argument order.
+    // Verify UP before DOWN so we never hide the undo bubble on a different layout.
+    private fun backspacePopups(bridge: DexKitBridge, loader: ClassLoader): MethodData {
+        val palette = single(bridge.findClass {
+            matcher { usingStrings("KeyboardColors(keyboardBackground=") }
+        }, "keyboard palette")
+        return single(bridge.findMethod {
+            matcher {
+                returnType("void")
+                paramTypes("boolean", "boolean", "boolean", "boolean", palette.name, null, "int")
+            }
+        }.filter { method ->
+            if (!Modifier.isStatic(method.modifiers)) return@filter false
+            val directions = method.usingFields.map { it.field }
+                .filter { it.className == it.typeName }
+                .map { it.getFieldInstance(loader) }
+                .filter { it.isEnumConstant }
+            directions.size == 2 && directions[0].type == directions[1].type &&
+                directions.map { (it.get(null) as Enum<*>).name } == listOf("UP", "DOWN")
+        }, "backspace clear and undo popups")
     }
 
     /**
