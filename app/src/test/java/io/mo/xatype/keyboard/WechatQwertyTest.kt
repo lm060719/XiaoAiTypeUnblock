@@ -14,6 +14,18 @@ class WechatQwertyTest {
         assertEquals(WechatQwerty.HINT_Y, label.hintY)
     }
 
+    @Test fun cornerHintsRequireNumberRowAndPreserveMainLabel() {
+        val label = KeycapLabel(text = "S", hint = "!", x = 3, y = -4)
+        val style = KeycapStyle(label = label)
+        assertSame(style, WechatQwerty.arrange(style, cornerHints = true, stack = false))
+        assertSame(style, WechatQwerty.arrange(style, numberRow = true, stack = false))
+        val corner = label.copy(hintX = -27, hintY = -34)
+        assertEquals(corner, WechatQwerty.arrange(style, numberRow = true,
+            cornerHints = true, stack = false).label)
+        assertEquals(corner.copy(x = 0, y = -6), WechatQwerty.arrange(style,
+            shortcutLabels = true, numberRow = true, cornerHints = true).label)
+    }
+
     @Test fun onlySingleLettersOnQwerty() {
         for (layout in KeycapLayout.entries) {
             for (letter in "aQzM") assertEquals(layout == KeycapLayout.QWERTY,

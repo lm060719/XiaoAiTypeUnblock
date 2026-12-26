@@ -112,6 +112,7 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_WECHAT_QWERTY, false))
         add(Bool(ConfigManager.KEY_HIDE_KEY_HINTS, false))
         add(Bool(ConfigManager.KEY_QWERTY_NUMBER_ROW, false))
+        add(Bool(ConfigManager.KEY_NUMBER_ROW_CORNER_HINTS, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
         add(Bool(ConfigManager.KEY_SHIFT_LOCK, false))

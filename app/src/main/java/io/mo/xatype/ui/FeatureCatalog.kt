@@ -78,6 +78,8 @@ internal object FeatureCatalog {
 
     val hideKeyHints = Feature(ConfigManager.KEY_HIDE_KEY_HINTS, "隐藏副字标")
 
+    val numberRowCornerHints = Feature(ConfigManager.KEY_NUMBER_ROW_CORNER_HINTS, "副字标靠左上")
+
     val qwertyNumberRow = Feature(
         ConfigManager.KEY_QWERTY_NUMBER_ROW,
         "26 键顶部数字行",
@@ -125,7 +127,7 @@ internal object FeatureCatalog {
         disableEnglishAutoSpace, disableEnglishPrediction
     )
 
-    val keyboardLayoutFeatures = listOf(wechatQwerty, qwertyNumberRow, tabletQwerty, landscapeSplit)
+    val keyboardLayoutFeatures = listOf(wechatQwerty, qwertyNumberRow, numberRowCornerHints, tabletQwerty, landscapeSplit)
     val heightFeatures = listOf(keyboardHeight, toolbarHeight, bottomSpacing)
 
     val keyboardSwitchFeatures = keyboardShortcutFeatures + keyboardBehaviorFeatures +
@@ -133,6 +135,7 @@ internal object FeatureCatalog {
 
     fun enabledCount(prefs: SharedPreferences, features: List<Feature>): Int = features.count {
         prefs.getBoolean(it.key, false) &&
+            (it != numberRowCornerHints || prefs.getBoolean(qwertyNumberRow.key, false)) &&
             (it != shortcutLabels || prefs.getBoolean(keyboardShortcuts.key, false))
     }
 

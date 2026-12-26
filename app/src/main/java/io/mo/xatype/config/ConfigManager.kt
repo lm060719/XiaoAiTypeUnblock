@@ -42,6 +42,7 @@ object ConfigManager {
     const val KEY_TABLET_QWERTY = "pref_tablet_qwerty"
     const val KEY_WECHAT_QWERTY = "pref_wechat_qwerty"
     const val KEY_HIDE_KEY_HINTS = "pref_hide_key_hints"
+    const val KEY_NUMBER_ROW_CORNER_HINTS = "pref_number_row_corner_hints"
     const val KEY_QWERTY_NUMBER_ROW = "pref_qwerty_number_row"
     const val KEY_KEYBOARD_HEIGHT_UNBLOCK = "pref_keyboard_height_unblock"
     const val KEY_ONE_HAND_SIDE = "pref_one_hand_side"
@@ -373,6 +374,7 @@ object ConfigManager {
     fun isTabletQwertyEnabled() = bool(KEY_TABLET_QWERTY)
     fun isWechatQwertyEnabled() = bool(KEY_WECHAT_QWERTY)
     fun hideKeyHints() = bool(KEY_HIDE_KEY_HINTS)
+    fun numberRowCornerHints() = bool(KEY_NUMBER_ROW_CORNER_HINTS)
     fun isQwertyNumberRowEnabled() = bool(KEY_QWERTY_NUMBER_ROW)
     fun isKeyboardHeightUnblockEnabled() = bool(KEY_KEYBOARD_HEIGHT_UNBLOCK)
     fun getOneHandSide() = int(KEY_ONE_HAND_SIDE)

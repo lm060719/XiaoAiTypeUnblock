@@ -158,7 +158,7 @@ class KeyboardCategoryActivity : SettingsActivity() {
         kit.group(root, "键位与样式", listOf(
             kit.positionsRow(),
             featureSwitch(FeatureCatalog.wechatQwerty).view,
-            featureSwitch(FeatureCatalog.qwertyNumberRow).view
+            featureControls(FeatureCatalog.qwertyNumberRow, featureSwitch(FeatureCatalog.numberRowCornerHints).view)
         ), first = true)
 
         kit.group(root, "大屏与横屏", listOf(

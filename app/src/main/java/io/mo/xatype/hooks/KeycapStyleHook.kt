@@ -51,10 +51,10 @@ internal object KeycapStyleHook {
         if (text == legend?.hiddenHint) return bridge.drawing(modifier) { }
         val main = text.isNotBlank() && text.equals(render.caption, ignoreCase = true)
         val scale = if (main) render.nativeScale ?: 1f else 1f
-        if (legend == null && scale == 1f) return null
+        if (scale == 1f && (legend == null || (main && legend.letterY == null))) return null
         val offset = when {
             main -> legend?.letterY
-            text.isNotBlank() && text == legend?.hint -> WechatQwerty.HINT_Y
+            text.isNotBlank() && text == legend?.hint -> if (legend.corner) WechatQwerty.CORNER_Y else WechatQwerty.HINT_Y
             else -> return null
         }
         var coordinates: Any? = null
@@ -69,7 +69,12 @@ internal object KeycapStyleHook {
             val save = canvas.save()
             try {
                 if (cap != null && node != null && offset != null) {
-                    canvas.translate(if (legend.hint == null) 0f else cap.centerX() - node.centerX(),
+                    val dx = when {
+                        !main && legend.corner -> cap.centerX() + cap.width() * WechatQwerty.CORNER_X / 100f - node.centerX()
+                        legend.hint != null && (!main || legend.stack) -> cap.centerX() - node.centerX()
+                        else -> 0f
+                    }
+                    canvas.translate(dx,
                         cap.centerY() + cap.height() * offset / 100f - node.centerY())
                 }
                 if (scale != 1f) {
@@ -81,7 +86,8 @@ internal object KeycapStyleHook {
         }
     }
 
-    private class Legend(val hint: String?, val letterY: Int, val hiddenHint: String? = null) {
+    private class Legend(val hint: String?, val letterY: Int?, val hiddenHint: String? = null,
+        val corner: Boolean = false, val stack: Boolean = false) {
         var cap: Any? = null
     }
 
@@ -236,7 +242,8 @@ internal object KeycapStyleHook {
             val stack = wechat && qwertyLetter
             val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
             val hiddenHint = KeycapKeys.hiddenHint(caption, hintText, hideHints, numberRow && qwertyLetter)
-            if (!themed && !stack && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
+            val corner = numberRow && qwertyLetter && !hideHints && ConfigManager.numberRowCornerHints()
+            if (!themed && !stack && !corner && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
             val isLetter = KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
             val slot = styles.resolve(id, isLetter)
             // Some skins bake a static arrow into the Shift tile. Use the unlabelled
@@ -256,13 +263,15 @@ internal object KeycapStyleHook {
             val shortcutLabels = qwertyLetter && labels &&
                 owner.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
                 swipeEnabled()
-            val arranged = if (stack && !hideHints) WechatQwerty.arrange(base, shortcutLabels, numberRow) else base
+            val arranged = if ((stack || corner) && !hideHints)
+                WechatQwerty.arrange(base, shortcutLabels, numberRow, corner, stack) else base
             val style = arranged.withoutHints(hideHints, hiddenHint)
             val letterY = WechatQwerty.letterY(shortcutLabels, numberRow || hideHints)
             val legend = if (hiddenHint != null) Legend(null, if (shortcutLabels) letterY else 0, hiddenHint)
-            else if ((stack || shortcutLabels) && (style.label == null || style.label.nativeTextScale != null)) {
+            else if ((stack || shortcutLabels || corner) && (style.label == null || style.label.nativeTextScale != null)) {
                 if (hintText != null || ((numberRow || hideHints) && shortcutLabels))
-                    Legend(if (stack) hintText else null, letterY)
+                    Legend(if (stack || corner) hintText else null, letterY.takeIf { stack || shortcutLabels },
+                        corner = corner, stack = stack)
                 else null
             } else null
             if (style.empty && legend == null) return@intercept chain.proceed()
