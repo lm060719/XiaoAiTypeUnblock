@@ -20,7 +20,24 @@ internal class HandwritingCandidates(
         it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(Any::class.java))
     }.apply { isAccessible = true }
 
-    private class Session(val flow: Any, val entries: List<Any>)
+    // 0.2.1788 observes HandwritingBatch separately from the candidate list. Discover
+    // its type from DecodingInfo's (List, boolean, Long?, HandwritingBatch) setter.
+    private val batchBinding = runCatching {
+        val info = select.parameterTypes.first().imeMethod("getDecodingInfo")
+        val setter = info.returnType.declaredMethods.single {
+            val p = it.parameterTypes
+            p.size == 4 && p[0] == List::class.java && p[1] == Boolean::class.javaPrimitiveType &&
+                p[2] == Long::class.javaObjectType && it.returnType == Void.TYPE
+        }
+        val field = info.returnType.getField("c").also { check(it.type == list.type) }
+        val constructor = setter.parameterTypes.last().getConstructor(String::class.java)
+        fun bind(ime: InputMethodService, tip: String): Batch =
+            Batch(checkNotNull(field.get(info.invoke(ime))), constructor.newInstance(tip))
+        ::bind
+    }.getOrNull()
+
+    private class Batch(val flow: Any, val value: Any)
+    private class Session(val flow: Any, val entries: List<Any>, val batch: Batch?)
     private var session: Session? = null
 
     init {
@@ -37,19 +54,31 @@ internal class HandwritingCandidates(
         module.deoptimize(select)
     }
 
-    fun show(ime: InputMethodService, words: List<String>): Boolean = runCatching {
+    fun show(ime: InputMethodService, words: List<String>, tip: String?): Boolean = runCatching {
+        clear()
+        val batch = tip?.let { batchBinding?.invoke(ime, it) ?: return false }
+        if (batch != null && read.invoke(batch.flow) != null) return false
         val flow = list.get(manager.invoke(ime)) ?: return false
         if (read.invoke(flow) !is List<*>) return false
         val entries = words.map { engine.candidate(it, null, 0, it) }
         write.invoke(flow, entries)
         if (read.invoke(flow) !== entries) return false
-        session = Session(flow, entries)
+        session = Session(flow, entries, batch)
+        if (batch != null) write.invoke(batch.flow, batch.value)
         true
-    }.getOrDefault(false)
+    }.getOrElse {
+        clear()
+        false
+    }
 
     fun clear() {
         val current = session ?: return
         session = null
+        current.batch?.let { batch ->
+            runCatching {
+                if (read.invoke(batch.flow) === batch.value) write.invoke(batch.flow, null)
+            }
+        }
         runCatching {
             if (read.invoke(current.flow) === current.entries)
                 write.invoke(current.flow, emptyList<Any>())

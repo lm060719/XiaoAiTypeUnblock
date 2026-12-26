@@ -9,6 +9,18 @@ import io.mo.xatype.util.XposedUtils
 internal fun handwritingCandidate(word: String, singleCharacter: Boolean): Boolean =
     word.isNotBlank() && (!singleCharacter || word.codePointCount(0, word.length) == 1)
 
+internal data class HandwritingResult(val words: List<String>, val tip: String? = null)
+
+internal fun handwritingResult(decoded: List<String?>, singleCharacter: Boolean, query: (Int) -> String?): HandwritingResult {
+    val words = decoded.filterNotNull().filter { handwritingCandidate(it, singleCharacter) }.distinct()
+    val first = words.firstOrNull() ?: return HandwritingResult(words)
+    // Focus takes an engine index, before single-character filtering and deduplication.
+    val tip = if (HandwritingPinyin.startsWithHan(first)) {
+        runCatching { query(decoded.indexOf(first))?.trim()?.ifEmpty { null } }.getOrNull()
+    } else null
+    return HandwritingResult(words, tip)
+}
+
 /**
  * The host's iFlytek handwriting (HCR) engine, driven with the same calls as the host's own
  * handwriting keyboard: points, finishInput, then the decode result.
@@ -45,6 +57,9 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
         Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
     private val inputPoint = hcrType.getMethod("inputPoint", Int::class.javaPrimitiveType,
         Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+    private val enableTip = runCatching { hcrType.getMethod("setPinyinTipEnable", Boolean::class.javaPrimitiveType) }.getOrNull()
+    private val focus = runCatching { hcrType.getMethod("focusCandidateWord", Int::class.javaPrimitiveType) }.getOrNull()
+    private val tip = runCatching { resultType.getField("tipPinyin") }.getOrNull()
     private val finishInput = hcrType.getMethod("finishInput")
     private val resetHcr = hcrType.getMethod("resetHcr")
     private val switchLayout = pinyinType.getMethod("switchLayout", layoutType)
@@ -70,20 +85,21 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
      * runs on the main thread with the candidates, most likely first; empty on failure.
      */
     fun recognize(module: XposedInterface, strokes: List<IntArray>, width: Int, height: Int,
-                  singleCharacter: Boolean = false, done: (List<String>) -> Unit) {
+                  singleCharacter: Boolean = false, done: (List<String>, String?) -> Unit) {
         val handler = engineHandler()
         if (handler == null) {
             XposedUtils.log(module, "Handwriting: host engine thread not running")
-            return done(emptyList())
+            return done(emptyList(), null)
         }
         handler.post {
             val result = runCatching { recognizeOnEngine(strokes, width, height, singleCharacter) }
             result.exceptionOrNull()?.let { XposedUtils.logError(module, "Handwriting recognition failed", it) }
-            main.post { done(result.getOrDefault(emptyList())) }
+            val recognized = result.getOrNull()
+            main.post { done(recognized?.words.orEmpty(), recognized?.tip) }
         }
     }
 
-    private fun recognizeOnEngine(strokes: List<IntArray>, width: Int, height: Int, singleCharacter: Boolean): List<String> {
+    private fun recognizeOnEngine(strokes: List<IntArray>, width: Int, height: Int, singleCharacter: Boolean): HandwritingResult {
         val manager = get.invoke(null)!!
         val hcr = hcrField.get(manager)!!
         if (isHcrInit.invoke(hcr) != true && initHcr.invoke(manager) != true) error("HCR engine unavailable")
@@ -99,10 +115,17 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
                 }
                 inputPoint.invoke(hcr, stroke[(count - 1) * 2], stroke[(count - 1) * 2 + 1], UP)
             }
+            // The host enables tips before finishing, then reads a second result after focus.
+            runCatching { enableTip?.invoke(hcr, true) }
             finishInput.invoke(hcr)
             val words = decodeResult.invoke(manager, null)?.let { candWords.get(it) as? List<*> }.orEmpty()
-            return words.mapNotNull { candidate -> candidate?.let { word.invoke(it) as? String } }
-                .filter { handwritingCandidate(it, singleCharacter) }.distinct()
+            val decoded = words.map { candidate -> candidate?.let { word.invoke(it) as? String } }
+            return handwritingResult(decoded, singleCharacter) { index ->
+                val focusWord = focus ?: return@handwritingResult null
+                val tipField = tip ?: return@handwritingResult null
+                focusWord.invoke(hcr, index)
+                tipField.get(decodeResult.invoke(manager, null)) as? String
+            }
         } finally {
             runCatching { resetHcr.invoke(hcr) }
             if (singleCharacter) runCatching { setRecognize.invoke(hcr, overlap) }

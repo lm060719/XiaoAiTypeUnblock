@@ -6,6 +6,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HandwritingPinyinTest {
+    @Test fun nativeTipUsesOriginalIndexOfFirstVisibleCandidate() {
+        val result = handwritingResult(listOf(null, "手写", "字", "字", "子"), true) { index ->
+            if (index == 2) " zì " else "shǒu"
+        }
+        assertEquals(HandwritingResult(listOf("字", "子"), "zì"), result)
+    }
+
+    @Test fun tipFailureKeepsWordsAndNonHanSkipsLookup() {
+        val words = listOf("长江", "长")
+        assertEquals(HandwritingResult(words), handwritingResult(words, false) { error("no tip API") })
+        assertEquals(HandwritingResult(words), handwritingResult(words, false) { " " })
+        var calls = 0
+        val result = handwritingResult(listOf("1", "一"), true) {
+            calls++
+            "yī"
+        }
+        assertEquals(0, calls)
+        assertEquals(null, result.tip)
+    }
+
     @Test fun onlyLeadingHanGetsAReading() {
         assertTrue(HandwritingPinyin.startsWithHan("中国"))
         assertTrue(HandwritingPinyin.startsWithHan("𠀀"))

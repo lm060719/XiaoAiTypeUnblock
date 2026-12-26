@@ -412,12 +412,12 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         val single = writingBox != null
         host.finishComposing {
             if (session != generation || host.blocksHandwriting()) return@finishComposing
-            recognizer.recognize(module, points, width, height, single) onResult@{ words ->
+            recognizer.recognize(module, points, width, height, single) onResult@{ words, tip ->
                 if (session != generation || host.blocksHandwriting()) return@onResult
                 words.firstOrNull()?.let { best ->
                     host.commit(best)
                     committed = best
-                    if (strokes.isEmpty() && stroke == null) showStrip(words)
+                    if (strokes.isEmpty() && stroke == null) showStrip(words, tip)
                 }
             }
         }
@@ -435,13 +435,15 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         committed = word
     }
 
-    private fun showStrip(words: List<String>) {
+    private fun showStrip(words: List<String>, tip: String?) {
         val keys = letters ?: return
         val view = decor.get() ?: return
         val density = density()
         val location = IntArray(2).also(view::getLocationOnScreen)
         val ime = service.get()
-        if (ime != null && nativeCandidates?.show(ime, words) == true) {
+        val first = words.first()
+        val han = HandwritingPinyin.startsWithHan(first)
+        if (ime != null && (!han || tip != null) && nativeCandidates?.show(ime, words, tip) == true) {
             candidates = words
             return
         }
@@ -450,8 +452,6 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             android.util.TypedValue.COMPLEX_UNIT_SP, size, view.resources.displayMetrics)
         ink.text.textSize = sp(STRIP_TEXT_SP)
         ink.pinyin.textSize = sp(11f)
-        val first = words.first()
-        val han = HandwritingPinyin.startsWithHan(first)
         // Reserve the row before the async reading arrives so the candidates never jump.
         ink.readingHeight = if (han) ink.pinyin.descent() - ink.pinyin.ascent() + density else 0f
         val height = if (han) max(STRIP_HEIGHT_DP * density,
@@ -474,9 +474,9 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         }
         candidates = words
         strip = bar
-        firstReading = null
+        firstReading = tip?.takeIf { ink.readingHeight > 0 }?.let(HandwritingPinyin::syllable)
         invalidate()
-        if (ink.readingHeight > 0 && items.isNotEmpty()) {
+        if (firstReading == null && ink.readingHeight > 0 && items.isNotEmpty()) {
             ForkJoinPool.commonPool().execute {
                 val reading = runCatching { readings.firstSyllable(first) }.getOrNull() ?: return@execute
                 main.post {
