@@ -3,6 +3,7 @@ package io.mo.xatype.hooks
 import android.annotation.SuppressLint
 import android.inputmethodservice.InputMethodService
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.Toast
@@ -40,12 +41,33 @@ internal object ClipboardSplitHook {
         module.hook(show).intercept { chain ->
             val popup = chain.thisObject as? PopupWindow
             if (popup?.javaClass?.name == POPUP_CLASS) {
+                runCatching { removeUnusedBottomMargin(popup) }
+                    .onFailure { XposedUtils.logError(module, "[Clipboard] Bottom margin adjustment failed", it) }
                 runCatching {
                     popup.javaClass.classLoader?.let { installAdapter(module, it) }
                 }.onFailure { XposedUtils.logError(module, "[Clipboard Split] Adapter unavailable", it) }
             }
             chain.proceed()
         }
+    }
+
+    // MIUIFrequentPhrase 5.7.8 reserves space even without the keyboard bottom bar.
+    // Adjust the shared clipboard/phrase list before first layout, leaving window insets intact.
+    @SuppressLint("DiscouragedApi")
+    private fun removeUnusedBottomMargin(popup: PopupWindow) {
+        if (XposedUtils.getObjectField(popup, "mIsBottomAreaShowing") != false) return
+        // The floating toolbar uses a fixed panel size. Regular popups follow the IME bounds.
+        if (popup.width == XposedUtils.getObjectField(popup, "CLIPBOARD_DEFAULT_WIDTH") &&
+            popup.height == XposedUtils.getObjectField(popup, "CLIPBOARD_DEFAULT_HEIGHT")
+        ) return
+        val root = popup.contentView ?: return
+        val id = root.resources.getIdentifier("list_view_layout", "id", "com.miui.phrase")
+        if (id == 0) return
+        val list = root.findViewById<View>(id) ?: return
+        val params = list.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        if (params.bottomMargin <= 0) return
+        params.bottomMargin = 0
+        list.layoutParams = params
     }
 
     // Resolve against the actual plugin loader, including when the framework loads the APK.
