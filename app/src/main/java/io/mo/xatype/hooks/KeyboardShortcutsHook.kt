@@ -164,35 +164,24 @@ object KeyboardShortcutsHook {
         val setMode = uiManager?.returnType?.declaredMethods?.singleOrNull {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(uiMode, Boolean::class.javaPrimitiveType))
         }?.apply { isAccessible = true }
-        // Native Shift cycles OFF -> ON -> LOCKED -> OFF. Advance ON once more
-        // through the host callback so its icon and one-shot reset stay in sync.
-        val advanceShift = runCatching {
-            val name = when (callbacks.name) {
-                "jb.t0" -> "N"
-                "fb.n1", "fb.l1", "ie2" -> "O"
-                "hb.p1" -> "P"
-                else -> return@runCatching null
+        runCatching {
+            val shift = EnglishShiftLock(handler, mode)
+            module.hook(shift.dispatch).intercept { chain ->
+                val key = chain.args[0] ?: return@intercept chain.proceed()
+                if ((kind.get(key) as? Enum<*>)?.name != "SHIFT" || !ConfigManager.isShiftLockEnabled())
+                    return@intercept chain.proceed()
+                val target = chain.args[1] ?: return@intercept chain.proceed()
+                val result = chain.proceed()
+                runCatching { shift.afterPress(target) }
+                    .onFailure { XposedUtils.logWarn(module, "Shift lock unavailable: $it") }
+                result
             }
-            callbacks.getDeclaredMethod(name).apply { isAccessible = true }
-        }.getOrNull()
-        val shiftState = callbacks.declaredMethods.singleOrNull {
-            it.parameterCount == 0 && it.returnType.isEnum &&
-                it.returnType.enumConstants.map { value -> (value as Enum<*>).name } == listOf("OFF", "ON", "LOCKED")
-        }?.apply { isAccessible = true }
+            module.deoptimize(shift.dispatch)
+        }.onFailure { XposedUtils.logWarn(module, "Cannot bind Shift dispatcher: $it") }
         module.hook(handler).intercept { chain ->
             // A null key resumes the native handler's own state machine.
             val key = chain.args[0] ?: return@intercept chain.proceed()
             val code = layouts.code(key)
-            if (code == io.mo.xatype.keyboard.PositionKeyCode.SHIFT && advanceShift != null && shiftState != null &&
-                ConfigManager.isShiftLockEnabled() && (kind.get(key) as? Enum<*>)?.name == "SHIFT") {
-                val target = chain.getArg(1)
-                val english = (mode.invoke(target) as? Enum<*>)?.name == "ENGLISH"
-                val result = chain.proceed()
-                if (english) runCatching {
-                    if ((shiftState.invoke(target) as Enum<*>).name == "ON") advanceShift.invoke(target)
-                }.onFailure { XposedUtils.logWarn(module, "Shift lock unavailable: $it") }
-                return@intercept result
-            }
             if (CustomKey.isCustom(code)) {
                 val text = CustomKey.textFor(code, ConfigManager::getKeyboardPositions)
                     ?.takeIf { it.caption == layouts.label(key) } ?: return@intercept coroutines?.unit
