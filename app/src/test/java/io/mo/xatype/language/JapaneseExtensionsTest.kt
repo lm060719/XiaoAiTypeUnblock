@@ -4,6 +4,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JapaneseExtensionsTest {
+    @Test fun romajiSelectionReportsPredictionUntilNextCompositionOrClear() {
+        val engine = JapaneseEngine { emptyList() }
+        engine.inputText("anata")
+        assertFalse(engine.isPredicting)
+        assertEquals("あなた", engine.select(0))
+        assertTrue(engine.isPredicting)
+        assertEquals("の", engine.snapshot().candidates.first().text)
+        assertEquals("の", engine.select(0))
+        assertTrue(engine.isPredicting)
+        engine.input('a')
+        assertFalse(engine.isPredicting)
+        engine.select(0)
+        engine.clear()
+        assertFalse(engine.isPredicting)
+
+        engine.predictions = false
+        engine.inputText("anata ")
+        assertFalse(engine.isPredicting)
+        assertTrue(engine.candidates.isEmpty())
+    }
+
     @Test fun allFlickDirectionsAndThreshold() {
         val offsets = listOf(9f to 9f, -10f to 0f, 2f to -15f, 20f to -16f, 0f to 12f)
         assertEquals("かきくけこ", offsets.map { (x, y) ->

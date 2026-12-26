@@ -10,6 +10,7 @@ internal class JapaneseEngine(
     private val convert: (String) -> List<String>
 ) : CompositionEngine {
     override val name = "xatype-ja"
+    override val isPredicting get() = predictions && raw.isEmpty() && candidates.isNotEmpty()
     override fun acceptsExtraKey(ascii: Int) = ascii in 0..65535 && (ascii.toChar() in 'ぁ'..'ゖ' ||
         ascii.toChar() in "-,.ー゛、。？！…〜（）" || ascii == KanaFlick.SHORTEN.code || ascii == KanaFlick.EXTEND.code)
     var allowLearning: () -> Boolean = { true }

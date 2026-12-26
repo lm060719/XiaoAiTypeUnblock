@@ -125,7 +125,7 @@ class ShapeHostBridge @JvmOverloads constructor(
             "clear", "t" -> { engine.clear(); null }
             "destroy" -> { engine.clear(); HookLifetime.releaseEngine(proxy); null }
             "d" -> result(engine.replaceCode(arg[0] as String))
-            "e" -> false // No prediction or resurrection of previously committed codes.
+            "e" -> engine.isPredicting
             "f" -> if (engine.code.isEmpty()) idle else host.composing(engine.code, engine.snapshot().display)
             "g" -> result(engine.snapshot(false))
             "i" -> { onInput(); result(engine.input((arg[0] as Int).toChar())) }

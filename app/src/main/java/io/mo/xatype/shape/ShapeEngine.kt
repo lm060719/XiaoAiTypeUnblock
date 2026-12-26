@@ -23,6 +23,7 @@ data class ShapeResult(
 /** Shared contract for independent engines using the host QWERTY and candidate bar. */
 interface CompositionEngine {
     val name: String get() = "xatype-shape"
+    val isPredicting: Boolean get() = false
     fun acceptsExtraKey(ascii: Int): Boolean = false
     val code: String
     val candidates: List<ShapeEntry>
