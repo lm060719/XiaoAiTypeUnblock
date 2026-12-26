@@ -34,6 +34,23 @@ class Keyboard18ShuangpinTest {
         assertTrue(differences.joinToString("\n"), differences.isEmpty())
     }
 
+    @Test fun `complete shuangpin keeps grouped alternatives but excludes longer predictions`() {
+        val rows = "只要\tzhi yao\t100000\n只\tzhi\t10000\n只要你\tzhi yao ni\t50000\n着眼\tzhuo yan\t30000\n"
+        val bytes = ByteArrayOutputStream().apply {
+            GZIPOutputStream(this).bufferedWriter().use { it.write(rows) }
+        }.toByteArray()
+        for (scheme in ShuangpinScheme.entries) {
+            val engine = Keyboard18Engine(Keyboard18Dictionary.read(bytes.inputStream(), scheme))
+            val code = scheme.encodeSyllable("zhi") + scheme.encodeSyllable("yao")
+            engine.inputText(grouped(code))
+            val readings = engine.pinyinVariants()
+            assertEquals(scheme.name, listOf("zhi yao", "zhi"), readings.take(2))
+            assertFalse("zhi yao ni" in readings)
+            assertTrue(engine.candidates.any { it.text == "只要你" })
+            if (scheme == ShuangpinScheme.ZIRANMA) assertTrue("zhuo yan" in readings)
+        }
+    }
+
     @Test fun `seven schemes decode why with exact codes and ambiguous 18-key taps`() {
         val codes = mapOf(ShuangpinScheme.XIAOHE to "wwufme", ShuangpinScheme.ZIRANMA to "wzufme",
             ShuangpinScheme.WEIRUAN to "wzufme", ShuangpinScheme.SOUGOU to "wzufme",
@@ -63,6 +80,21 @@ class Keyboard18ShuangpinTest {
         val engine = Keyboard18Engine(dictionary(ShuangpinScheme.XIAOHE))
         engine.inputText("wsm")
         assertFalse(engine.candidates.any { it.text == "为什么" })
+    }
+
+    @Test fun `unmatched pairs keep their letters and let the following syllables decode`() {
+        val learned = mutableListOf<String>()
+        val engine = Keyboard18Engine(dictionary(ShuangpinScheme.XIAOHE), learn = { learned.add(it) })
+        val qw = grouped("qw")
+        engine.inputText(qw)
+        assertEquals("qw", engine.display)
+        assertEquals("qw", engine.input(' ').commit)
+        engine.inputText(qw + grouped("nihc"))
+        assertEquals("qw ni hao", engine.display)
+        assertEquals("qw你好", engine.input(' ').commit)
+        assertTrue(learned.isEmpty())
+        engine.inputText(qw + qw + grouped("nihc"))
+        assertEquals("qwqw你好", engine.commitAll())
     }
 
     @Test fun `two syllable shuangpin prefers the complete word over a learned prefix`() {
@@ -119,6 +151,16 @@ class Keyboard18ShuangpinTest {
             val corpus = asset.inputStream().use { Keyboard18Dictionary.read(it, scheme) }
             assertTrue(corpus.entries.size > 64_000)
             val engine = Keyboard18Engine(corpus)
+            val expected = when (scheme) {
+                ShuangpinScheme.ZIRANMA, ShuangpinScheme.WEIRUAN, ShuangpinScheme.SOUGOU -> "掐"
+                ShuangpinScheme.ZHINENG_ABC -> "前"
+                else -> "请问"
+            }
+            engine.inputText(grouped("qw"))
+            assertEquals(scheme.name, expected, engine.input(' ').commit)
+            val hello = scheme.encodeSyllable("ni") + scheme.encodeSyllable("hao")
+            engine.inputText(grouped("qw" + hello))
+            assertEquals(scheme.name, expected + "你好", engine.input(' ').commit)
             for ((text, pinyin) in listOf("你好" to "ni hao", "为什么" to "wei shen me", "中国" to "zhong guo")) {
                 val code = pinyin.split(' ').joinToString("") { checkNotNull(scheme.encodeSyllable(it)) }
                 engine.inputText(grouped(code))

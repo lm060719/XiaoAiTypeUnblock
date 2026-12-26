@@ -202,6 +202,34 @@ class Keyboard18EngineTest {
         assertTrue(encoded.entries.any { it.text == "ok" && it.inputSpelling == "ok" })
     }
 
+    @Test fun `zhiyao has the same selectable readings in full pinyin and Xiaohe`() {
+        for (code in listOf("zhiyao", "viyc")) {
+            val engine = Keyboard18Engine(if (code == "zhiyao") mergedDictionary else mergedDictionary(ShuangpinScheme.XIAOHE))
+            val taps = code.map { letter -> grouped(Keyboard18Keys.groups.first { letter in it }) }.joinToString("")
+            engine.inputText(taps)
+            assertEquals(code, listOf("zhi yao", "zhi"), engine.pinyinVariants())
+            assertTrue(engine.choosePinyin(1).consumed)
+            assertTrue(engine.raw.startsWith(if (code == "zhiyao") "zhi" else "vi"))
+            assertEquals(taps, engine.backspace().raw)
+        }
+    }
+
+    @Test fun `Xiaohe falls back to two initials without losing following full syllables`() {
+        val engine = Keyboard18Engine(mergedDictionary(ShuangpinScheme.XIAOHE))
+        val qw = grouped("q", "we")
+        val hello = grouped("bn", "io", "h", "xc")
+        engine.inputText(qw)
+        assertEquals("请问", engine.input(' ').commit)
+        engine.inputText(qw + hello)
+        assertEquals("请问你好", engine.input('\n').commit)
+        engine.inputText(hello + qw)
+        assertEquals("你好请问", engine.commitAll())
+        engine.inputText(qw + hello)
+        assertEquals("请问", engine.select(engine.candidates.indexOfFirst { it.text == "请问" }))
+        assertEquals(hello, engine.raw)
+        assertEquals("你好", engine.commitAll())
+    }
+
     @Test fun `merged corpus loads under double pinyin with english kept`() {
         val merged = mergedDictionary(ShuangpinScheme.XIAOHE)
         assertTrue(merged.entries.any { it.text == "ok" && it.inputSpelling == "ok" })

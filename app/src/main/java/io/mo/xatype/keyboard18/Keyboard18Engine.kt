@@ -46,7 +46,7 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
     val display: String get() = pinyinDisplay()
     /** Candidate bar shows the real pinyin of the leading candidate, not group tags. */
     private fun pinyinDisplay(): String {
-        val top = candidates.firstOrNull() ?: return keys.readable(raw)
+        val top = candidates.firstOrNull() ?: return literalInput()
         val spelling = top.spelling.substringBefore(" · ")
         val rest = raw.drop(top.consumed)
         if (rest.isEmpty()) return spelling
@@ -54,6 +54,8 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
     }
     val scheme get() = dictionary.scheme
     val keys get() = dictionary.keys
+    private val double18 get() = scheme != null && keys === Keyboard18Keys
+    private fun literalInput() = if (double18) raw.map(keys::shown).joinToString("") else keys.readable(raw)
     fun snapshot(consumed: Boolean = true, commit: String? = null) =
         Pinyin18Result(consumed, raw, display, candidates, commit)
     private fun resetComposition() { composedParts.clear(); composedSpellings.clear(); composedRaw.setLength(0) }
@@ -91,12 +93,32 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
     }
     private fun reading(candidate: Pinyin18Candidate) = candidate.spelling.substringBefore(" · ")
     /** Distinct pinyin readings for the current input, shown in the expanded candidate page. */
-    fun pinyinVariants(): List<String> = candidates
-        .filter { it.code.isNotBlank() }
-        .map(::reading)
-        .filter { it.isNotBlank() }
-        .distinct()
-        .take(20)
+    fun pinyinVariants(): List<String> {
+        val available = candidates.asSequence().filter { it.code.isNotBlank() }
+        if (keys === Keyboard18Keys) {
+            // Compare scheme codes, since e.g. "zhi yao" takes six taps in full pinyin and four in Xiaohe.
+            val taps = raw.filterNot { it == '\'' }
+            val complete = available.filter { candidate ->
+                if (candidate.consumed != raw.length || candidate.suggestion) return@filter false
+                val code = candidate.code.replace(" ", "")
+                code.length == taps.length && code.indices.all { keys.matches(taps[it], code[it]) }
+            }.map(::reading).filter { it.isNotBlank() }.distinct().take(20).toList()
+            if (complete.isNotEmpty()) {
+                // Keep selectable leading syllables beside their reading, including alternative splits.
+                val prefixes = available.filter { it.consumed < raw.length }.map(::reading).toSet()
+                val variants = linkedSetOf<String>()
+                for (full in complete) {
+                    variants.add(full)
+                    full.forEachIndexed { i, c ->
+                        if (c == ' ' || c == '\'') full.take(i).takeIf { it in prefixes }?.let(variants::add)
+                    }
+                }
+                return variants.take(20)
+            }
+        }
+        // Unfinished input and initials still allow expanding a reading.
+        return available.map(::reading).filter { it.isNotBlank() }.distinct().take(20).toList()
+    }
 
     /**
      * Picks reading [index] of [pinyinVariants]: the taps it covers become its exact letters with
@@ -141,6 +163,12 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         val removed = rawBefore.length - raw.length
         lock = if (lock.size > removed) lock.copyOfRange(removed, lock.size) else BooleanArray(0)
         picks.clear()
+        if (candidate.synthetic) {
+            // A literal prefix recovered from unmatched taps must not become a learned phrase.
+            resetComposition()
+            refresh()
+            return candidate.text
+        }
         if (candidate.nativeQuery != null && candidate.nativeIndex >= 0) {
             onNativeSelect(candidate.nativeQuery, candidate.nativeIndex)
         }
@@ -165,7 +193,7 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         if (raw.isEmpty()) return null
         // Space commits the highest ranked candidate; a prefix selection keeps the suffix composing.
         if (candidates.isNotEmpty()) return select(0)
-        val literal = keys.readable(raw)
+        val literal = literalInput()
         clear()
         return literal
     }
@@ -202,9 +230,13 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
     private data class Word(val end: Int, val entry: Pinyin18Entry, val abbreviated: Boolean)
     private data class Path(val text: String, val spelling: String, val code: String, val score: Double,
         val segments: Int = 0, val minimumWeight: Int = Int.MAX_VALUE, val latin: Boolean = false)
-    private fun words(start: Int) = (dictionary.words(raw, start).map { (end, entry) -> Word(end, entry, false) } +
-        dictionary.abbreviations(raw, start).map { (end, entry) -> Word(end, entry, true) })
-        .filter { fits(start, it.end, it.entry.boundaries, it.abbreviated) }
+    private fun words(start: Int): List<Word> {
+        val exact = dictionary.words(raw, start).map { (end, entry) -> Word(end, entry, false) }
+            .filter { fits(start, it.end, it.entry.boundaries, false) }
+        if (double18 && exact.any { !it.entry.literal }) return exact
+        return exact + dictionary.abbreviations(raw, start).map { (end, entry) -> Word(end, entry, true) }
+            .filter { fits(start, it.end, it.entry.boundaries, true) }
+    }
     private fun score(word: Word) = word.entry.score - dictionary.maxScore + learning(word.entry.text) -
         if (word.abbreviated) INITIAL_PENALTY * word.entry.syllableCount else 0.0
 
@@ -250,7 +282,7 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
         }
     }
 
-    private fun refresh() {
+    private fun refresh(recover: Boolean = true) {
         if (raw.isEmpty()) { candidates = emptyList(); return }
         val learned = compositionCandidates(compositionKey(scheme, raw, keys)).map {
             Pinyin18Candidate(it.text, it.spelling, raw.length, 0.0, learned = true, code = learnedCode(it.spelling))
@@ -287,8 +319,10 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                 synthetic = it.segments > 1 && it.latin, code = it.code) }
         // The lattice composes from the capped per-code lists; the candidate list itself must
         // reach every character of the typed reading (ji alone has 250+), so whole-input words are uncapped.
+        val abbreviations = if (double18 && direct.none { it.abbreviated }) emptyList()
+            else dictionary.wholeAbbreviations(raw, 0)
         val wholeWords = (dictionary.wholeWords(raw, 0).map { Word(raw.length, it, false) } +
-            dictionary.wholeAbbreviations(raw, 0).map { Word(raw.length, it, true) })
+            abbreviations.map { Word(raw.length, it, true) })
             .filter { fits(0, it.end, it.entry.boundaries, it.abbreviated) }
         val lexical = (direct.filter { it.end != raw.length } + wholeWords).map { word -> Pinyin18Candidate(word.entry.text,
             word.entry.spelling + if (word.abbreviated) " · 简拼" else "", word.end,
@@ -321,6 +355,27 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                     .thenByDescending { picked(it.text) }
                     .thenByDescending { it.score - PREFIX_PENALTY * (raw.length - it.consumed) }
             ).distinctBy { it.text to it.consumed }.take(MAX_CANDIDATES)
+        if (recover && double18 && candidates.isEmpty() && lock.isEmpty()) recoverSuffix()
+    }
+
+    /** Preserve undecodable taps as letters, then resume at the next double-pinyin pair. */
+    private fun recoverSuffix() {
+        var letters = 0
+        for (start in 1 until raw.lastIndex) {
+            if (raw[start - 1] != '\'') letters++
+            if (raw[start] == '\'') continue
+            if (raw[start - 1] == '\'') letters = 0
+            if (letters % 2 != 0 || words(start).none { !it.entry.literal }) continue
+            val suffix = Keyboard18Engine(dictionary, frequency)
+            suffix.raw = raw.drop(start)
+            suffix.refresh(recover = false)
+            val prefix = raw.take(start).filterNot { it == '\'' }.map(keys::shown).joinToString("")
+            candidates = suffix.candidates.map {
+                it.copy(text = prefix + it.text, spelling = "$prefix ${it.spelling}",
+                    consumed = start + it.consumed, code = "", synthetic = true)
+            }
+            return
+        }
     }
 
     /**

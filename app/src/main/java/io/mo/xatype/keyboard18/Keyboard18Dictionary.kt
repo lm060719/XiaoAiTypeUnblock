@@ -60,7 +60,10 @@ class Keyboard18Dictionary private constructor(val entries: List<Pinyin18Entry>,
             }
             // Index each syllable's first letter separately from the literal full spelling.
             // A grouped tap still has to contain that initial: WE is never an alias for S.
-            if (scheme == null && entry.initials != entry.code && !entry.literal) {
+            // An invalid 18-key double-pinyin pair can stand for two initials. Keep the
+            // pair width so the following syllables stay aligned with their original taps.
+            if ((scheme == null || (keys === Keyboard18Keys && entry.syllableCount == 2)) &&
+                entry.initials != entry.code && !entry.literal) {
                 var initialNode = initialRoot
                 entry.initials.forEach { letter ->
                     initialNode = initialNode.child(keys.representative(letter))
