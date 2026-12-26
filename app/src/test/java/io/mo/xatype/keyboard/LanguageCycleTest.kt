@@ -10,19 +10,28 @@ class LanguageCycleTest {
                       chinese: KeyboardChoice = KeyboardChoice.PINYIN) =
         checkNotNull(LanguageCycle.create(mode, selected, previous, chinese, packs))
 
-    @Test fun tapCyclesThroughEnglishAndJapaneseBackToChinese() {
+    @Test fun tapTogglesOnlyChineseAndEnglish() {
         val cn = cycle("PINYIN", KeyboardChoice.KEYBOARD18)
+        assertEquals("ENGLISH", cn.next.mode)
         val en = cycle(cn.next.mode, cn.next.choice)
-        val ja = cycle(en.next.mode, en.next.choice, chinese = en.options.first().choice)
-        assertEquals(listOf("中文", "英文", "日本語"), listOf(cn, en, ja).map { it.options[it.current].label })
-        assertEquals(cn.options.first(), ja.next)
+        assertEquals(cn.options.first(), en.next)
+    }
+
+    @Test fun longPressCanSelectJapaneseAndTapRestoresChinese() {
+        val en = cycle("ENGLISH", KeyboardChoice.KEYBOARD18)
+        val target = en.options[en.indexAt(120f, 144, en.current, 8)]
+        assertEquals(KeyboardChoice.JAPANESE, target.choice)
+        val ja = cycle(target.mode, target.choice, chinese = en.options.first().choice)
+        assertEquals(target, ja.options[ja.current])
+        assertEquals(en.options.first(), ja.next)
     }
 
     @Test fun nativeChineseModeSurvivesEnglishAndJapanese() {
         for (mode in listOf("T9", "SHUANGPIN", "STROKE", "HANDWRITING")) {
             val cn = cycle(mode, KeyboardChoice.PINYIN)
             val en = cycle("ENGLISH", cn.next.choice, cn.options.first().mode)
-            val ja = cycle("PINYIN", en.next.choice, en.options.first().mode)
+            assertEquals(mode, en.next.mode)
+            val ja = cycle("PINYIN", KeyboardChoice.JAPANESE, en.options.first().mode)
             assertEquals(mode, ja.next.mode)
         }
     }

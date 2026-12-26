@@ -12,7 +12,7 @@ internal data class LanguageCycle(val options: List<Option>, val current: Int) {
         return (offset / cell).toInt().coerceIn(0, options.lastIndex)
     }
 
-    val next get() = options[(current + 1) % options.size]
+    val next get() = options[if (current == 0) 1 else 0]
 
     companion object {
         // Render as a regular switch key to bypass the host's fixed Chinese/English icons.
