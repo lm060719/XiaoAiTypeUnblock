@@ -74,13 +74,6 @@ class KeyboardShortcutHostLayout(loader: ClassLoader, private val abi: KeyboardA
         return constructor.newInstance(*args)
     }
 
-    internal fun languageKey(source: Any, caption: String): Any {
-        val args = fields.map { it.get(source) }.toTypedArray()
-        args[0] = LanguageCycle.DISPLAY_CODE
-        args[1] = caption
-        return constructor.newInstance(*args)
-    }
-
     internal fun emojiKey(template: Any): Any {
         val args = fields.map { it.get(template) }.toTypedArray()
         args[0] = WechatQwerty.EMOJI

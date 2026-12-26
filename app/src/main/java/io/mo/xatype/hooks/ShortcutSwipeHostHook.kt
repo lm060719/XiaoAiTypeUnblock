@@ -14,7 +14,6 @@ import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.language.KanaFlick
 import io.mo.xatype.keyboard.BackspaceSwipeGesture
-import io.mo.xatype.keyboard.LanguageCycle
 import io.mo.xatype.keyboard.PositionKeyCode
 import io.mo.xatype.keyboard.KeyboardShortcutLayout
 import io.mo.xatype.keyboard.ShortcutLabelColor
@@ -130,11 +129,8 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             val tracking = geometry()
             val backspaceEnabled = blockBackspaceUp() || backspaceSwipe() || slideDelete()
             val source = chain.getArg(0)!!
-            val cycle = when (bridge.keyCode(source)) {
-                PositionKeyCode.LANGUAGE, LanguageCycle.DISPLAY_CODE -> editor()?.let(KeyboardSelectionHook::languageCycle)
-                else -> null
-            }
-            val language = cycle != null
+            val language = bridge.keyCode(source) == PositionKeyCode.LANGUAGE &&
+                editor()?.let(KeyboardSelectionHook::languageCycle) != null
             val japanese = JapaneseLayout.visible && (bridge.isSpace(source) ||
                 bridge.keyCode(source) in KanaFlick.groups)
             if (!swipe && !tracking && !backspaceEnabled && !language && !japanese) return@intercept chain.proceed()
@@ -167,10 +163,6 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             key.callback = bridge.unwrap(chain.getArg(callbackIndex)!!)
             key.lastRendered = ++renderSequence
             val args = chain.args.toTypedArray()
-            if (cycle != null) {
-                args[0] = bridge.languageKey(source, LanguageCycle.FALLBACK_LABEL)
-                args[changedIndex(0)] = markDifferent(args[changedIndex(0)] as Int, changedShift(0))
-            }
             if (args[MODIFIER_INDEX] !== key.decoratedModifier && args[MODIFIER_INDEX] !== key.originalModifier &&
                 args[MODIFIER_INDEX] !== key.labelModifier) {
                 key.originalModifier = args[MODIFIER_INDEX]

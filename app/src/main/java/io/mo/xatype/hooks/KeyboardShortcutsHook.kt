@@ -15,7 +15,7 @@ import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingRecognizer
 import io.mo.xatype.keyboard.WechatQwerty
 import io.mo.xatype.keyboard.CustomKey
-import io.mo.xatype.keyboard.LanguageCycle
+import io.mo.xatype.keyboard.PositionKeyCode
 import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.KeyboardShortcutActions
 import io.mo.xatype.keyboard.KeyboardShortcutHostActions
@@ -147,10 +147,7 @@ object KeyboardShortcutsHook {
             module.hook(method).intercept { chain ->
                 handwriting?.reset()
                 captureManager(chain.thisObject!!)
-                (chain.getArg(index) as? Enum<*>)?.let {
-                    layoutMode = it.name
-                    KeycapStyleHook.refreshLanguageLabel()
-                }
+                (chain.getArg(index) as? Enum<*>)?.let { layoutMode = it.name }
                 chain.proceed()
             }
             module.deoptimize(method)
@@ -211,13 +208,13 @@ object KeyboardShortcutsHook {
             val key = chain.args[0] ?: return@intercept chain.proceed()
             val code = layouts.code(key)
             // Accessibility clicks can arrive without a MotionEvent.
-            if (code == LanguageCycle.DISPLAY_CODE) {
+            if (code == PositionKeyCode.LANGUAGE) {
                 service?.let { ime ->
                     KeyboardSelectionHook.languageCycle(ime)?.let { cycle ->
                         KeyboardSelectionHook.switchLanguage(module, ime, cycle, cycle.next)
+                        return@intercept coroutines?.unit
                     }
                 }
-                return@intercept coroutines?.unit
             }
             if (code == io.mo.xatype.language.KanaFlick.GLOBE.code && JapaneseLayout.visible) {
                 service?.let { KeyboardSelectionHook.returnToPinyin(module, it) }

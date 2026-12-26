@@ -24,7 +24,6 @@ import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeycapDrawing
 import io.mo.xatype.keyboard.KeycapFill
 import io.mo.xatype.keyboard.KeycapKeys
-import io.mo.xatype.keyboard.LanguageCycle
 import io.mo.xatype.keyboard.PositionKeyCode
 import io.mo.xatype.keyboard.KeycapLayout
 import io.mo.xatype.keyboard.KeycapStyle
@@ -43,18 +42,6 @@ import java.lang.reflect.Modifier
 internal object KeycapStyleHook {
     var languageSurface: Int? = null
         private set
-
-    private var publishLanguage: ((String) -> Unit)? = null
-
-    private fun languageLabel() = when {
-        KeyboardShortcutsHook.languageMode() == "ENGLISH" -> "英"
-        JapaneseLayout.visible -> "日"
-        else -> "中"
-    }
-
-    fun refreshLanguageLabel() {
-        publishLanguage?.invoke(languageLabel())
-    }
 
     private const val CLIP_SHAPE_DEFAULTS = 124927
 
@@ -125,7 +112,7 @@ internal object KeycapStyleHook {
         val nativeScale = style.label?.nativeTextScale?.takeIf { caption.isNotBlank() }
         var hasText = false
         var secondaryTint: Int? = null
-        var languageKey = false
+        var kanaReturn = false
         var nativeShift = false
         var compactShift = false
         var legend: Legend? = null
@@ -254,12 +241,6 @@ internal object KeycapStyleHook {
             }
         }
 
-        // Switching engines can reuse the same QWERTY node without recomposing it.
-        val languageState = bridge.mutableState(languageLabel())
-        publishLanguage = { label ->
-            runCatching { bridge.stateValue(languageState, label) }
-                .onFailure { XposedUtils.logError(module, "Could not update language key", it) }
-        }
         module.hook(renderer).intercept { chain ->
             val themed = ConfigManager.isStyleEnabled()
             val wechat = ConfigManager.isWechatQwertyEnabled() || KeyboardPositionsHook.splitActive
@@ -267,17 +248,15 @@ internal object KeycapStyleHook {
             val numberRow = KeyboardPositionsHook.numberRowActive
             val hideHints = ConfigManager.hideKeyHints()
             val source = chain.getArg(0)!!
-            val sourceCode = code.getInt(source)
-            // The two renderer hooks can run in either order.
-            val languageKey = sourceCode == LanguageCycle.DISPLAY_CODE ||
-                (JapaneseLayout.kana && sourceCode == io.mo.xatype.language.KanaFlick.GLOBE.code) ||
-                (sourceCode == PositionKeyCode.LANGUAGE && KeyboardSelectionHook.hasExtraLanguages())
+            val rawCode = code.getInt(source)
+            val kanaReturn = JapaneseLayout.kana && rawCode == io.mo.xatype.language.KanaFlick.GLOBE.code
+            val languageKey = kanaReturn ||
+                (rawCode == PositionKeyCode.LANGUAGE && KeyboardSelectionHook.hasExtraLanguages())
             if (drawFailureReported || (!languageKey && !themed && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val keyKind = (kind.get(source) as Enum<*>).name
             val kana = JapaneseLayout.kana
             val currentLayout = if (kana) KeycapLayout.T9 else layout()
-            val rawCode = if (sourceCode == LanguageCycle.DISPLAY_CODE) PositionKeyCode.LANGUAGE else sourceCode
             val kanaSlot = if (kana) io.mo.xatype.language.KanaFlick.slot(rawCode) else -1
             val keyCode = when (kanaSlot) {
                 0 -> KeycapKeys.T9_SYMBOLS
@@ -340,7 +319,7 @@ internal object KeycapStyleHook {
                 if (enter) paletteColor(colors, "keyBackgroundEnterGradientEnd", useNative) else null,
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
                 caption, cache.state(style.label?.icon))
-            render.languageKey = languageKey
+            render.kanaReturn = kanaReturn
             if (languageKey) languageSurface = render.surface
             render.nativeShift = keyKind == "SHIFT"
             render.compactShift = blank != null
@@ -494,8 +473,8 @@ internal object KeycapStyleHook {
                         render.secondaryTint = color.takeIf { tint }
                         val tintContent = tint && !render.hasText
                         drawing.feedback(canvas, render.style.background, amount, color)
-                        if (render.languageKey) {
-                            drawLanguageLabel(canvas, bounds, paint, color, bridge.stateValue(languageState) as String)
+                        if (render.kanaReturn) {
+                            drawLanguageLabel(canvas, bounds, paint, color, "日")
                             tinted = true
                         } else if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap, mainColor ?: color)) {

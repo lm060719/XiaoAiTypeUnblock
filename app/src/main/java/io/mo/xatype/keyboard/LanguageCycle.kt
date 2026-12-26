@@ -15,9 +15,6 @@ internal data class LanguageCycle(val options: List<Option>, val current: Int) {
     val next get() = options[if (current == 0) 1 else 0]
 
     companion object {
-        // Render as a regular switch key to bypass the host's fixed Chinese/English icons.
-        const val FALLBACK_LABEL = "语言"
-        const val DISPLAY_CODE = -997
         val chineseModes = setOf("PINYIN", "T9", "SHUANGPIN", "HANDWRITING", "STROKE")
 
         fun create(mode: String, selected: KeyboardChoice, previousMode: String,
