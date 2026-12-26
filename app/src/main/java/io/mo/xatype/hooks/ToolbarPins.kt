@@ -20,10 +20,11 @@ internal class ToolbarPins private constructor(val hand: Any, val edit: Any,
 
     companion object {
         private const val HAND = "xatype_one_hand"
+        private const val WRITE = "xatype_handwriting"
         private const val EDIT = "xatype_text_edit"
 
         fun install(module: XposedInterface, loader: ClassLoader, layout: Any, clipboard: Any,
-                    handLabel: Int, editLabel: Int): ToolbarPins {
+                    handLabel: Int, editLabel: Int, writeLabel: Int): ToolbarPins {
             val methods = HostSymbols.methods(HostSymbols.TOOLBAR_PINS)
             val (read, publish, action, dispatch) = methods
             val state = checkNotNull(HostSymbols.field(HostSymbols.TOOLBAR_PIN_STATE))
@@ -47,6 +48,7 @@ internal class ToolbarPins private constructor(val hand: Any, val edit: Any,
             }
             val hand = item(layout, HAND, 0, handLabel)
             val edit = item(clipboard, EDIT, 1, editLabel)
+            val write = item(layout, WRITE, 2, writeLabel)
             fun bindIcon(service: InputMethodService, target: Any, name: String) {
                 val drawable = service.resources.getIdentifier(name, "drawable", service.packageName)
                 if (drawable != 0) {
@@ -60,18 +62,21 @@ internal class ToolbarPins private constructor(val hand: Any, val edit: Any,
             val tokenType = checkNotNull(action.invoke(clipboard)).javaClass
             val handToken = allocate.newInstanceSpecial(tokenType)
             val editToken = allocate.newInstanceSpecial(tokenType)
+            val writeToken = allocate.newInstanceSpecial(tokenType)
             module.hook(dispatch).intercept { chain ->
                 val token = chain.getArg(1)
-                if (token !== handToken && token !== editToken) return@intercept chain.proceed()
+                if (token !== handToken && token !== editToken && token !== writeToken) return@intercept chain.proceed()
                 val ime = chain.getArg(0) as InputMethodService
                 ime.window?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 if (token === handToken) OneHandHook.perform(ime, OneHandPolicy.MENU_ACTION)
+                else if (token === writeToken) KeyboardShortcutsHook.toggleHandwriting(ime)
                 else TextEditHook.open(module, ime)
                 unit
             }
             module.hook(action).intercept { chain ->
                 when {
                     chain.thisObject === hand -> handToken
+                    chain.thisObject === write -> writeToken
                     chain.thisObject === edit -> editToken
                     else -> chain.proceed()
                 }
@@ -81,16 +86,18 @@ internal class ToolbarPins private constructor(val hand: Any, val edit: Any,
             // The native reader drops unknown IDs. Merge only our IDs into its filtered
             // result, without rewriting preferences or reviving unavailable native items.
             fun restore() {
-                val raw = (prefs.get(null) as? SharedPreferences)?.getString("toolbar_pinned_tools", null) ?: return
-                if (HAND !in raw && EDIT !in raw) return
+                val raw = (prefs.get(null) as? SharedPreferences)?.getString("toolbar_pinned_tools", null).orEmpty()
+                val fixed = ConfigManager.isToolbarHandwritingEnabled() && KeyboardShortcutsHook.hasHandwriting()
+                if (!fixed && HAND !in raw && EDIT !in raw) return
                 val flow = checkNotNull(state.get(null))
                 val current = (getValue.invoke(flow) as List<*>).filterNotNull()
-                val native = current.filterNot { id.get(it) == HAND || id.get(it) == EDIT }
+                val native = current.filterNot { id.get(it) == HAND || id.get(it) == EDIT || id.get(it) == WRITE }
                 val extras = buildMap {
                     put(HAND, hand)
                     if (ConfigManager.isTextEditPanelEnabled()) put(EDIT, edit)
                 }
-                val merged = ToolbarPinOrder.restore(raw, native, extras) { id.get(it) as String }
+                val restored = ToolbarPinOrder.restore(raw, native, extras) { id.get(it) as String }
+                val merged = if (fixed) ToolbarPinOrder.withFixedPin(restored, write) else restored
                 if (merged != current) publish.invoke(flow, null, merged)
             }
             module.hook(read).intercept { chain ->
@@ -98,8 +105,23 @@ internal class ToolbarPins private constructor(val hand: Any, val edit: Any,
                 runCatching { restore() }.onFailure { XposedUtils.logError(module, "Toolbar pin restore failed", it) }
                 result
             }
+            // The fixed shortcut belongs to the module, not the user's saved pin order.
+            read.declaringClass.declaredMethods.singleOrNull {
+                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(List::class.java))
+            }?.let { save ->
+                module.hook(save).intercept { chain ->
+                    if (!ConfigManager.isToolbarHandwritingEnabled()) return@intercept chain.proceed()
+                    val items = chain.getArg(0) as List<*>
+                    val result = chain.proceed(arrayOf(items.filterNot { it === write }))
+                    runCatching { restore() }.onFailure { XposedUtils.logError(module, "Toolbar refresh failed", it) }
+                    result
+                }
+                module.deoptimize(save)
+            }
             val pins = ToolbarPins(hand, edit) { service ->
                 runCatching {
+                    bindIcon(service, write, "ic_mode_handwriting")
                     bindIcon(service, hand, "ic_layout_adjust_move")
                     bindIcon(service, edit, "ic_memory_edit")
                     restore()

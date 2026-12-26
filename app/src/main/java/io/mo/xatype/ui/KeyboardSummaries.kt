@@ -16,7 +16,7 @@ internal class KeyboardSummaries(private val prefs: SharedPreferences) {
         KeyboardCategory.HEIGHT -> summary(FeatureCatalog.heightFeatures)
         KeyboardCategory.CLIPBOARD -> summary(FeatureCatalog.clipboardFeatures)
         KeyboardCategory.HAPTICS -> ConfigManager.keyboardHapticsMode(prefs).title
-        KeyboardCategory.HANDWRITING -> summary(listOf(FeatureCatalog.keyboardHandwriting))
+        KeyboardCategory.HANDWRITING -> summary(listOf(FeatureCatalog.keyboardHandwriting, FeatureCatalog.toolbarHandwriting))
         KeyboardCategory.T9 -> if (prefs.getBoolean(ConfigManager.KEY_T9_SHUANGPIN, false)) {
             T9ShuangpinScheme.resolve(
                 prefs.getString(ConfigManager.KEY_T9_SHUANGPIN_SCHEME, null)).title

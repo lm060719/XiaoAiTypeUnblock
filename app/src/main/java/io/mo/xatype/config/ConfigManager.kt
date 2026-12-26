@@ -55,6 +55,7 @@ object ConfigManager {
     const val KEY_KEYBOARD_HAPTICS_MODE = "pref_keyboard_haptics_mode"
     const val KEY_HAPTIC_AMPLITUDE = "pref_haptic_amplitude"
     const val KEY_HAPTIC_DURATION = "pref_haptic_duration"
+    const val KEY_TOOLBAR_HANDWRITING = "pref_toolbar_handwriting"
     const val KEY_KEYBOARD_HANDWRITING = "pref_keyboard_handwriting"
     /** dp an upward first stroke travels before handwriting claims it; shorter swipes stay the host's symbols. */
     const val KEY_HANDWRITING_UP_DISTANCE = "pref_handwriting_up_distance"
@@ -420,6 +421,7 @@ object ConfigManager {
     fun isNativeVibrationLimitEnabled() = keyboardHapticsMode() == KeyboardHaptics.Mode.NATIVE_200
     fun getHapticAmplitude() = int(KEY_HAPTIC_AMPLITUDE)
     fun getHapticDuration() = int(KEY_HAPTIC_DURATION)
+    fun isToolbarHandwritingEnabled() = bool(KEY_TOOLBAR_HANDWRITING)
     fun isKeyboardHandwritingEnabled() = bool(KEY_KEYBOARD_HANDWRITING)
     fun getHandwritingUpDistance() = int(KEY_HANDWRITING_UP_DISTANCE)
     fun getHandwritingSideDistance() = int(KEY_HANDWRITING_SIDE_DISTANCE)

@@ -17,6 +17,7 @@ import java.lang.reflect.Proxy
 internal object KeyboardToolbarMenuHook {
     private const val ONE_HAND_LABEL = -0x584101
     private const val SETTINGS_LABEL = -0x584102
+    private const val WRITE_LABEL = -0x584104
     private const val TEXT_EDIT_LABEL = -0x584103
     private val textEditCandidateNames = listOf("UNDO", "DONE", "COLLAPSE", "CLIPBOARD", "EMOJI", "SWITCH_KEYBOARD")
 
@@ -59,7 +60,7 @@ internal object KeyboardToolbarMenuHook {
         val managing = ThreadLocal<Boolean>()
         val pins = runCatching {
             ToolbarPins.install(module, loader, oneHandTemplate, checkNotNull(items["CLIPBOARD"]),
-                ONE_HAND_LABEL, TEXT_EDIT_LABEL)
+                ONE_HAND_LABEL, TEXT_EDIT_LABEL, WRITE_LABEL)
         }.onFailure {
             HostSymbols.markUnavailable(HostSymbols.TOOLBAR_PINS, it)
             XposedUtils.logError(module, "Toolbar pinning unavailable", it)
@@ -78,6 +79,7 @@ internal object KeyboardToolbarMenuHook {
                 when (chain.getArg(0)) {
                     ONE_HAND_LABEL -> OneHandPolicy.MENU_ACTION
                     SETTINGS_LABEL -> "模块设置"
+                    WRITE_LABEL -> "单字手写"
                     TEXT_EDIT_LABEL -> "文字编辑"
                     else -> chain.proceed()
                 }

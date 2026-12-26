@@ -27,6 +27,17 @@ import io.mo.xatype.util.HookLifetime
 
 /** Native nine/26-key integration; does not load or require either experimental decoder. */
 object KeyboardShortcutsHook {
+    private var writer: KeyboardHandwriting? = null
+
+    internal fun hasHandwriting() = writer != null
+
+    internal fun toggleHandwriting(ime: InputMethodService) {
+        if (!ConfigManager.isToolbarHandwritingEnabled()) return
+        if (writer?.toggle(ime) != true) {
+            android.widget.Toast.makeText(ime, "请在中文键盘中使用单字手写", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /**
      * Keyboards whose visible keys come from the native layouts. The shape (虎码/五笔) keyboard
      * replaces only the PINYIN engine and keeps the native 26-key layout and candidate callbacks.
@@ -143,7 +154,9 @@ object KeyboardShortcutsHook {
         module.deoptimize(factory)
         module.hook(setLayout).intercept { chain ->
             captureManager(chain.thisObject!!)
-            nativeLayoutId = visibleLayoutId.get(chain.getArg(0)) as String
+            val nextLayout = visibleLayoutId.get(chain.getArg(0)) as String
+            if (nativeLayoutId != nextLayout) handwriting?.reset()
+            nativeLayoutId = nextLayout
             chain.proceed()
         }
         module.deoptimize(setLayout)
@@ -164,6 +177,13 @@ object KeyboardShortcutsHook {
         val setMode = uiManager?.returnType?.declaredMethods?.singleOrNull {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(uiMode, Boolean::class.javaPrimitiveType))
         }?.apply { isAccessible = true }
+        if (handwriting != null && setMode != null && ConfigManager.isToolbarHandwritingEnabled()) {
+            module.hook(setMode).intercept { chain ->
+                if ((chain.getArg(0) as? Enum<*>)?.name != "MAIN") handwriting.leaveToolbarMode()
+                chain.proceed()
+            }
+            module.deoptimize(setMode)
+        }
         runCatching {
             val shift = KeyboardShiftLock(handler)
             module.hook(shift.dispatch).intercept { chain ->
@@ -304,14 +324,15 @@ object KeyboardShortcutsHook {
         }
         swipe = ShortcutSwipeHostHook(floating = ::floating, enabled = ::swipeEnabled,
             layout = ::visibleLayout, geometry = {
-                handwriting != null && supported == true && ConfigManager.isKeyboardHandwritingEnabled()
+                handwriting != null && supported == true &&
+                    (ConfigManager.isKeyboardHandwritingEnabled() || ConfigManager.isToolbarHandwritingEnabled())
             }, suppress = { handwriting?.suppressing == true },
             backspaceSwipe = { supported == true && ConfigManager.isBackspaceSwipeClearEnabled() },
             slideDelete = { supported == true && ConfigManager.isSlideDeleteEnabled() },
             editor = { service },
             hasPendingInput = ::hasPendingInput,
             onBackspaceClear = ::clearPendingInput)
-        swipe!!.install(module, loader)
+        swipe.install(module, loader)
         runCatching {
             KeycapStyleHook.install(module, loader, ::swipeEnabled) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
         }.onFailure { XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it) }
@@ -334,7 +355,7 @@ object KeyboardShortcutsHook {
         fun scopeContext(ime: InputMethodService): Any? =
             if (coroutines == null || scope == null) null else runCatching { coroutines.scopeContext(scope.invoke(ime)!!) }.getOrNull()
         val writer = KeyboardHandwriting(module, object : KeyboardHandwriting.Host {
-            override fun active(): Boolean = supported == true && ConfigManager.isKeyboardHandwritingEnabled() &&
+            override fun active(): Boolean = supported == true &&
                 (layoutMode == "PINYIN" || layoutMode == "T9") && layout() != null
 
             override fun blocksHandwriting(): Boolean {
@@ -392,7 +413,11 @@ object KeyboardShortcutsHook {
 
             override fun connection(): InputConnection? = service?.currentInputConnection
         }, recognizer)
-        HookLifetime.onMainCleanup(writer::detach)
+        this.writer = writer
+        HookLifetime.onMainCleanup {
+            if (this.writer === writer) this.writer = null
+            writer.detach()
+        }
         val hide = InputMethodService::class.java.getDeclaredMethod("hideWindow")
         module.hook(hide).intercept { chain ->
             writer.reset()

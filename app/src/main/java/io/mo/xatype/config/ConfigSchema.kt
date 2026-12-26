@@ -124,6 +124,7 @@ object ConfigSchema {
         add(Text(ConfigManager.KEY_KEYBOARD_HAPTICS_MODE, null))
         add(Int32(ConfigManager.KEY_HAPTIC_AMPLITUDE, KeyboardHaptics.DEFAULT_AMPLITUDE, KeyboardHaptics.AMPLITUDE_RANGE))
         add(Int32(ConfigManager.KEY_HAPTIC_DURATION, KeyboardHaptics.DEFAULT_DURATION_MS, KeyboardHaptics.DURATION_RANGE_MS))
+        add(Bool(ConfigManager.KEY_TOOLBAR_HANDWRITING, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_HANDWRITING, false))
         add(Int32(ConfigManager.KEY_HANDWRITING_UP_DISTANCE, ConfigManager.HANDWRITING_UP_DISTANCE_DEFAULT,
             HANDWRITING_UP_DISTANCE_RANGE))

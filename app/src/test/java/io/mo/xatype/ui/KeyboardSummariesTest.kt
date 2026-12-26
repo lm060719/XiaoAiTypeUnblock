@@ -29,6 +29,7 @@ class KeyboardSummariesTest {
             FeatureCatalog.matchExpandedCandidateTextSize to KeyboardCategory.BEHAVIOR,
             FeatureCatalog.disableAntiMistouch to KeyboardCategory.SHORTCUTS,
             FeatureCatalog.keyboardHeight to KeyboardCategory.HEIGHT,
+            FeatureCatalog.toolbarHandwriting to KeyboardCategory.HANDWRITING,
             FeatureCatalog.keyboardHandwriting to KeyboardCategory.HANDWRITING,
             FeatureCatalog.wechatQwerty to KeyboardCategory.LAYOUT
         ) + FeatureCatalog.clipboardFeatures.associateWith { KeyboardCategory.CLIPBOARD }

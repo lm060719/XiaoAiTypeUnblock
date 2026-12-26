@@ -18,6 +18,7 @@ import android.view.ViewConfiguration
 import android.view.Window
 import android.view.inputmethod.InputConnection
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingPinyin
 import io.mo.xatype.keyboard.HandwritingRecognizer
 import io.mo.xatype.util.XposedUtils
@@ -36,6 +37,9 @@ internal fun verticalStroke(dx: Float, dy: Float) = abs(dy) >= abs(dx)
 /**
  * Handwriting on the letter keys of the Chinese 26-key, 虎码/五笔, 18-key and 14-key keyboards.
  *
+ * The toolbar shortcut claims even the first dot inside the outlined area. Selecting any
+ * candidate ends that mode, keeping the initial commit or replacing it at the cursor.
+ *
  * Touches are read ahead of the keyboard through the IME window callback. A touch that starts
  * on a letter key stays a key press until it travels [Host.verticalClaimDp] or [Host.sideClaimDp]
  * according to its direction. It then becomes the first stroke and the key press is cancelled. While strokes are pending, every touch in the keyboard
@@ -47,7 +51,7 @@ internal fun verticalStroke(dx: Float, dy: Float) = abs(dy) >= abs(dx)
 class KeyboardHandwriting(private val module: XposedInterface, private val host: Host,
                           private val recognizer: HandwritingRecognizer) {
     interface Host {
-        /** A supported keyboard is visible in Chinese mode, and the switch is on. */
+        /** A supported keyboard is visible in Chinese mode. */
         fun active(): Boolean
         /** Pinyin composition currently takes priority over handwriting. */
         fun blocksHandwriting(): Boolean
@@ -104,6 +108,22 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     private var stripPressed = -1
     private var discardingGesture = false
     private var generation = 0
+    private var writingBox: RectF? = null
+
+    internal fun toggle(ime: InputMethodService): Boolean {
+        if (service.get() !== ime) return false
+        if (writingBox != null) {
+            reset()
+            return true
+        }
+        if (!host.active() || host.blocksHandwriting()) return false
+        val keys = host.letterBounds()
+        if (keys.isEmpty()) return false
+        reset()
+        writingBox = RectF(keys.first()).apply { keys.forEach { union(it) } }
+        invalidate()
+        return true
+    }
     /** Native key input is blocked: a claimed press is cancelled, which Compose reports as a release. */
     var suppressing = false
         private set
@@ -141,8 +161,13 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         decor.clear()
     }
 
+    internal fun leaveToolbarMode() {
+        if (writingBox != null) reset()
+    }
+
     /** Drop ink, pending recognition and the candidate strip (the keyboard was hidden). */
     fun reset() {
+        writingBox = null
         clearSession()
         discardingGesture = false
         suppressing = false
@@ -195,12 +220,15 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         }
         if (discardingGesture) return true
 
-        val active = host.active()
+        val box = writingBox
+        val active = (box != null || ConfigManager.isKeyboardHandwritingEnabled()) && host.active()
+        if (box != null && !active) reset()
         if (active && host.blocksHandwriting()) {
             // Once handwriting owns a touch, consume its remaining events even after dropping the ink.
             discardingGesture = action != MotionEvent.ACTION_DOWN && (stroke != null || stripGesture)
             if (action == MotionEvent.ACTION_DOWN || pending != null || discardingGesture ||
                 strokes.isNotEmpty() || candidates.isNotEmpty()) {
+                writingBox = null
                 clearSession()
             }
             return discardingGesture || pass(event)
@@ -233,6 +261,20 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         when (action) {
             MotionEvent.ACTION_DOWN -> {
                 pending = null
+                if (box != null) {
+                    if (!box.contains(x, y)) {
+                        // The toolbar dispatches its toggle on UP. Keep the mode until then.
+                        if (y >= box.top) reset() else if (candidates.isEmpty()) clearSession()
+                        return pass(event)
+                    }
+                    main.removeCallbacks(recognizeLater)
+                    letters = box
+                    area = box
+                    stroke = FloatList().apply { add(x, y) }
+                    strokePointer = event.getPointerId(0)
+                    invalidate()
+                    return true
+                }
                 if (strokes.isNotEmpty()) {
                     if (area?.contains(x, y) == true) {
                         main.removeCallbacks(recognizeLater)
@@ -367,9 +409,10 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             }
         }
         val session = generation
+        val single = writingBox != null
         host.finishComposing {
             if (session != generation || host.blocksHandwriting()) return@finishComposing
-            recognizer.recognize(module, points, width, height) onResult@{ words ->
+            recognizer.recognize(module, points, width, height, single) onResult@{ words ->
                 if (session != generation || host.blocksHandwriting()) return@onResult
                 words.firstOrNull()?.let { best ->
                     host.commit(best)
@@ -383,7 +426,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     internal fun choose(index: Int) {
         val word = candidates.getOrNull(index)
         val previous = committed
-        hideStrip()
+        if (writingBox != null && word != null) reset() else hideStrip()
         if (word == null || previous == null || index == 0 || !host.active() || host.blocksHandwriting()) return
         val connection = host.connection() ?: return
         if (connection.getTextBeforeCursor(previous.length, 0)?.toString() != previous) return
@@ -403,9 +446,10 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             return
         }
         // Hosts without a compatible selection callback use the existing toolbar area.
-        val scaled = view.resources.displayMetrics.scaledDensity
-        ink.text.textSize = STRIP_TEXT_SP * scaled
-        ink.pinyin.textSize = 11f * scaled
+        fun sp(size: Float) = android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP, size, view.resources.displayMetrics)
+        ink.text.textSize = sp(STRIP_TEXT_SP)
+        ink.pinyin.textSize = sp(11f)
         val first = words.first()
         val han = HandwritingPinyin.startsWithHan(first)
         // Reserve the row before the async reading arrives so the candidates never jump.
@@ -478,6 +522,10 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         }
         var readingHeight = 0f
         val pinyin = Paint(text).apply { color = ACCENT_COLOR }
+        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = ACCENT_COLOR
+        }
         private val path = Path()
         private val location = IntArray(2)
 
@@ -489,6 +537,14 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             val density = view.resources.displayMetrics.density
             val night = (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
+            writingBox?.let { box ->
+                outline.strokeWidth = 1.5f * density
+                fill.color = 0x182F7CF6
+                canvas.drawRoundRect(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy,
+                    12 * density, 12 * density, fill)
+                canvas.drawRoundRect(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy,
+                    12 * density, 12 * density, outline)
+            }
             line.strokeWidth = INK_WIDTH_DP * density
             for (points in strokes) drawStroke(canvas, points, points.size, dx, dy, density)
             stroke?.let { drawStroke(canvas, it.data, it.size, dx, dy, density) }

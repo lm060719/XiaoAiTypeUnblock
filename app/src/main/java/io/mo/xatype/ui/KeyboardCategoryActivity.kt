@@ -98,7 +98,9 @@ class KeyboardCategoryActivity : SettingsActivity() {
                 featureSwitch(FeatureCatalog.keyboardHeight).view, toolbarHeightRow(), bottomSpacingRow()
             ))
             KeyboardCategory.HAPTICS -> kit.group(body, null, listOf(keyboardHapticsRow()))
-            KeyboardCategory.HANDWRITING -> kit.group(body, null, listOf(handwritingRow()))
+            KeyboardCategory.HANDWRITING -> kit.group(body, null, listOf(
+                featureSwitch(FeatureCatalog.toolbarHandwriting).view, handwritingRow()
+            ))
             KeyboardCategory.T9 -> kit.group(body, null, listOf(
                 featureControls(FeatureCatalog.t9Shuangpin, t9ShuangpinSchemeRow()),
                 kit.positionsRow(KeyboardPositions.NINE)

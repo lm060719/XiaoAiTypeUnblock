@@ -6,6 +6,9 @@ import android.os.Looper
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.util.XposedUtils
 
+internal fun handwritingCandidate(word: String, singleCharacter: Boolean): Boolean =
+    word.isNotBlank() && (!singleCharacter || word.codePointCount(0, word.length) == 1)
+
 /**
  * The host's iFlytek handwriting (HCR) engine, driven with the same calls as the host's own
  * handwriting keyboard: points, finishInput, then the decode result.
@@ -46,7 +49,8 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
     private val resetHcr = hcrType.getMethod("resetHcr")
     private val switchLayout = pinyinType.getMethod("switchLayout", layoutType)
     /** Overlapped sentences, the host's default handwriting mode: one or more characters. */
-    private val overlap = recognizeType.enumConstants.single { (it as Enum<*>).name == "HCR_RECOGNITION_SENT_OVLP" }
+    private val overlap = checkNotNull(recognizeType.enumConstants).single { (it as Enum<*>).name == "HCR_RECOGNITION_SENT_OVLP" }
+    private val character = checkNotNull(recognizeType.enumConstants).singleOrNull { (it as Enum<*>).name == "HCR_RECOGNITION_CHAR" }
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var lastLayout: Any? = null
     @Volatile private var engine: Handler? = null
@@ -65,26 +69,27 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
      * Recognize [strokes] (x, y pairs in pixels, inside a [width] x [height] area). [done]
      * runs on the main thread with the candidates, most likely first; empty on failure.
      */
-    fun recognize(module: XposedInterface, strokes: List<IntArray>, width: Int, height: Int, done: (List<String>) -> Unit) {
+    fun recognize(module: XposedInterface, strokes: List<IntArray>, width: Int, height: Int,
+                  singleCharacter: Boolean = false, done: (List<String>) -> Unit) {
         val handler = engineHandler()
         if (handler == null) {
             XposedUtils.log(module, "Handwriting: host engine thread not running")
             return done(emptyList())
         }
         handler.post {
-            val result = runCatching { recognizeOnEngine(strokes, width, height) }
+            val result = runCatching { recognizeOnEngine(strokes, width, height, singleCharacter) }
             result.exceptionOrNull()?.let { XposedUtils.logError(module, "Handwriting recognition failed", it) }
             main.post { done(result.getOrDefault(emptyList())) }
         }
     }
 
-    private fun recognizeOnEngine(strokes: List<IntArray>, width: Int, height: Int): List<String> {
+    private fun recognizeOnEngine(strokes: List<IntArray>, width: Int, height: Int, singleCharacter: Boolean): List<String> {
         val manager = get.invoke(null)!!
         val hcr = hcrField.get(manager)!!
         if (isHcrInit.invoke(hcr) != true && initHcr.invoke(manager) != true) error("HCR engine unavailable")
         try {
             switchHcr.invoke(hcr)
-            setRecognize.invoke(hcr, overlap)
+            setRecognize.invoke(hcr, if (singleCharacter) character ?: overlap else overlap)
             setArea.invoke(hcr, 0, 0, width, height)
             for (stroke in strokes) {
                 val count = stroke.size / 2
@@ -97,9 +102,10 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
             finishInput.invoke(hcr)
             val words = decodeResult.invoke(manager, null)?.let { candWords.get(it) as? List<*> }.orEmpty()
             return words.mapNotNull { candidate -> candidate?.let { word.invoke(it) as? String } }
-                .filter { it.isNotBlank() }.distinct()
+                .filter { handwritingCandidate(it, singleCharacter) }.distinct()
         } finally {
             runCatching { resetHcr.invoke(hcr) }
+            if (singleCharacter) runCatching { setRecognize.invoke(hcr, overlap) }
             runCatching { clearInput.invoke(manager) }
             lastLayout?.let { layout -> runCatching { switchLayout.invoke(pinyinField.get(manager), layout) } }
         }

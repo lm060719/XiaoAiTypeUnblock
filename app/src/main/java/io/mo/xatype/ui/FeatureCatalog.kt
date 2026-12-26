@@ -68,6 +68,7 @@ internal object FeatureCatalog {
         Detail("在键盘功能菜单中添加「文字编辑」入口，提供方向键移动光标、开始/结束选择、移至行首/行尾、全选、退格以及复制、剪切、粘贴操作；也可在「下滑快捷操作」中绑定到按键下滑。")
     )
 
+    val toolbarHandwriting = Feature(ConfigManager.KEY_TOOLBAR_HANDWRITING, "顶部功能栏单字手写")
     val keyboardHandwriting = Feature(ConfigManager.KEY_KEYBOARD_HANDWRITING, "键盘区域手写")
 
     val tabletQwerty = Feature(ConfigManager.KEY_TABLET_QWERTY, "平板使用手机 26 键布局")
@@ -131,7 +132,7 @@ internal object FeatureCatalog {
     val heightFeatures = listOf(keyboardHeight, toolbarHeight, bottomSpacing)
 
     val keyboardSwitchFeatures = keyboardShortcutFeatures + keyboardBehaviorFeatures +
-        keyboardLayoutFeatures + heightFeatures + clipboardFeatures + listOf(t9Shuangpin, keyboardHandwriting)
+        keyboardLayoutFeatures + heightFeatures + clipboardFeatures + listOf(t9Shuangpin, keyboardHandwriting, toolbarHandwriting)
 
     fun enabledCount(prefs: SharedPreferences, features: List<Feature>): Int = features.count {
         prefs.getBoolean(it.key, false) &&
