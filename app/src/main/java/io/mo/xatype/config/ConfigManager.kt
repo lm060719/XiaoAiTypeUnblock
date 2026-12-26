@@ -153,6 +153,7 @@ object ConfigManager {
     @Volatile private var decodedShortcutMaps: Map<ShortcutKeyboard, Pair<String?, Map<String, String>>> = emptyMap()
     @Volatile private var decodedPersonalDictionary: Pair<String?, PersonalDictionary>? = null
     private var stopObserver: (() -> Unit)? = null
+    private var editorPackage: String? = null
     @Volatile private var themes: ImeThemes? = null
     @Volatile private var restored = false
     @Volatile private var verified = false
@@ -198,6 +199,15 @@ object ConfigManager {
     fun syncFromProvider(context: Context, force: Boolean = false) {
         if (HookLifetime.retired) return
         val dark = isSystemDark(context)
+        if (imeProcess && context is android.inputmethodservice.InputMethodService) {
+            val name = context.currentInputEditorInfo?.packageName
+            synchronized(this) {
+                if (editorPackage != name) {
+                    editorPackage = name
+                    themes?.let { values = current() + it.selected(dark, name) }
+                }
+            }
+        }
         // The clipboard plug-in may supply a package or device-protected context.
         val app = context.applicationContext ?: context
         if (!observerAttempted) registerObserver(app)
@@ -209,7 +219,7 @@ object ConfigManager {
             synchronized(this) {
                 val local = themes
                 if (local != null && syncedDark != dark) {
-                    values = current() + local[dark]
+                    values = current() + local.selected(dark, editorPackage)
                     syncedDark = dark
                 }
             }
@@ -272,7 +282,7 @@ object ConfigManager {
                 }.onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Settings cache write failed", it) }
             }
             synchronized(this) {
-                val active = themes?.let { incoming + it[dark] } ?: incoming
+                val active = themes?.let { incoming + it.selected(dark, editorPackage) } ?: incoming
                 values = pendingSide?.applyTo(active) ?: active
                 syncedDark = dark
                 syncedGeneration = generation
@@ -280,11 +290,15 @@ object ConfigManager {
             }
             if (ime && bundle.containsKey(KEY_KEYCAP_STYLES)) {
                 val active = ImeThemes.profile(incoming)
+                val activeDark = active[AppearanceProfiles.ACTIVE_DARK] as Boolean
                 val other = bundle.getBundle(AppearanceProfiles.OTHER_PROFILE)?.let {
                     val profile = ConfigSchema.fromBundle(it).filterKeys(ConfigSchema.profileDefaults::containsKey)
-                    ImeThemes.profile(incoming + profile + (AppearanceProfiles.ACTIVE_DARK to !dark))
+                    ImeThemes.profile(incoming + profile + (AppearanceProfiles.ACTIVE_DARK to !activeDark))
                 } ?: active
-                val next = if (dark) ImeThemes(other, active) else ImeThemes(active, other)
+                val manual = AppearanceProfiles.MANUAL_DARK.takeIf { bundle.containsKey(it) }?.let { bundle.getBoolean(it) }
+                val modes = AppearanceProfiles.appModes(bundle.getString(AppearanceProfiles.APP_MODES))
+                val next = if (activeDark) ImeThemes(other, active, manual, modes)
+                    else ImeThemes(active, other, manual, modes)
                 if (next != themes || !verified) updateThemes(context.applicationContext ?: context, next, generation)
             }
             if (failureLogged) {
@@ -309,7 +323,7 @@ object ConfigManager {
                 if (generation == changeGeneration && !HookLifetime.retired) {
                     themes = next
                     verified = true
-                    values = current() + next[syncedDark ?: isSystemDark(app)]
+                    values = current() + next.selected(syncedDark ?: isSystemDark(app), editorPackage)
                 }
             }
         } catch (failure: Exception) {
@@ -491,6 +505,10 @@ object ConfigManager {
     fun getClipboardCardColor() = string(KEY_CLIPBOARD_CARD_COLOR)
     fun getLetterKeycapColor() = string(KEY_LETTER_KEYCAP_COLOR)
     fun getKeycapStyles() = string(KEY_KEYCAP_STYLES)
+    @Synchronized
+    internal fun appDarkOverride(): Boolean? =
+        if (isAppearanceEnabled()) themes?.appModes?.get(editorPackage) else null
+
     internal fun isDarkAppearance() = bool(AppearanceProfiles.ACTIVE_DARK)
     fun getKeyPopupBackground() = string(KEY_KEY_POPUP_BACKGROUND)
     fun getKeyPopupSelected() = string(KEY_KEY_POPUP_SELECTED)

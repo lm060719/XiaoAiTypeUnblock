@@ -236,8 +236,13 @@ object KeyboardStyleHook {
                     it.name == "w" && it.parameterTypes.size == 1 && it.returnType.name == "na.d"
                 }
                 if (colorsMethod != null) {
+                    val lightPalette by lazy { nativePalette(classLoader, false) }
+                    val darkPalette by lazy { nativePalette(classLoader, true) }
                     module.hook(colorsMethod).intercept { chain ->
-                        val colors = chain.proceed()
+                        val native = chain.proceed()
+                        val colors = ConfigManager.appDarkOverride()?.let { dark ->
+                            (if (dark) darkPalette else lightPalette)?.takeIf { colorsMethod.returnType.isInstance(it) }
+                        } ?: native
                         if (colors != null) {
                             updateKeyboardContrast(
                                 colors,
@@ -1882,8 +1887,7 @@ object KeyboardStyleHook {
         )
         val dark = when (ConfigManager.getBgType()) {
             1 -> isDarkColor(parseOptionalColor(ConfigManager.getBgColor()) ?: Color.WHITE)
-            else -> (view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
+            else -> keyboardDark(view.context)
         }
         val customText = parseOptionalColor(ConfigManager.getTextColor())
         val primary = customText ?: if (dark) Color.rgb(245, 247, 252) else Color.rgb(20, 22, 27)
@@ -2407,7 +2411,8 @@ object KeyboardStyleHook {
         service: android.inputmethodservice.InputMethodService,
         fieldName: String
     ): Int? {
-        val active = activeNativePalette
+        val dark = keyboardDark(service)
+        val active = activeNativePalette?.takeIf { XposedUtils.getObjectField(it, "n1") == dark }
         if (active != null) {
             val original = synchronized(originalAppsPanelColors) {
                 originalAppsPanelColors[active]?.get(fieldName)
@@ -2415,12 +2420,8 @@ object KeyboardStyleHook {
             if (original != null) return (original ushr 32).toInt()
         }
         // Before the first Compose pass, use the APK's own normal palette.
-        val dark = (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
         return try {
-            val paletteClass = Class.forName("na.p", true, service.classLoader)
-            val palette = paletteClass.getDeclaredField(if (dark) "f" else "e")
-                .apply { isAccessible = true }.get(null) ?: return null
+            val palette = nativePalette(service.classLoader, dark) ?: return null
             val original = synchronized(originalAppsPanelColors) {
                 originalAppsPanelColors[palette]?.get(fieldName)
             } ?: readLongField(palette, fieldName) ?: return null
@@ -2429,6 +2430,14 @@ object KeyboardStyleHook {
             null
         }
     }
+
+    private fun nativePalette(loader: ClassLoader, dark: Boolean): Any? = runCatching {
+        Class.forName("na.p", true, loader).getDeclaredField(if (dark) "f" else "e")
+            .apply { isAccessible = true }.get(null)
+    }.getOrNull()
+
+    private fun keyboardDark(context: android.content.Context) = ConfigManager.appDarkOverride() ?:
+        ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
 
     private fun resolveNativeBackgroundColor(
         service: android.inputmethodservice.InputMethodService,
@@ -2443,7 +2452,7 @@ object KeyboardStyleHook {
         backgroundColor: Int
     ) {
         try {
-            val isDark = (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val isDark = keyboardDark(service)
             val nativeIcon = if (ConfigManager.getBgType() == 0) nativePaletteColor(service, "z") else null
             val iconColor = parseOptionalColor(ConfigManager.getTextColor()) ?: nativeIcon
                 ?: if (isDark) Color.parseColor("#9E9E9E") else Color.parseColor("#757575")
@@ -2556,8 +2565,7 @@ object KeyboardStyleHook {
         service: android.inputmethodservice.InputMethodService,
         color: Int
     ): Int {
-        val isDark = (service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+        val isDark = keyboardDark(service)
         val base = if (isDark) 24 else 255
         val alpha = Color.alpha(color)
         fun composite(channel: Int): Int =

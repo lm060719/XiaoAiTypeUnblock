@@ -10,8 +10,15 @@ import java.io.File
 import java.io.InputStream
 import io.mo.xatype.config.ImeRuntimeCache.Companion.write
 
-/** Indexed by system mode. Manual mode resolves both slots to the same appearance. */
-internal data class ImeThemes(val light: Map<String, Any>, val dark: Map<String, Any>) {
+internal data class ImeThemes(
+    val light: Map<String, Any>,
+    val dark: Map<String, Any>,
+    val manualDark: Boolean? = null,
+    val appModes: Map<String, Boolean> = emptyMap()
+) {
+    fun selected(systemDark: Boolean, packageName: String?) =
+        get(appModes[packageName] ?: manualDark ?: systemDark)
+
     operator fun get(night: Boolean) = if (night) dark else light
 
     fun assets(): Set<String> = buildSet {
@@ -39,11 +46,13 @@ internal data class ImeThemes(val light: Map<String, Any>, val dark: Map<String,
         fun decode(json: String): ImeThemes {
             val root = JSONObject(json)
             fun read(name: String) = profile(keys.associateWith { root.getJSONObject(name).get(it) })
-            return ImeThemes(read("light"), read("dark"))
+            return ImeThemes(read("light"), read("dark"), root.opt("manualDark") as? Boolean,
+                AppearanceProfiles.appModes(root.optJSONObject("apps")?.toString()))
         }
     }
 
-    fun encode(): String = JSONObject().put("light", JSONObject(light)).put("dark", JSONObject(dark)).toString()
+    fun encode(): String = JSONObject().put("light", JSONObject(light)).put("dark", JSONObject(dark))
+        .put("manualDark", manualDark).put("apps", JSONObject(appModes)).toString()
 }
 
 /** Immutable images are committed before the manifest. A failed copy leaves the old theme usable. */

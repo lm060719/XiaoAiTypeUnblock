@@ -110,9 +110,14 @@ class LogContentProvider : ContentProvider() {
                     io.mo.xatype.language.LanguageStore.snapshot(ctx, it)
                 })
                 putBundle(ImeKeyboardCache.GROUPED, Keyboard18Store.snapshot(ctx))
-                if (AppearanceProfiles.usesDark(local, systemDark) == AppearanceProfiles.usesDark(local, !systemDark))
-                    return@apply
-                val other = ConfigSchema.read(local, AppearanceProfiles.selected(local, !systemDark))
+                val modes = local.getString(AppearanceProfiles.APP_MODES, null)
+                putString(AppearanceProfiles.APP_MODES, modes)
+                if (!local.getBoolean(AppearanceProfiles.FOLLOW_SYSTEM, false)) {
+                    putBoolean(AppearanceProfiles.MANUAL_DARK, AppearanceProfiles.usesDark(local, systemDark))
+                    if (modes.isNullOrEmpty()) return@apply
+                }
+                val other = ConfigSchema.read(local, AppearanceProfiles.forProfile(local,
+                    !AppearanceProfiles.usesDark(local, systemDark)))
                 putBundle(AppearanceProfiles.OTHER_PROFILE, Bundle().apply {
                     for (entry in ConfigSchema.entries) {
                         if (entry.scope == ConfigSchema.Scope.PROFILE) entry.put(this, other[entry.key])

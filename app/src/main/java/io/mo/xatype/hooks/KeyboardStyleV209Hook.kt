@@ -463,8 +463,13 @@ object KeyboardStyleV209Hook
         val symbols = runCatching { SymbolPanelHook.install(module, classLoader, profile, method.returnType) }
             .onFailure { XposedUtils.logWarn(module, "Symbol panel unavailable: $it") }.getOrNull()
 
+        val lightPalette by lazy { staticNativePalette(classLoader, false) }
+        val darkPalette by lazy { staticNativePalette(classLoader, true) }
         module.hook(method).intercept { chain ->
-            val palette = chain.proceed()
+            val native = chain.proceed()
+            val palette = ConfigManager.appDarkOverride()?.let { dark ->
+                (if (dark) darkPalette else lightPalette)?.takeIf { method.returnType.isInstance(it) }
+            } ?: native
 
             if (palette != null)
             {
@@ -1454,10 +1459,7 @@ object KeyboardStyleV209Hook
 
             else ->
             {
-                (
-                    view.resources.configuration.uiMode and
-                        Configuration.UI_MODE_NIGHT_MASK
-                    ) == Configuration.UI_MODE_NIGHT_YES
+                ConfigManager.appDarkOverride() ?: view.resources.configuration.isNightMode()
             }
         }
 
@@ -2239,7 +2241,9 @@ object KeyboardStyleV209Hook
         includeScrim: Boolean = true
     ): Int
     {
-        val palette = activePalette ?: staticNativePalette(service)
+        val dark = ConfigManager.appDarkOverride() ?: service.resources.configuration.isNightMode()
+        val palette = activePalette?.takeIf { readBooleanField(it, profile.palette("isDark")) == dark }
+            ?: staticNativePalette(service.classLoader, dark)
         val originalColor = palette?.let { current ->
             synchronized(originalPaletteColors)
             {
@@ -2256,15 +2260,14 @@ object KeyboardStyleV209Hook
         return if (includeScrim) ReadabilityScrim.glassColor(base, ReadabilityScrim.current(service)) else base
     }
 
-    private fun staticNativePalette(service: android.inputmethodservice.InputMethodService): Any?
+    private fun Configuration.isNightMode() = (uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+
+    private fun staticNativePalette(classLoader: ClassLoader, dark: Boolean): Any?
     {
         return try
         {
-            val holder = Class.forName(profile.paletteHolderClassName, false, service.classLoader)
-            val dark = (
-                service.resources.configuration.uiMode and
-                    Configuration.UI_MODE_NIGHT_MASK
-                ) == Configuration.UI_MODE_NIGHT_YES
+            val holder = Class.forName(profile.paletteHolderClassName, false, classLoader)
 
             profile.paletteHolderFields
                 .map { holder.getDeclaredField(it).apply { isAccessible = true }.get(null) }

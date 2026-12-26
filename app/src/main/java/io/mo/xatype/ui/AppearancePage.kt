@@ -413,6 +413,9 @@ class AppearancePage(
             panelChanged = true
             refresh()
         })
+        panel.addView(kit.navRow("按应用设置", R.drawable.ic_nav_keyboard) {
+            AppAppearanceDialog(activity, prefs).show()
+        })
     }
 
 

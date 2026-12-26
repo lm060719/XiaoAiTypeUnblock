@@ -22,6 +22,32 @@ class ImeThemeCacheTest {
         )
     )
 
+    @Test fun appModesOverrideManualAndSystemAndResetAcrossEditors() {
+        val light = profile()
+        val dark = profile(dark = true)
+        val modes = mapOf("example.light" to false, "example.dark" to true)
+        for (manual in listOf(null, false, true)) {
+            val themes = ImeThemes(light, dark, manual, modes)
+            val restored = ImeThemes.decode(themes.encode())
+            assertEquals(themes, restored)
+            for (night in listOf(false, true)) {
+                val fallback = if (manual ?: night) dark else light
+                assertEquals(dark, restored.selected(night, "example.dark"))
+                assertEquals(fallback, restored.selected(night, "example.dark.other"))
+                assertEquals(light, restored.selected(night, "example.light"))
+                assertEquals(fallback, restored.selected(night, null))
+            }
+        }
+    }
+
+    @Test fun malformedModesAndLegacyCacheUseGlobalSettings() {
+        assertTrue(AppearanceProfiles.appModes("broken").isEmpty())
+        assertEquals(mapOf("app" to false),
+            AppearanceProfiles.appModes("""{"app":false,"other":"false","":true}"""))
+        val old = org.json.JSONObject(ImeThemes(profile(), profile()).encode()).apply { remove("apps") }
+        assertEquals(profile(), ImeThemes.decode(old.toString()).selected(true, "app"))
+    }
+
     @Test fun coldStartUsesBothProfilesAndOnlyDownloadsOnce() {
         val themes = ImeThemes(profile(), profile(dark = true))
         var requests = 0

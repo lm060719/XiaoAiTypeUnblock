@@ -1,11 +1,24 @@
 package io.mo.xatype.config
 
 import android.content.SharedPreferences
+import org.json.JSONObject
 
 /** Profiles share the settings file so libxposed and the provider see the same data. */
 object AppearanceProfiles {
     const val FOLLOW_SYSTEM = "pref_style_follow_system"
     const val MANUAL_DARK = "pref_style_manual_dark"
+    const val APP_MODES = "pref_style_app_modes"
+
+    fun appModes(json: String?): Map<String, Boolean> {
+        val modes = runCatching { JSONObject(json ?: return emptyMap()) }.getOrNull() ?: return emptyMap()
+        return buildMap {
+            for (name in modes.keys()) {
+                val dark = modes.opt(name) as? Boolean ?: continue
+                if (name.isNotBlank()) put(name, dark)
+            }
+        }
+    }
+
     const val EXTRA_DARK = "appearance_dark"
     internal const val ACTIVE_DARK = "appearance_active_dark"
     internal const val OTHER_PROFILE = "appearance_other_profile"
