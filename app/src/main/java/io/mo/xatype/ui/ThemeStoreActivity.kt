@@ -14,6 +14,7 @@ import android.view.inputmethod.EditorInfo
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnNextLayout
+import androidx.core.view.isNotEmpty
 import androidx.core.widget.doAfterTextChanged
 import org.json.JSONObject
 import android.content.Intent
@@ -202,7 +203,13 @@ class ThemeStoreActivity : SettingsActivity() {
     private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     private fun LinearLayout.item(view: View, weight: Float = 0f) {
         addView(view, LinearLayout.LayoutParams(if (weight > 0) 0 else -2, -2, weight).apply {
-            if (childCount > 0) marginStart = gap
+            if (isNotEmpty()) marginStart = gap
+        })
+    }
+
+    private fun LinearLayout.addControl(view: View) {
+        addView(view, LinearLayout.LayoutParams(-1, -2).apply {
+            if (isNotEmpty()) topMargin = gap
         })
     }
 
@@ -486,13 +493,13 @@ class ThemeStoreActivity : SettingsActivity() {
                     .apply { setPadding(0, inset, 0, 0) })
                 val source = theme.source
                 if (source != null) {
-                    card.addView(action("源自 ${source.title} v${source.version} · ${source.nickname}  ›") { openRelated(source.id) })
+                    card.addControl(action("源自 ${source.title} v${source.version} · ${source.nickname}  ›") { openRelated(source.id) })
                 } else if (theme.isFork) card.addView(kit.rowTitle("原主题已不可用"))
                 if (theme.forks.isNotEmpty()) {
                     val forks = panel(content)
                     forks.addView(kit.rowTitle("最新分支"))
                     theme.forks.forEach {
-                        forks.addView(action("${it.title} · ${it.nickname}  ›") { openRelated(it.id) })
+                        forks.addControl(action("${it.title} · ${it.nickname}  ›") { openRelated(it.id) })
                     }
                 }
                 if (theme.status != "approved") return@onSuccess
@@ -511,7 +518,7 @@ class ThemeStoreActivity : SettingsActivity() {
                 actions.item(like, 1f)
                 actions.item(action("下载并导入", true) { confirmImport(theme) }, 1.4f)
                 content.addView(actions)
-                if (theme.version > 0) content.addView(action("创建分支") { createFork(theme) })
+                if (theme.version > 0) content.addControl(action("创建分支") { createFork(theme) })
                 val comments = panel(content)
                 val heading = row()
                 heading.item(kit.rowTitle("评论"), 1f)
@@ -560,11 +567,11 @@ class ThemeStoreActivity : SettingsActivity() {
         val form = column().apply {
             setPadding(inset, 0, inset, 0)
             addView(name)
-            addView(password, LinearLayout.LayoutParams(-1, -2).apply { topMargin = gap })
+            addControl(password)
         }
         val label = if (register) "注册" else "登录"
         val dialog = EditorDialog(kit, "商店$label", form, confirm = label, cancel = "取消")
-        form.addView(action(if (register) "已有账号，去登录" else "注册商店账号") {
+        form.addControl(action(if (register) "已有账号，去登录" else "注册商店账号") {
             dialog.dismiss()
             account(!register, afterLogin)
         })
@@ -610,7 +617,7 @@ class ThemeStoreActivity : SettingsActivity() {
             }.onFailure { err ->
                 val retry = action("${err.message} · 重试") {}
                 retry.setOnClickListener { parent.removeView(retry); loadComments(id, parent, cursor) }
-                parent.addView(retry)
+                parent.addControl(retry)
             }
         }
     }
@@ -656,12 +663,12 @@ class ThemeStoreActivity : SettingsActivity() {
         val origin = ForkSource(theme.id, theme.title, theme.version)
         val choices = column()
         val dialog = EditorDialog(kit, "创建分支 · ${theme.title} v${theme.version}", choices, confirm = "取消")
-        choices.addView(action("下载为可编辑副本", true) {
+        choices.addControl(action("下载为可编辑副本", true) {
             dialog.dismiss()
             transfer.importTheme(this, theme.id, origin, theme.sha256)
             showDownloadDialog()
         })
-        choices.addView(action("使用已修改的本地方案") {
+        choices.addControl(action("使用已修改的本地方案") {
             dialog.dismiss()
             signedIn { chooseScheme(origin) }
         })
@@ -676,7 +683,7 @@ class ThemeStoreActivity : SettingsActivity() {
         val dialog = EditorDialog(kit, "选择外观配置", list, confirm = "取消")
         saved.forEach { scheme ->
             val label = scheme.source?.let { "${scheme.name} · 源自 ${it.title} v${it.version}" } ?: scheme.name
-            list.addView(action(label) {
+            list.addControl(action(label) {
                 dialog.dismiss()
                 if (origin == null || scheme.source != null) selectScheme(scheme)
                 else EditorDialog(kit, "创建分支副本？",
@@ -707,15 +714,15 @@ class ThemeStoreActivity : SettingsActivity() {
         body.addView(kit.label(if (origin == null) "投稿" else "投稿分支", 22f, R.color.text_primary, true))
         val source = panel(body)
         source.addView(kit.rowTitle(draft.scheme?.name ?: draft.filename.ifBlank { "主题包" }))
-        origin?.let { source.addView(action("源自 ${it.title} v${it.version}  ›") { showDetail(it.id) }) }
-        source.addView(row().apply {
+        origin?.let { source.addControl(action("源自 ${it.title} v${it.version}  ›") { showDetail(it.id) }) }
+        source.addControl(row().apply {
             item(action("我的外观配置") { chooseScheme() }, 1f)
             item(action("选择文件") { chooseFile.launch(arrayOf("*/*")) }, 1f)
         })
         val images = panel(body)
         images.addView(kit.rowTitle("预览图  ${draft.pictures.size} / 4"))
         val strip = row()
-        images.addView(strip)
+        if (draft.pictures.isNotEmpty()) images.addControl(strip)
         draft.pictures.forEachIndexed { index, uri ->
             val thumbnail = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -741,7 +748,7 @@ class ThemeStoreActivity : SettingsActivity() {
                 else thumbnail.setImageResource(android.R.drawable.ic_dialog_alert)
             }
         }
-        if (draft.pictures.size < 4) images.addView(action("＋ 添加预览图") { choosePictures.launch(arrayOf("image/*")) })
+        if (draft.pictures.size < 4) images.addControl(action("＋ 添加预览图") { choosePictures.launch(arrayOf("image/*")) })
         val form = panel(body)
         fun entry(hint: String, length: Int, value: String, multi: Boolean = false, changed: (String) -> Unit) {
             val input = field(hint, length, value, multi)

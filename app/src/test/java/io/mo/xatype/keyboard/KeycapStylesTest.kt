@@ -6,6 +6,51 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun batchFontKeepsIndividualLegendsAndInheritedColors() {
+        val q = "QWERTY:113"
+        val enter = "QWERTY:-6"
+        val inherited = KeycapLabel(hint = "1", bold = true)
+        val icon = KeycapLabel(icon = "a".repeat(64), size = 125, x = 8)
+        val original = KeycapStyles()
+            .with(KeycapStyles.LETTERS, KeycapStyle(label = inherited, mainColor = -42))
+            .with(enter, KeycapStyle(label = icon, shape = KeycapShape()))
+        val edited = original.editKeys(listOf(q, enter), { it }, { original.resolve(it, it == q) }) { local, resolved ->
+            local.editLabel(resolved) { it.copy(font = 2) }
+        }
+        assertEquals(KeycapStyle(label = inherited.copy(font = 2), mainColor = -42), edited.get(q))
+        assertEquals(original.get(enter).copy(label = icon.copy(font = 2)), edited.get(enter))
+        assertEquals(original.resolve("QWERTY:119", true), edited.resolve("QWERTY:119", true))
+        assertEquals(edited, KeycapStyles.parse(edited.encode()))
+    }
+
+    @Test
+    fun batchOpacityKeepsSlicesAndPressedBackgroundsIndependent() {
+        val q = "QWERTY:113"
+        val enter = "QWERTY:-6"
+        val image = KeycapBackground(KeycapFill.IMAGE, image = "b".repeat(64),
+            slice = KeycapImageSlice(50, 100, 800, 900), zoom = 135)
+        val solid = KeycapBackground(KeycapFill.SOLID, color = -123, border = 3)
+        val original = KeycapStyles()
+            .with(KeycapStyles.LETTERS, KeycapStyle(background = image))
+            .with(enter, KeycapStyle(background = solid, pressed = image, label = KeycapLabel(text = "回车")))
+        val keys = listOf(q, enter)
+        val edited = original.editKeys(keys, { it }, { original.resolve(it, it == q) }) { local, resolved ->
+            local.withBackground(false, checkNotNull(resolved.background).copy(opacity = 70))
+        }
+        assertEquals(KeycapStyle(background = image.copy(opacity = 70)), edited.get(q))
+        assertEquals(original.get(enter).copy(background = solid.copy(opacity = 70)), edited.get(enter))
+        val pressed = edited.editKeys(keys, { it }, { edited.resolve(it, it == q) }) { local, _ ->
+            local.withBackground(true, solid)
+        }
+        for (id in keys) assertEquals(edited.get(id).copy(pressed = solid), pressed.get(id))
+        assertEquals(pressed, KeycapStyles.parse(pressed.encode()))
+        val reset = edited.editKeys(keys, { it }, { edited.resolve(it, it == q) }) { local, _ ->
+            local.withBackground(false, null)
+        }
+        assertEquals(original.with(enter, original.get(enter).copy(background = null)), reset)
+    }
+
+    @Test
     fun allMainColorsPreserveLabelsAndInheritance() {
         val label = KeycapLabel(KeycapText.AUTO, hint = "!", size = 120, bold = true)
         val single = label.copy(mode = KeycapText.CUSTOM, color = 42, hintColor = 33)

@@ -112,6 +112,12 @@ internal data class KeycapStyle(
     val label: KeycapLabel? = null,
     val mainColor: Int? = null
 ) {
+    fun withBackground(isPressed: Boolean, value: KeycapBackground?) =
+        if (isPressed) copy(pressed = value) else copy(background = value)
+
+    fun editLabel(resolved: KeycapStyle, change: (KeycapLabel) -> KeycapLabel) =
+        copy(mainColor = resolved.mainColor, label = change(resolved.label ?: KeycapLabel()))
+
     fun withoutHints(hideAll: Boolean, hiddenDigit: String? = null): KeycapStyle {
         if (label == null || label.hint.isEmpty() || (!hideAll && label.hint != hiddenDigit)) return this
         return copy(label = label.copy(hint = ""))
@@ -255,13 +261,25 @@ internal data class KeycapStyles(
         return copy(styles = updated)
     }
 
-    fun editShapes(keys: Map<String, Boolean>, change: (KeycapShape?) -> KeycapShape?): KeycapStyles {
+    fun <T> editKeys(keys: Collection<T>, id: (T) -> String, resolve: (T) -> KeycapStyle,
+                     change: T.(KeycapStyle, KeycapStyle) -> KeycapStyle): KeycapStyles =
+        withEdits(keys.associate { item ->
+            val key = id(item)
+            key to item.change(get(key), resolve(item))
+        })
+
+    private fun withEdits(edits: Map<String, KeycapStyle>): KeycapStyles {
         val updated = styles.toMutableMap()
-        for ((id, letter) in keys) {
-            val style = get(id).copy(shape = change(resolve(id, letter).shape))
+        for ((id, style) in edits) {
             if (style.empty) updated.remove(id) else updated[id] = style
         }
         return copy(styles = updated)
+    }
+
+    fun editShapes(keys: Map<String, Boolean>, change: (KeycapShape?) -> KeycapShape?): KeycapStyles {
+        return withEdits(keys.mapValues { (id, letter) ->
+            get(id).copy(shape = change(resolve(id, letter).shape))
+        })
     }
 
     fun withBackgrounds(backgrounds: Map<String, KeycapBackground>): KeycapStyles {
