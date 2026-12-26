@@ -47,7 +47,14 @@ object ShapeInputHook {
             val invocation = engines.invocation(chain)
             if (invocation?.type !== bridge.pinyin) chain.proceed() else {
                 val context = invocation.service
-                if (KeyboardSelectionHook.selected(context) != KeyboardChoice.SHAPE) return@intercept chain.proceed()
+                val choice = KeyboardSelectionHook.selected(context)
+                if (choice.languageTag != null) {
+                    val engine = runCatching {
+                        io.mo.xatype.language.LanguageRuntime.create(choice)?.let { bridge.create(it) }
+                    }.onFailure { XposedUtils.logError(module, "Language engine unavailable", it) }.getOrNull()
+                    return@intercept engine ?: chain.proceed()
+                }
+                if (choice != KeyboardChoice.SHAPE) return@intercept chain.proceed()
                 val config = runCatching { load(context) }.onFailure {
                     XposedUtils.logError(module, "Shape dictionary unavailable; keeping original engine", it)
                 }.getOrNull()

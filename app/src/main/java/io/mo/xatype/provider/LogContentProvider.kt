@@ -106,7 +106,9 @@ class LogContentProvider : ContentProvider() {
                 remove(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES)
                 remove(ConfigManager.KEY_KEYCAP_STYLES)
             } else if (extras?.getBoolean(AppearanceProfiles.OTHER_PROFILE) == true) {
-                putBundle(ImeKeyboardCache.SHAPE, ShapeStore.pickerSnapshot(ctx))
+                putBundle(ImeKeyboardCache.SHAPE, ShapeStore.pickerSnapshot(ctx).also {
+                    io.mo.xatype.language.LanguageStore.snapshot(ctx, it)
+                })
                 putBundle(ImeKeyboardCache.GROUPED, Keyboard18Store.snapshot(ctx))
                 if (AppearanceProfiles.usesDark(local, systemDark) == AppearanceProfiles.usesDark(local, !systemDark))
                     return@apply

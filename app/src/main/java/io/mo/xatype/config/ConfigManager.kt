@@ -256,6 +256,7 @@ object ConfigManager {
                     runCatching {
                         ImeKeyboardCache.forIme(context).savePicker(shape, grouped)
                         ImeKeyboardCache.scheduleShape(context, shape)
+                        io.mo.xatype.language.LanguageRuntime.sync(context, shape, cached = false)
                     }.onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Picker cache write failed", it) }
                 }
                 runCatching {

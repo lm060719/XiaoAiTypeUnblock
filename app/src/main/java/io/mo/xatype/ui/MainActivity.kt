@@ -799,6 +799,9 @@ class MainActivity : SettingsActivity() {
         ))
 
         kit.group(root, "输入方案", listOf(
+            kit.navRow("多语言管理", R.drawable.ic_nav_keyboard) {
+                openKeyboardCategory.launch(Intent(this, LanguageActivity::class.java))
+            },
             category(KeyboardCategory.T9),
             kit.navRow("14 键键盘", R.drawable.ic_nav_keyboard) {
                 startActivity(Intent(this, Keyboard18Activity::class.java)

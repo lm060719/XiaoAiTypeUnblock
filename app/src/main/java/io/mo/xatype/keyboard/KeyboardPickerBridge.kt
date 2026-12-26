@@ -20,16 +20,17 @@ class KeyboardPickerBridge(loader: ClassLoader, private val abi: KeyboardAbi = K
          * has loaded; when a module engine is the first one created in the process, that core never
          * loads and the picker would filter every row away. Choosing a native mode loads it as usual.
          */
-        fun modes(host: Set<*>, selected: KeyboardChoice, showShape: Boolean, show18: Boolean, show14: Boolean): Set<Any?> =
+        fun modes(host: Set<*>, selected: KeyboardChoice, showShape: Boolean, show18: Boolean, show14: Boolean, languages: Map<KeyboardChoice, String> = emptyMap()): Set<Any?> =
             host.toMutableSet<Any?>().apply {
                 if (selected != KeyboardChoice.PINYIN && KeyboardChoice.PINYIN.id !in host) addAll(NATIVE_IDS)
                 if (showShape) add(KeyboardChoice.SHAPE.id)
                 if (show18) add(KeyboardChoice.KEYBOARD18.id)
+                languages.keys.forEach { add(it.id) }
                 if (show14) add(KeyboardChoice.KEYBOARD14.id)
             }
     }
 
-    fun extend(values: Array<*>, showShape: Boolean, show18: Boolean, show14: Boolean = false): List<Any>? {
+    fun extend(values: Array<*>, showShape: Boolean, show18: Boolean, show14: Boolean = false, languages: Map<KeyboardChoice, String> = emptyMap()): List<Any>? {
         if (values.isEmpty() || values.size > nativeIds.size || values.any { !item.isInstance(it) }) return null
         val ids = values.map { id.get(it) }
         if (ids.distinct().size != values.size || ids.any { it !in nativeIds } || KeyboardChoice.PINYIN.id !in ids) return null
@@ -37,6 +38,7 @@ class KeyboardPickerBridge(loader: ClassLoader, private val abi: KeyboardAbi = K
         return values.filterNotNull().toMutableList().apply {
             if (showShape) add(constructor.newInstance(icon.getInt(qwerty), KeyboardChoice.SHAPE.id, "虎码/五笔"))
             if (show18) add(constructor.newInstance(icon.getInt(qwerty), KeyboardChoice.KEYBOARD18.id, "18键"))
+            languages.forEach { (choice, label) -> add(constructor.newInstance(icon.getInt(qwerty), choice.id, label)) }
             if (show14) add(constructor.newInstance(icon.getInt(qwerty), KeyboardChoice.KEYBOARD14.id, "14键"))
         }
     }

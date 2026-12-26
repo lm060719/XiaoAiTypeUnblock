@@ -22,11 +22,12 @@ class ShapeHostKeyAdapter(loader: ClassLoader, private val bridge: ShapeHostBrid
     }
 
     /** The character our session handles for this key; null for native controls and other engines. */
-    private fun character(key: Any, callbacks: Any, engine: ShapeEngine): Char? {
+    private fun character(key: Any, callbacks: Any, engine: CompositionEngine): Char? {
         val ascii = code.getInt(key)
         val keyKind = (kind.get(key) as Enum<*>).name
         return when {
             keyKind == "CHAR" && ascii in 97..122 && !path.uppercase(callbacks) -> ascii.toChar()
+            keyKind == "CHAR" && engine.acceptsExtraKey(ascii) -> ascii.toChar()
             keyKind == "CHAR" && engine.code.isNotEmpty() && (ascii in 48..57 || ascii == 59 || ascii == 39) -> ascii.toChar()
             keyKind == "SPACE" && engine.code.isNotEmpty() -> ' '
             keyKind == "BACKSPACE" && engine.code.isNotEmpty() -> '\b'

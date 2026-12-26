@@ -19,29 +19,44 @@ data class ShapeResult(
     val commit: String? = null
 )
 
+/** Shared contract for independent engines using the host QWERTY and candidate bar. */
+interface CompositionEngine {
+    val name: String get() = "xatype-shape"
+    fun acceptsExtraKey(ascii: Int): Boolean = false
+    val code: String
+    val candidates: List<ShapeEntry>
+    fun snapshot(consumed: Boolean = true, commit: String? = null): ShapeResult
+    fun clear()
+    fun select(index: Int): String?
+    fun backspace(): ShapeResult
+    fun replaceCode(raw: String): ShapeResult
+    fun input(key: Char): ShapeResult
+    fun inputText(text: String): ShapeResult
+}
+
 /** One state machine per host engine instance; no network or host SDK dependency. */
-class ShapeEngine(val dictionary: ShapeDictionary, val rules: ShapeRules) {
-    var code: String = ""
+class ShapeEngine(val dictionary: ShapeDictionary, val rules: ShapeRules) : CompositionEngine {
+    override var code: String = ""
         private set
-    var candidates: List<ShapeEntry> = emptyList()
+    override var candidates: List<ShapeEntry> = emptyList()
         private set
 
     init { require(rules.maxCodeLength >= dictionary.maxCodeLength) { "码长小于码表中的最长编码" } }
 
-    fun snapshot(consumed: Boolean = true, commit: String? = null) =
+    override fun snapshot(consumed: Boolean, commit: String?) =
         ShapeResult(consumed, code, candidates, commit)
 
-    fun clear() { code = ""; candidates = emptyList() }
+    override fun clear() { code = ""; candidates = emptyList() }
 
     private fun refresh() { candidates = dictionary.candidates(code, rules.sortByWeight) }
 
-    fun select(index: Int): String? {
+    override fun select(index: Int): String? {
         val selected = candidates.getOrNull(index)?.text ?: return null
         clear()
         return selected
     }
 
-    fun backspace(): ShapeResult {
+    override fun backspace(): ShapeResult {
         if (code.isEmpty()) return snapshot(false)
         code = code.dropLast(1)
         refresh()
@@ -49,14 +64,14 @@ class ShapeEngine(val dictionary: ShapeDictionary, val rules: ShapeRules) {
     }
 
     /** Used for cursor reconstruction. Restoring a code never commits it. */
-    fun replaceCode(raw: String): ShapeResult {
+    override fun replaceCode(raw: String): ShapeResult {
         if (raw.length > rules.maxCodeLength || raw.any { it !in 'a'..'z' }) return snapshot(false)
         code = raw
         refresh()
         return snapshot()
     }
 
-    fun input(key: Char): ShapeResult {
+    override fun input(key: Char): ShapeResult {
         if (key == '\b') return backspace()
         if (key in 'a'..'z') {
             var commit: String? = null
@@ -83,7 +98,7 @@ class ShapeEngine(val dictionary: ShapeDictionary, val rules: ShapeRules) {
     }
 
     /** A whole paste/replay can cross multiple commits; preserve every emitted character. */
-    fun inputText(text: String): ShapeResult {
+    override fun inputText(text: String): ShapeResult {
         val commits = StringBuilder()
         for (key in text) {
             val result = input(key)

@@ -14,6 +14,7 @@ import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
+import io.mo.xatype.language.LanguageRuntime
 import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.KeyboardPickerBridge
 import io.mo.xatype.keyboard18.Keyboard18Store
@@ -35,6 +36,8 @@ object KeyboardSelectionHook {
                                   val legacyShape: Boolean, val legacy18: Boolean, val keyboard14: Boolean,
                                   val groupedSettings: Bundle)
     @Volatile private var visibility: Visibility? = null
+    private val languages get() = if (HostSymbols.has(HostSymbols.KEYBOARD_ENGINE) &&
+        HostSymbols.KEYBOARD_ENGINE !in HostSymbols.missing) LanguageRuntime.available() else emptyMap()
     private val restored = AtomicBoolean()
     private val firstRead = CountDownLatch(1)
     private val waited = AtomicBoolean()
@@ -64,7 +67,10 @@ object KeyboardSelectionHook {
         if (!restored.get() && app.getSystemService(android.os.UserManager::class.java).isUserUnlocked &&
             restored.compareAndSet(false, true)) {
             runCatching { ImeKeyboardCache.forIme(app).readPicker() }.getOrNull()
-                ?.let { (shape, grouped) -> acceptSettings(shape, grouped) }
+                ?.let { (shape, grouped) ->
+                    runCatching { LanguageRuntime.sync(app, shape, cached = true) }
+                    acceptSettings(shape, grouped)
+                }
         }
         ConfigManager.syncFromProvider(app)
         visibility?.let { return it }
@@ -87,9 +93,9 @@ object KeyboardSelectionHook {
             val saved = sp.getString(SELECTED, null)
             val visible = resolveVisibility(ctx, saved) ?: return KeyboardChoice.PINYIN
             KeyboardChoice.resolve(saved, visible.shape, visible.keyboard18, visible.legacyShape, visible.legacy18,
-                visible.keyboard14).also {
+                visible.keyboard14, languages.keys).also {
                 // Store migration/fallback so a hidden choice cannot unexpectedly reactivate later.
-                if (saved != it.id) check(sp.edit().putString(SELECTED, it.id).commit())
+                if (saved != it.id && !LanguageRuntime.pending(saved)) check(sp.edit().putString(SELECTED, it.id).commit())
             }
         }.getOrDefault(KeyboardChoice.PINYIN)
     }
@@ -119,7 +125,7 @@ object KeyboardSelectionHook {
             val items = chain.getArg(0) as? List<*>
             if (!ready || ctx == null || visible == null || items == null || items.size !in 1..4) chain.proceed()
             else {
-                val extended = picker.extend(items.toTypedArray(), visible.shape, visible.keyboard18, visible.keyboard14)
+                val extended = picker.extend(items.toTypedArray(), visible.shape, visible.keyboard18, visible.keyboard14, languages)
                 if (extended == null) chain.proceed() else chain.proceed(arrayOf(extended, chain.getArg(1)))
             }
         }
@@ -140,7 +146,7 @@ object KeyboardSelectionHook {
                     if (args[0] == KeyboardChoice.PINYIN.id) args[0] = choice.id
                     args[1] = wrapped
                     args[3] = (args[3] as? Set<*>)?.let {
-                        KeyboardPickerBridge.modes(it, choice, visible.shape, visible.keyboard18, visible.keyboard14)
+                        KeyboardPickerBridge.modes(it, choice, visible.shape, visible.keyboard18, visible.keyboard14, languages)
                     }
                     chain.proceed(args)
                 }
@@ -207,6 +213,7 @@ object KeyboardSelectionHook {
                         }
                         mapping[choice.id] = choice.id
                     }
+                    languages.forEach { (choice, label) -> entry(choice, label) }
                     if (visible.shape) entry(KeyboardChoice.SHAPE, "虎码/五笔")
                     if (visible.keyboard18) entry(KeyboardChoice.KEYBOARD18, "18键")
                     if (visible.keyboard14) entry(KeyboardChoice.KEYBOARD14, "14键")
@@ -248,7 +255,7 @@ object KeyboardSelectionHook {
         fun switch(expectedService: InputMethodService?, id: String, failed: (Throwable) -> Unit) {
             val running = instance.get(null) ?: return
             if ((expectedService != null && running !== expectedService) || engineReady.invoke(running) != true) return
-            val type = engineType.enumConstants.single { (it as Enum<*>).name == id }
+            val type = checkNotNull(engineType.enumConstants).single { (it as Enum<*>).name == id }
             if (coroutines == null) switch.invoke(running, type)
             else coroutines.start(coroutines.scopeContext(scope!!.invoke(running)!!),
                 { switch.invoke(running, type, it) }) { result -> result.exceptionOrNull()?.let(failed) }
@@ -276,7 +283,7 @@ object KeyboardSelectionHook {
             "g" -> {
                 val id = args!![0] as String
                 val visible = checkNotNull(visibility)
-                val choice = KeyboardChoice.resolve(id, visible.shape, visible.keyboard18, show14 = visible.keyboard14)
+                val choice = KeyboardChoice.resolve(id, visible.shape, visible.keyboard18, show14 = visible.keyboard14, languages = languages.keys)
                 val request = Any()
                 selectionRequest = request
                 if (choice.grouped && !Keyboard18Hook.isPrepared(choice)) {
@@ -302,8 +309,7 @@ object KeyboardSelectionHook {
             check(sp.edit().putString(SELECTED, choice.id).commit())
             return try {
                 // Even PINYIN -> PINYIN recreates the engine through the normal host lifecycle.
-                invoke(original, if (id == KeyboardChoice.SHAPE.id || id == KeyboardChoice.KEYBOARD18.id ||
-                    id == KeyboardChoice.KEYBOARD14.id) pinyinId else id)
+                invoke(original, if (KeyboardChoice.entries.any { it != KeyboardChoice.PINYIN && it.id == id }) pinyinId else id)
             } catch (failure: Throwable) {
                 sp.edit().putString(SELECTED, before).commit()
                 throw failure

@@ -69,13 +69,24 @@ class KeyboardSelectionTest {
 
     @Test fun selectionSurvivesRestartAndSwitchesBackToNative() {
         for (choice in KeyboardChoice.entries) {
-            assertEquals(choice, KeyboardChoice.resolve(choice.id, true, true, legacyShape = true, show14 = true))
+            assertEquals(choice, KeyboardChoice.resolve(choice.id, true, true, legacyShape = true, show14 = true, languages = setOf(KeyboardChoice.JAPANESE)))
         }
         for (native in listOf("t9_chinese", "stroke_chinese", "handwriting_chinese", "invalid")) {
             assertEquals(KeyboardChoice.PINYIN, KeyboardChoice.resolve(native, true, true))
         }
         assertEquals(KeyboardChoice.PINYIN, KeyboardChoice.resolve(KeyboardChoice.PINYIN.id, true, true,
             legacyShape = true, legacy18 = true))
+    }
+
+    @Test fun japaneseIsOnlyListedAndRestoredWhenReady() {
+        val ja = KeyboardChoice.JAPANESE
+        val languages = mapOf(ja to "日本語")
+        val rows = picker.extend(native(), true, true, true, languages)!!.map { it as g6 }
+        assertEquals("日本語", rows.single { it.a == ja.id }.b)
+        assertEquals(8, rows.size)
+        assertEquals(KeyboardChoice.PINYIN, KeyboardChoice.resolve(ja.id, true, true))
+        assertTrue(ja.id in KeyboardPickerBridge.modes(emptySet<String>(), ja, false, false, false, languages))
+        assertFalse(ja.id in KeyboardPickerBridge.modes(emptySet<String>(), ja, false, false, false))
     }
 
     @Test fun hidingActiveChoiceFallsBackWithoutAffectingOtherChoice() {

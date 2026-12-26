@@ -37,6 +37,10 @@ class ShapeContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         checkCaller()
+        if (mode == "r" && uri.authority == CONTENT_URI.authority &&
+            uri.pathSegments.size == 2 && uri.pathSegments.first() == "language") {
+            return io.mo.xatype.language.LanguageStore.open(checkNotNull(context), uri.pathSegments.last())
+        }
         if (uri != DICTIONARY_URI || mode != "r") throw FileNotFoundException("Read-only dictionary URI required")
         return ShapeStore.openReadOnly(checkNotNull(context))
     }

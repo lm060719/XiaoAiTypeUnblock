@@ -97,10 +97,10 @@ class ShapeHostBridge @JvmOverloads constructor(
     fun result(value: ShapeResult): Any = host.result(value.consumed, value.code,
         value.candidates.take(PAGE_SIZE).map(::candidate), value.commit, value.code)
 
-    fun create(engine: ShapeEngine, onInput: () -> Unit = {}): Any = Proxy.newProxyInstance(
+    fun create(engine: CompositionEngine, onInput: () -> Unit = {}): Any = Proxy.newProxyInstance(
         loader, arrayOf(extendedInterface), Session(engine, onInput)).also(HookLifetime::trackEngine)
 
-    fun session(proxy: Any?): ShapeEngine? = if (proxy != null && Proxy.isProxyClass(proxy.javaClass))
+    fun session(proxy: Any?): CompositionEngine? = if (proxy != null && Proxy.isProxyClass(proxy.javaClass))
         (Proxy.getInvocationHandler(proxy) as? Session)?.engine else null
 
     fun input(proxy: Any, key: Char): ShapeResult {
@@ -109,7 +109,7 @@ class ShapeHostBridge @JvmOverloads constructor(
         return synchronized(handler.engine) { handler.engine.input(key) }
     }
 
-    private inner class Session(val engine: ShapeEngine, val onInput: () -> Unit) : InvocationHandler {
+    private inner class Session(val engine: CompositionEngine, val onInput: () -> Unit) : InvocationHandler {
         override fun invoke(proxy: Any, method: java.lang.reflect.Method, args: Array<out Any?>?): Any? {
             val arg = args.orEmpty()
             // From 0.2.1358 the host calls engines on its engine thread.
@@ -148,7 +148,7 @@ class ShapeHostBridge @JvmOverloads constructor(
             }
             "segmentationKey", "mixDigitAtCursor", "r", "filterSingleChar", "insertAtCursor", "deleteAtCursor", "inputAtCursor" -> result(engine.snapshot(false))
             "singleCharFilterSupported", "cursorEditing" -> false
-            "engineName" -> "xatype-shape"
+            "engineName" -> engine.name
             "segmentState" -> 0
             "rawCursor" -> engine.code.length
             "v" -> emptyList<Any>()
