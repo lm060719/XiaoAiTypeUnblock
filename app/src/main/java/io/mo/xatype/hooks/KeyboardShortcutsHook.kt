@@ -348,6 +348,7 @@ object KeyboardShortcutsHook {
                 handwriting != null && supported == true &&
                     (ConfigManager.isKeyboardHandwritingEnabled() || ConfigManager.isToolbarHandwritingEnabled())
             }, suppress = { handwriting?.suppressing == true },
+            blockBackspaceUp = { supported == true && ConfigManager.isBackspaceSwipeUpDisabled() },
             backspaceSwipe = { supported == true && ConfigManager.isBackspaceSwipeClearEnabled() },
             slideDelete = { supported == true && ConfigManager.isSlideDeleteEnabled() },
             editor = { service },

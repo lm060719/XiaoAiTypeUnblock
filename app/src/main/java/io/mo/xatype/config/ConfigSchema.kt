@@ -116,6 +116,7 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_KEYBOARD_HEIGHT_UNBLOCK, false))
         add(Bool(ConfigManager.KEY_KEYBOARD_SHORTCUTS, false))
         add(Bool(ConfigManager.KEY_SHIFT_LOCK, false))
+        add(Bool(ConfigManager.KEY_DISABLE_BACKSPACE_SWIPE_UP, false))
         add(Bool(ConfigManager.KEY_SLIDE_DELETE, false))
         add(Bool(ConfigManager.KEY_BACKSPACE_SWIPE_CLEAR, false))
         add(Bool(ConfigManager.KEY_TEXT_EDIT_PANEL, false))

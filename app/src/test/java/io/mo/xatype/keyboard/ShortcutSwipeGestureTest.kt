@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShortcutSwipeGestureTest {
+    @Test fun `blocked upward backspace stays cancelled even after sliding left`() {
+        for (left in listOf(false, true)) {
+            val gesture = BackspaceSwipeGesture(blockUp = true, allowLeft = left)
+            gesture.move(1f, -3f)
+            assertFalse(gesture.blockedUp)
+            gesture.move(4f, -12f)
+            assertTrue(gesture.blockedUp)
+            gesture.move(-50f, 0f)
+            assertFalse(gesture.dragging)
+            assertEquals(BackspaceSwipeGesture.Release.CANCEL, gesture.release())
+        }
+    }
+
+    @Test fun `upward block keeps other directions native unless left drag enabled`() {
+        for ((x, y) in listOf(0f to 0f, -45f to 0f, 0f to 40f, 33f to -9f)) {
+            val gesture = BackspaceSwipeGesture(blockUp = true, allowLeft = false)
+            gesture.move(x, y)
+            assertFalse(gesture.blockedUp)
+            assertEquals(BackspaceSwipeGesture.Release.NATIVE, gesture.release())
+        }
+        val left = BackspaceSwipeGesture(blockUp = true)
+        left.move(-42f, 0f)
+        assertEquals(BackspaceSwipeGesture.Release.CLEAR, left.release())
+    }
+
     @Test fun `tap and small hand jitter keep native input`() {
         val gesture = ShortcutSwipeGesture()
         assertFalse(gesture.move(2f, 4f))

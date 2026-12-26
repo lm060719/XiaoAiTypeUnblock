@@ -55,6 +55,7 @@ internal object FeatureCatalog {
     val shortcutLabels = Feature(ConfigManager.KEY_SHORTCUT_LABELS, "在按键上显示操作文字")
 
     val shiftLock = Feature(ConfigManager.KEY_SHIFT_LOCK, "键盘单击锁定大写")
+    val disableBackspaceSwipeUp = Feature(ConfigManager.KEY_DISABLE_BACKSPACE_SWIPE_UP, "禁用退格键上滑清空")
     val slideDelete = Feature(ConfigManager.KEY_SLIDE_DELETE, "退格键滑动删除与恢复")
     val backspaceSwipeClear = Feature(
         ConfigManager.KEY_BACKSPACE_SWIPE_CLEAR,
@@ -120,7 +121,7 @@ internal object FeatureCatalog {
         "统一候选词字号")
 
     val keyboardShortcutFeatures = listOf(
-        keyboardShortcuts, shortcutLabels, shiftLock, slideDelete, backspaceSwipeClear, textEditPanel, disableAntiMistouch
+        keyboardShortcuts, shortcutLabels, shiftLock, disableBackspaceSwipeUp, slideDelete, backspaceSwipeClear, textEditPanel, disableAntiMistouch
     )
 
     val keyboardBehaviorFeatures = listOf(

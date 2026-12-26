@@ -34,6 +34,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                             private val floating: () -> Boolean = { false },
                             private val geometry: () -> Boolean = { false },
                             private val suppress: () -> Boolean = { false },
+                            private val blockBackspaceUp: () -> Boolean = { false },
                             private val backspaceSwipe: () -> Boolean = { false },
                             private val slideDelete: () -> Boolean = { false },
                             private val editor: () -> android.inputmethodservice.InputMethodService? = { null },
@@ -64,7 +65,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
     }
     private class BackspaceTouch(val key: Key, val pointer: Int, val x: Float, val y: Float, val density: Float,
                                  val composing: Boolean,
-                                 val gesture: BackspaceSwipeGesture = BackspaceSwipeGesture()) {
+                                 val gesture: BackspaceSwipeGesture) {
         var nativeCancelled = false
         var haptic = false
         var deletion: SlideDeletion? = null
@@ -127,7 +128,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             if (drawFailureReported) return@intercept chain.proceed()
             val swipe = enabled()
             val tracking = geometry()
-            val backspaceEnabled = backspaceSwipe() || slideDelete()
+            val backspaceEnabled = blockBackspaceUp() || backspaceSwipe() || slideDelete()
             val source = chain.getArg(0)!!
             val cycle = when (bridge.keyCode(source)) {
                 PositionKeyCode.LANGUAGE, LanguageCycle.DISPLAY_CODE -> editor()?.let(KeyboardSelectionHook::languageCycle)
@@ -347,7 +348,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                         key.blockNative = false
                         touch = Touch(key, event.getPointerId(0), event.rawX, event.rawY,
                             view.resources.displayMetrics.density)
-                    } else if (backspaceSwipe() || slideDelete()) {
+                    } else if (blockBackspaceUp() || backspaceSwipe() || slideDelete()) {
                         val bsKey = keys[view]?.values?.filter { candidate ->
                             candidate.backspace && candidate.coordinates?.get()?.let {
                                 bridge.bounds(it)?.contains(event.rawX, event.rawY)
@@ -355,10 +356,13 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                         }?.maxByOrNull { it.lastRendered }
                         if (bsKey != null) {
                             val composing = hasPendingInput()
-                            if (!(if (composing) backspaceSwipe() else slideDelete())) return@intercept chain.proceed()
+                            val allowLeft = if (composing) backspaceSwipe() else slideDelete()
+                            val blockUp = blockBackspaceUp()
+                            if (!allowLeft && !blockUp) return@intercept chain.proceed()
                             bsKey.blockNative = false
                             backspaceTouch = BackspaceTouch(bsKey, event.getPointerId(0), event.rawX, event.rawY,
-                                view.resources.displayMetrics.density, composing)
+                                view.resources.displayMetrics.density, composing,
+                                BackspaceSwipeGesture(blockUp = blockUp, allowLeft = allowLeft))
                         }
                     }
                 }
@@ -367,7 +371,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             val bs = backspaceTouch?.takeIf { it.key.owner.get() === view }
             if (bs != null) {
                 val nativeWasCancelled = bs.nativeCancelled
-                if (drawFailureReported || !(if (bs.composing) backspaceSwipe() else slideDelete()) || event.pointerCount != 1 ||
+                if (drawFailureReported || event.pointerCount != 1 ||
                     event.actionMasked == MotionEvent.ACTION_CANCEL || event.findPointerIndex(bs.pointer) < 0) {
                     bs.showHint(view, false)
                     bs.deletion?.move(0)
@@ -380,13 +384,13 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                     val dx = (event.rawX - bs.x) / bs.density
                     val dy = (event.rawY - bs.y) / bs.density
                     val moving = bs.gesture.move(dx, dy)
-                    if (bs.gesture.dragging && !bs.nativeCancelled) {
+                    if ((bs.gesture.dragging || bs.gesture.blockedUp) && !bs.nativeCancelled) {
                         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
                         bs.nativeCancelled = true
                         bs.key.blockNative = true
                         try { chain.proceed(arrayOf(cancel)) } finally { cancel.recycle() }
                         view.parent?.requestDisallowInterceptTouchEvent(true)
-                        if (!bs.composing && !hasPendingInput()) bs.deletion = SlideDeletion.start(editor)
+                        if (bs.gesture.dragging && !bs.composing && !hasPendingInput()) bs.deletion = SlideDeletion.start(editor)
                     }
                     if (bs.composing) bs.showHint(view, bs.gesture.armed)
                     else if (moving) bs.deletion?.move(slideDeleteCount(dx, dy))
@@ -451,7 +455,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
 
     private var bridge: ShortcutSwipeHostBridge? = null
 
-    /** A swipe gesture currently owns the touch (a downward shortcut or backspace left-swipe). */
+    /** A swipe gesture currently owns the touch (a downward shortcut or backspace gesture). */
     fun tracking(): Boolean = touch != null || backspaceTouch != null
 
     /** Screen bounds of the attached letter keys of the visible layout. */

@@ -131,6 +131,7 @@ class KeyboardCategoryActivity : SettingsActivity() {
         ), first = true)
 
         kit.group(root, "退格与编辑", listOf(
+            featureSwitch(FeatureCatalog.disableBackspaceSwipeUp).view,
             featureSwitch(FeatureCatalog.backspaceSwipeClear).view,
             featureSwitch(FeatureCatalog.slideDelete).view,
             kit.choiceRow("长按删除速度", R.drawable.ic_nav_keyboard, null,

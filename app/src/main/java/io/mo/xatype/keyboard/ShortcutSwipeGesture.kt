@@ -52,8 +52,14 @@ class ShortcutSwipeGesture(private val slop: Float = SLOP) {
     }
 }
 
-/** Leftward drag on Backspace in dp: cancels native delete once dragging left, arms at [ACTIVATE_DISTANCE]. */
-class BackspaceSwipeGesture(private val slop: Float = SLOP) {
+/** A blocked upward swipe consumes the rest of the touch without starting a left drag. */
+class BackspaceSwipeGesture(
+    private val slop: Float = SLOP,
+    private val blockUp: Boolean = false,
+    private val allowLeft: Boolean = true
+) {
+    var blockedUp = false
+        private set
     enum class Release { NATIVE, CLEAR, CANCEL }
     var dragging = false
         private set
@@ -65,10 +71,15 @@ class BackspaceSwipeGesture(private val slop: Float = SLOP) {
     private var finished = false
 
     fun move(dx: Float, dy: Float): Boolean {
-        if (finished || cancelled || abandoned) return false
+        if (finished || cancelled) return false
         if (!dx.isFinite() || !dy.isFinite()) { cancel(); return false }
         if (!dragging) {
-            if (abs(dy) > slop && abs(dy) >= abs(dx) || dx > slop) {
+            if (blockUp && dy < -slop && -dy >= abs(dx)) {
+                blockedUp = true
+                cancel()
+                return false
+            }
+            if (abandoned || !allowLeft || abs(dy) > slop && abs(dy) >= abs(dx) || dx > slop) {
                 abandoned = true
                 return false
             }

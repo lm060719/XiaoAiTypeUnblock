@@ -68,6 +68,7 @@ object ConfigManager {
     const val KEY_T9_SHUANGPIN = "pref_t9_shuangpin"
     const val KEY_DELETE_SPEED = "pref_delete_speed"
     const val KEY_SHIFT_LOCK = "pref_shift_lock"
+    const val KEY_DISABLE_BACKSPACE_SWIPE_UP = "pref_disable_backspace_swipe_up"
     const val KEY_SLIDE_DELETE = "pref_slide_delete"
     const val KEY_BACKSPACE_SWIPE_CLEAR = "pref_backspace_swipe_clear"
     const val KEY_DISABLE_ENGLISH_AUTO_SPACE = "pref_disable_english_auto_space"
@@ -430,6 +431,7 @@ object ConfigManager {
     fun getT9ShuangpinScheme() = string(KEY_T9_SHUANGPIN_SCHEME)
     fun getDeleteSpeed() = int(KEY_DELETE_SPEED)
     fun isShiftLockEnabled() = bool(KEY_SHIFT_LOCK)
+    fun isBackspaceSwipeUpDisabled() = bool(KEY_DISABLE_BACKSPACE_SWIPE_UP)
     fun isSlideDeleteEnabled() = bool(KEY_SLIDE_DELETE)
     fun isBackspaceSwipeClearEnabled() = bool(KEY_BACKSPACE_SWIPE_CLEAR)
     fun isEnglishAutoSpaceDisabled() = bool(KEY_DISABLE_ENGLISH_AUTO_SPACE)
