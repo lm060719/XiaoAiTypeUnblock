@@ -26,6 +26,14 @@ class LanguageCycleTest {
         assertEquals(en.options.first(), ja.next)
     }
 
+    @Test fun onlyExtraLanguagesOverrideTheNativeIcon() {
+        val ja = cycle("PINYIN", KeyboardChoice.JAPANESE)
+        assertEquals("日", ja.keyLabel)
+        assertNull(cycle(ja.next.mode, ja.next.choice).keyLabel)
+        assertNull(cycle("ENGLISH", KeyboardChoice.JAPANESE).keyLabel)
+        assertNull(cycle("T9", KeyboardChoice.JAPANESE).keyLabel)
+    }
+
     @Test fun nativeChineseModeSurvivesEnglishAndJapanese() {
         for (mode in listOf("T9", "SHUANGPIN", "STROKE", "HANDWRITING")) {
             val cn = cycle(mode, KeyboardChoice.PINYIN)

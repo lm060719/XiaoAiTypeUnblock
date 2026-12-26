@@ -148,6 +148,7 @@ object KeyboardShortcutsHook {
                 handwriting?.reset()
                 captureManager(chain.thisObject!!)
                 (chain.getArg(index) as? Enum<*>)?.let { layoutMode = it.name }
+                KeycapStyleHook.refreshLanguageLabel(service)
                 chain.proceed()
             }
             module.deoptimize(method)
@@ -162,6 +163,7 @@ object KeyboardShortcutsHook {
             val nextLayout = visibleLayoutId.get(chain.getArg(0)) as String
             if (nativeLayoutId != nextLayout) handwriting?.reset()
             nativeLayoutId = nextLayout
+            KeycapStyleHook.refreshLanguageLabel(service)
             chain.proceed()
         }
         module.deoptimize(setLayout)
@@ -355,6 +357,7 @@ object KeyboardShortcutsHook {
         swipeInstalled = true
         runCatching {
             KeycapStyleHook.install(module, loader, ::swipeEnabled) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
+            KeycapStyleHook.refreshLanguageLabel(service)
         }.onFailure { XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it) }
         XposedUtils.log(module, "Independent downward swipe shortcut hooks installed (resolved ABI)")
     }

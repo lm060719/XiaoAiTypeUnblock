@@ -12,6 +12,13 @@ internal data class LanguageCycle(val options: List<Option>, val current: Int) {
         return (offset / cell).toInt().coerceIn(0, options.lastIndex)
     }
 
+    // Null leaves the native Chinese/English icon intact.
+    val keyLabel: String?
+        get() = when (val choice = options[current].choice) {
+            KeyboardChoice.JAPANESE -> "日"
+            else -> choice.languageTag?.substringBefore('-')?.uppercase()
+        }
+
     val next get() = options[if (current == 0) 1 else 0]
 
     companion object {
