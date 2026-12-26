@@ -88,6 +88,7 @@ class MainActivity : SettingsActivity() {
     private lateinit var statusDot: View
     private lateinit var statusTitle: TextView
     private lateinit var statusDesc: TextView
+    private lateinit var typingCard: TypingCard
     private lateinit var updater: AppUpdater
     private lateinit var updateValue: TextView
     private val categoryValues = mutableMapOf<KeyboardCategory, TextView>()
@@ -176,6 +177,7 @@ class MainActivity : SettingsActivity() {
         reports.registerOnSharedPreferenceChangeListener(reportListener)
         checkModuleUpdate()
         refreshKeyboardSummaries()
+        typingCard.start()
         updater.onResume()
     }
 
@@ -183,6 +185,7 @@ class MainActivity : SettingsActivity() {
         RepairRequest.cancel()
         reports.unregisterOnSharedPreferenceChangeListener(reportListener)
         reloadJob?.cancel()
+        typingCard.stop()
         updater.onPause()
         super.onPause()
     }
@@ -524,6 +527,7 @@ class MainActivity : SettingsActivity() {
                 setContent { ManagerTheme { OverviewDashboard(overviewStatus, prefs, ::selectOverviewTab) } }
             })
         } else buildClassicStatus(root)
+        typingCard = TypingCard(this, kit, root)
         buildHomeSettings(root)
     }
 

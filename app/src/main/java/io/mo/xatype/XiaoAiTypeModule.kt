@@ -274,6 +274,12 @@ class XiaoAiTypeModule : XposedModule() {
         }
 
         try {
+            io.mo.xatype.hooks.TypingStatsHook.install(this, classLoader)
+        } catch (t: Throwable) {
+            XposedUtils.logError(this, "Typing statistics unavailable", t)
+        }
+
+        try {
             EnglishAutoSpaceHook.install(this, classLoader)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "English auto-space control unavailable for this host", t)

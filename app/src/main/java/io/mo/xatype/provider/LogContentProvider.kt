@@ -70,6 +70,11 @@ class LogContentProvider : ContentProvider() {
         ProviderAccess.require(context, ProviderAccess.SCOPE)
         return when (method) {
             AdaptationStatus.METHOD_REPORT -> { saveAdaptationReport(extras); Bundle() }
+            TypingStats.RECORD -> {
+                ProviderAccess.require(context, ProviderAccess.IME_ONLY)
+                TypingStats.record(checkNotNull(context), requireNotNull(arg), requireNotNull(extras).getLong("count"))
+                Bundle()
+            }
             METHOD_GET_CONFIG -> readConfig(extras)
             METHOD_SET_ONE_HAND -> {
                 ProviderAccess.require(context, ProviderAccess.IME_ONLY)
