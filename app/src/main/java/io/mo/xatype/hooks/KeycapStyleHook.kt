@@ -24,6 +24,8 @@ import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.KeycapDrawing
 import io.mo.xatype.keyboard.KeycapFill
 import io.mo.xatype.keyboard.KeycapKeys
+import io.mo.xatype.keyboard.LanguageCycle
+import io.mo.xatype.keyboard.PositionKeyCode
 import io.mo.xatype.keyboard.KeycapLayout
 import io.mo.xatype.keyboard.KeycapStyle
 import io.mo.xatype.keyboard.SymbolColor
@@ -39,6 +41,9 @@ import java.lang.reflect.Modifier
 
 /** Work inside the native keycap's padded Compose layer. The outer key node still handles input. */
 internal object KeycapStyleHook {
+    var languageSurface: Int? = null
+        private set
+
     private const val CLIP_SHAPE_DEFAULTS = 124927
 
     private val active = ThreadLocal<Render?>()
@@ -108,6 +113,7 @@ internal object KeycapStyleHook {
         val nativeScale = style.label?.nativeTextScale?.takeIf { caption.isNotBlank() }
         var hasText = false
         var secondaryTint: Int? = null
+        var globe = false
         var nativeShift = false
         var compactShift = false
         var legend: Legend? = null
@@ -242,13 +248,18 @@ internal object KeycapStyleHook {
             val labels = ConfigManager.isShortcutLabelsEnabled() && ConfigManager.isKeyboardShortcutsEnabled()
             val numberRow = KeyboardPositionsHook.numberRowActive
             val hideHints = ConfigManager.hideKeyHints()
-            if (drawFailureReported || (!themed && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
-            val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val source = chain.getArg(0)!!
+            val sourceCode = code.getInt(source)
+            // The two renderer hooks can run in either order.
+            val globe = sourceCode == LanguageCycle.DISPLAY_CODE ||
+                (JapaneseLayout.kana && sourceCode == io.mo.xatype.language.KanaFlick.GLOBE.code) ||
+                (sourceCode == PositionKeyCode.LANGUAGE && KeyboardSelectionHook.hasExtraLanguages())
+            if (drawFailureReported || (!globe && !themed && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
+            val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val keyKind = (kind.get(source) as Enum<*>).name
             val kana = JapaneseLayout.kana
             val currentLayout = if (kana) KeycapLayout.T9 else layout()
-            val rawCode = code.getInt(source)
+            val rawCode = if (sourceCode == LanguageCycle.DISPLAY_CODE) PositionKeyCode.LANGUAGE else sourceCode
             val kanaSlot = if (kana) io.mo.xatype.language.KanaFlick.slot(rawCode) else -1
             val keyCode = when (kanaSlot) {
                 0 -> KeycapKeys.T9_SYMBOLS
@@ -262,7 +273,7 @@ internal object KeycapStyleHook {
             val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
             val hiddenHint = KeycapKeys.hiddenHint(caption, hintText, hideHints, numberRow && qwertyLetter)
             val corner = numberRow && qwertyLetter && !hideHints && ConfigManager.numberRowCornerHints()
-            if (!themed && !stack && !corner && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
+            if (!globe && !themed && !stack && !corner && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
             val isLetter = kanaSlot >= 0 || KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
             val slot = styles.resolve(id, isLetter)
             // Some skins bake a static arrow into the Shift tile. Use the unlabelled
@@ -284,7 +295,8 @@ internal object KeycapStyleHook {
                 swipeEnabled()
             val arranged = if ((stack || corner) && !hideHints)
                 WechatQwerty.arrange(base, shortcutLabels, numberRow, corner, stack) else base
-            val style = arranged.withoutHints(hideHints, hiddenHint)
+            val style = if (globe) arranged.copy(label = KeycapLabel(mode = KeycapText.AUTO))
+                else arranged.withoutHints(hideHints, hiddenHint)
             val letterY = WechatQwerty.letterY(shortcutLabels, numberRow || hideHints)
             val legend = if (hiddenHint != null) Legend(null, if (shortcutLabels) letterY else 0, hiddenHint)
             else if ((stack || shortcutLabels || corner) && (style.label == null || style.label.nativeTextScale != null)) {
@@ -310,6 +322,8 @@ internal object KeycapStyleHook {
                 if (enter) paletteColor(colors, "keyBackgroundEnterGradientEnd", useNative) else null,
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
                 caption, cache.state(style.label?.icon))
+            render.globe = globe
+            if (globe) languageSurface = render.surface
             render.nativeShift = keyKind == "SHIFT"
             render.compactShift = blank != null
             render.legend = legend
@@ -462,7 +476,10 @@ internal object KeycapStyleHook {
                         render.secondaryTint = color.takeIf { tint }
                         val tintContent = tint && !render.hasText
                         drawing.feedback(canvas, render.style.background, amount, color)
-                        if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
+                        if (render.globe) {
+                            drawGlobe(canvas, bounds, paint, color)
+                            tinted = true
+                        } else if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap, mainColor ?: color)) {
                             tinted = true
                         } else if (render.compactShift || tintContent || label?.outline == true) {
@@ -682,6 +699,21 @@ internal object KeycapStyleHook {
                 chain.proceed(args)
             }
         }
+    }
+
+    // Use the key's automatic black/white ink and avoid platform emoji fonts.
+    private fun drawGlobe(canvas: Canvas, bounds: RectF, paint: Paint, ink: Int) {
+        val x = bounds.centerX()
+        val y = bounds.centerY()
+        val radius = minOf(bounds.width(), bounds.height()) * .26f
+        val meridian = radius * .44f
+        paint.isAntiAlias = true
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (radius * .145f).coerceAtLeast(1f)
+        paint.color = ink
+        canvas.drawCircle(x, y, radius, paint)
+        canvas.drawOval(x - meridian, y - radius, x + meridian, y + radius, paint)
+        canvas.drawLine(x - radius, y, x + radius, y, paint)
     }
 
     private fun drawForeground(bridge: ShortcutSwipeHostBridge, scope: Any, canvas: Canvas, paint: Paint,

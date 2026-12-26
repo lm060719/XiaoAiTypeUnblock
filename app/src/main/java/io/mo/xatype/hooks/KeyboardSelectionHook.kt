@@ -17,6 +17,7 @@ import io.mo.xatype.compat.abiField
 import io.mo.xatype.compat.abiMethod
 import io.mo.xatype.language.LanguageRuntime
 import io.mo.xatype.keyboard.KeyboardChoice
+import io.mo.xatype.keyboard.LanguageCycle
 import io.mo.xatype.keyboard.KeyboardPickerBridge
 import io.mo.xatype.keyboard18.Keyboard18Store
 import io.mo.xatype.config.ConfigManager
@@ -238,6 +239,46 @@ object KeyboardSelectionHook {
         module.deoptimize(abi.namedMethods(fragment, "h").single())
     }
 
+    private const val LAST_CHINESE = "last_chinese"
+    private const val LAST_MODE = "last_chinese_mode"
+
+    internal fun hasExtraLanguages() = ready && engineSwitcher != null && languages.isNotEmpty()
+
+    internal fun languageCycle(ime: InputMethodService): LanguageCycle? {
+        if (!ready || engineSwitcher == null) return null
+        val packs = languages
+        if (packs.isEmpty()) return null
+        val current = selected(ime)
+        val visible = visibility ?: return null
+        val prefs = ime.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previous = KeyboardChoice.resolve(prefs.getString(LAST_CHINESE, null), visible.shape,
+            visible.keyboard18, show14 = visible.keyboard14)
+        val mode = prefs.getString(LAST_MODE, null)?.takeIf { it in LanguageCycle.chineseModes } ?: "PINYIN"
+        return LanguageCycle.create(KeyboardShortcutsHook.languageMode(), current, mode, previous, packs)
+    }
+
+    internal fun switchLanguage(module: XposedInterface, ime: InputMethodService,
+                                cycle: LanguageCycle, target: LanguageCycle.Option) {
+        if (target == cycle.options[cycle.current] || cycle != languageCycle(ime)) return
+        val request = Any()
+        selectionRequest = request
+        val editor = ime.currentInputEditorInfo
+        fun applyChoice() {
+            if (selectionRequest !== request || editor !== ime.currentInputEditorInfo ||
+                (target.choice.languageTag != null && target.choice !in languages)) return
+            val prefs = ime.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit {
+                putString(LAST_CHINESE, cycle.options.first().choice.id)
+                putString(LAST_MODE, cycle.options.first().mode)
+                putString(SELECTED, target.choice.id)
+            }
+            refreshEngine(module, ime, target.mode)
+        }
+        if (target.mode == "PINYIN" && target.choice.grouped && !Keyboard18Hook.isPrepared(target.choice)) {
+            Keyboard18Hook.prepare(ime, target.choice) { if (ime.isInputViewShown) applyChoice() }
+        } else applyChoice()
+    }
+
     internal fun returnToPinyin(module: XposedInterface, ime: InputMethodService): Boolean {
         if (engineSwitcher == null) return false
         val prefs = ime.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -315,7 +356,12 @@ object KeyboardSelectionHook {
         private fun select(choice: KeyboardChoice, id: String): Any? {
             val sp = context.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val before = sp.getString(SELECTED, null)
-            check(sp.edit().putString(SELECTED, choice.id).commit())
+            val edit = sp.edit().putString(SELECTED, choice.id)
+            if (choice.languageTag != null && KeyboardChoice.entries.none { it.id == before && it.languageTag != null }) {
+                edit.putString(LAST_CHINESE, before)
+                edit.putString(LAST_MODE, KeyboardShortcutsHook.languageMode().takeIf { it in LanguageCycle.chineseModes } ?: "PINYIN")
+            }
+            check(edit.commit())
             return try {
                 // Even PINYIN -> PINYIN recreates the engine through the normal host lifecycle.
                 invoke(original, if (KeyboardChoice.entries.any { it != KeyboardChoice.PINYIN && it.id == id }) pinyinId else id)

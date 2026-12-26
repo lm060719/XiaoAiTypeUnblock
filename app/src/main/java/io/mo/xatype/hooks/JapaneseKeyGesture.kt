@@ -142,7 +142,7 @@ internal class JapaneseKeyGesture(
             }
             row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
-        item("🌐 中文") { KeyboardSelectionHook.returnToPinyin(module, ime) }
+        item("中文") { KeyboardSelectionHook.returnToPinyin(module, ime) }
         item(if (JapaneseLayout.flick()) "ローマ字" else "かな") {
             JapaneseLayout.choose(!JapaneseLayout.flick())
             KeyboardSelectionHook.refreshEngine(module, ime, "PINYIN")

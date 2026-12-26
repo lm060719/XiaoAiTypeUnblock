@@ -91,7 +91,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
                         0 -> keys.japaneseKey(template, KanaFlick.SHORTEN, "‹")
                         1 -> keys.japaneseKey(template, KanaFlick.EXTEND, "›")
                         2 -> keys.japaneseKey(template, '〜')
-                        else -> keys.japaneseKey(template, KanaFlick.GLOBE, "🌐")
+                        else -> keys.japaneseKey(template, KanaFlick.GLOBE, "中文")
                     }
                     4 -> controls[right[i]] ?: if (i == 1) keys.japaneseKey(template, 'ー') else return original
                     else -> {

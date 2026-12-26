@@ -15,6 +15,7 @@ import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingRecognizer
 import io.mo.xatype.keyboard.WechatQwerty
 import io.mo.xatype.keyboard.CustomKey
+import io.mo.xatype.keyboard.LanguageCycle
 import io.mo.xatype.keyboard.KeyboardChoice
 import io.mo.xatype.keyboard.KeyboardShortcutActions
 import io.mo.xatype.keyboard.KeyboardShortcutHostActions
@@ -51,6 +52,7 @@ object KeyboardShortcutsHook {
     @Volatile private var nativeLayoutId = ""
 
     @Volatile private var swipeInstalled = false
+    internal fun languageMode() = layoutMode
     internal fun pinyinLayout() = swipeInstalled && layoutMode == "PINYIN"
 
     private var readSurface: (InputMethodService) -> ToolbarSurface = { ToolbarSurface.NONE }
@@ -205,6 +207,15 @@ object KeyboardShortcutsHook {
             // A null key resumes the native handler's own state machine.
             val key = chain.args[0] ?: return@intercept chain.proceed()
             val code = layouts.code(key)
+            // Accessibility clicks can arrive without a MotionEvent.
+            if (code == LanguageCycle.DISPLAY_CODE) {
+                service?.let { ime ->
+                    KeyboardSelectionHook.languageCycle(ime)?.let { cycle ->
+                        KeyboardSelectionHook.switchLanguage(module, ime, cycle, cycle.next)
+                    }
+                }
+                return@intercept coroutines?.unit
+            }
             if (code == io.mo.xatype.language.KanaFlick.GLOBE.code && JapaneseLayout.visible) {
                 service?.let { KeyboardSelectionHook.returnToPinyin(module, it) }
                 return@intercept coroutines?.unit

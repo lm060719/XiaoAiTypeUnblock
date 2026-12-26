@@ -58,7 +58,8 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
 
     fun label(instance: Any) = keys.label(instance)
     fun letter(instance: Any) = keys.letter(instance)
-    internal fun kanaCode(instance: Any) = keys.code(instance)
+    internal fun keyCode(instance: Any) = keys.code(instance)
+    internal fun languageKey(source: Any, caption: String) = keys.languageKey(source, caption)
     internal fun japaneseKey(source: Any, c: Char) = keys.japaneseKey(source, c)
     internal fun isSpace(instance: Any) = keys.kind(instance) == "SPACE"
     fun isBackspace(instance: Any) = keys.kind(instance) == "BACKSPACE"
