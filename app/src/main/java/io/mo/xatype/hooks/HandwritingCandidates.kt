@@ -33,12 +33,28 @@ internal class HandwritingCandidates(
         val constructor = setter.parameterTypes.last().getConstructor(String::class.java)
         fun bind(ime: InputMethodService, tip: String): Batch =
             Batch(checkNotNull(field.get(info.invoke(ime))), constructor.newInstance(tip))
+        // Committing the first word can reset DecodingInfo after we publish the row.
+        // Keep its tip through an empty reset, without blocking any other decoder updates.
+        module.hook(setter).intercept { chain ->
+            val current = session ?: return@intercept chain.proceed()
+            val batch = current.batch ?: return@intercept chain.proceed()
+            if (chain.getArg(3) != null || (chain.getArg(0) as? List<*>)?.isEmpty() != true)
+                return@intercept chain.proceed()
+            val keepTip = runCatching {
+                field.get(chain.thisObject) === batch.flow &&
+                    read.invoke(current.flow) === current.entries &&
+                    read.invoke(batch.flow) === batch.value
+            }.getOrDefault(false)
+            if (keepTip) chain.proceed(chain.args.toTypedArray().apply { this[3] = batch.value })
+            else chain.proceed()
+        }
+        module.deoptimize(setter)
         ::bind
     }.getOrNull()
 
     private class Batch(val flow: Any, val value: Any)
     private class Session(val flow: Any, val entries: List<Any>, val batch: Batch?)
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
 
     init {
         module.hook(select).intercept { chain ->
