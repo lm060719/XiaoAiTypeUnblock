@@ -72,9 +72,10 @@ internal open class KeycapEditorPreview(context: Context, private val images: Ke
         drawing.geometry(bounds, style.shape, if (sidebar) 0f else resources.getDimension(R.dimen.radius_sm))
         drawing.fill(canvas, background, bitmap, nativeFill)
         val effective = style.copy(background = background)
-        val textColor = drawing.labelColor(effective, bitmap, nativeFill, surface, nativeText)
+        val baseColor = drawing.labelColor(effective, bitmap, nativeFill, surface, nativeText)
+        val textColor = effective.mainColor ?: baseColor
         if (sidebar) drawing.sidebarLabels(canvas, bounds, style.label, textColor, sidebarKeys)
-        else if (!drawKeyLegend(canvas, bounds, style.label, sample, textColor, images.get(style.label?.icon))) {
+        else if (!drawKeyLegend(canvas, bounds, style.label, sample, baseColor, images.get(style.label?.icon), textColor)) {
             paint.textSize = resources.getDimension(R.dimen.settings_chord_preview_size)
             paint.color = textColor
             val baseline = bounds.centerY() - (paint.ascent() + paint.descent()) / 2

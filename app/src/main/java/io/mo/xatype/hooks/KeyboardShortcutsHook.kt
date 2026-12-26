@@ -165,7 +165,7 @@ object KeyboardShortcutsHook {
             it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(uiMode, Boolean::class.javaPrimitiveType))
         }?.apply { isAccessible = true }
         runCatching {
-            val shift = EnglishShiftLock(handler, mode)
+            val shift = KeyboardShiftLock(handler)
             module.hook(shift.dispatch).intercept { chain ->
                 val key = chain.args[0] ?: return@intercept chain.proceed()
                 if ((kind.get(key) as? Enum<*>)?.name != "SHIFT" || !ConfigManager.isShiftLockEnabled())
@@ -347,7 +347,7 @@ object KeyboardShortcutsHook {
             override fun letterBounds(): List<RectF> = swipe()?.letterBounds().orEmpty()
 
             override fun swipeTracking(): Boolean = swipe()?.tracking() == true
-            override fun upwardClaimDp(): Float = ConfigManager.getHandwritingUpDistance().toFloat()
+            override fun verticalClaimDp(): Float = ConfigManager.getHandwritingUpDistance().toFloat()
             override fun sideClaimDp(): Float = ConfigManager.getHandwritingSideDistance().toFloat()
 
             override fun finishComposing(done: () -> Unit) {

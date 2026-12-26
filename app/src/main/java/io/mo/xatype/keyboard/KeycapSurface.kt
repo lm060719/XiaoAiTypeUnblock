@@ -156,7 +156,7 @@ internal class KeycapSurface {
 }
 
 internal fun drawKeyLegend(c: Canvas, b: RectF, label: KeycapLabel?, fallback: String, color: Int,
-                           icon: Bitmap?): Boolean {
+                           icon: Bitmap?, mainColor: Int = color): Boolean {
     if (label == null || !label.custom) return false
     if (label.hidden) return true
     val main = label.text.ifEmpty { fallback }
@@ -196,7 +196,7 @@ internal fun drawKeyLegend(c: Canvas, b: RectF, label: KeycapLabel?, fallback: S
             val w = icon.width * scale
             val h = icon.height * scale
             c.drawBitmap(icon, null, RectF(x-w, y-h, x+w, y+h), p)
-        } else text(main, label.size, x, y, color)
+        } else text(main, label.size, x, y, mainColor)
         text(label.hint, label.hintSize, b.centerX() + b.width() * label.hintX / 100,
             b.centerY() + b.height() * label.hintY / 100, label.hintColor ?: color)
     } finally { c.restoreToCount(save) }

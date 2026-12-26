@@ -6,6 +6,26 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun allMainColorsPreserveLabelsAndInheritance() {
+        val label = KeycapLabel(KeycapText.AUTO, hint = "!", size = 120, bold = true)
+        val single = label.copy(mode = KeycapText.CUSTOM, color = 42, hintColor = 33)
+        val original = KeycapStyles().with(KeycapStyles.LETTERS, KeycapStyle(label = label))
+            .with("QWERTY:a", KeycapStyle(label = single))
+            .with("T9:b", KeycapStyle(shape = KeycapShape()))
+        val changed = original.withMainColor(12).withMainColor(0)
+        assertEquals(changed, KeycapStyles.parse(changed.encode()))
+        assertEquals(single, changed.get("QWERTY:a").label)
+        assertEquals(0, changed.get("QWERTY:a").mainColor)
+        assertEquals(original.get("T9:b"), changed.get("T9:b"))
+        assertEquals(label, changed.resolve("T9:b", true).label)
+        assertEquals(0, changed.resolve("T9:b", true).mainColor)
+        assertEquals(0, changed.resolve("OTHER:c", false).mainColor)
+        for (id in listOf(KeycapStyles.SIDEBAR, KeycapStyles.NUMBER_SIDEBAR,
+            KeycapStyles.SYMBOL_GRID, KeycapStyles.SYMBOL_RAIL)) assertEquals(0, changed.get(id).mainColor)
+        assertEquals(null, original.get("QWERTY:a").mainColor)
+    }
+
+    @Test
     fun mainSizeKeepsNativeTextAcrossDefaultSize() {
         val label = KeycapLabel(KeycapText.CUSTOM, color = 123, outline = true)
         for (size in listOf(30, 85, 99, 100, 101, 200)) {

@@ -326,7 +326,7 @@ class KeycapEditorActivity : SettingsActivity() {
             } else if (result.image != null && chosen != null) {
                 if (result.target.startsWith("_icon:")) {
                     val label = effective(chosen).label ?: KeycapLabel()
-                    update(chosen, styles.get(chosen.id).copy(label = label.copy(icon = result.image, hidden = false)))
+                    update(chosen, styles.get(chosen.id).copy(mainColor = effective(chosen).mainColor, label = label.copy(icon = result.image, hidden = false)))
                 } else applyImage(chosen, result.image, result.pressed)
                 SettingsKit.confirmHaptic(preview)
             } else {
@@ -1516,16 +1516,38 @@ class KeycapEditorActivity : SettingsActivity() {
     private fun showLabel() {
         fun latest() = effective(target).label ?: KeycapLabel()
         val current = latest()
-        fun adjust(change: (KeycapLabel) -> KeycapLabel) = update(target, styles.get(target.id).copy(label = change(latest())))
+        val mainColor = effective(target).mainColor
+        val mode = if (mainColor != null) KeycapText.CUSTOM else current.mode
+        val color = mainColor ?: current.color
+        panel.addView(kit.navRow("全部键帽主字标颜色") {
+            kit.chooseColor(if (mode == KeycapText.CUSTOM) color else defaultText()) {
+                changeTheme(styles.withMainColor(it))
+                showPanel()
+            }
+        })
+        fun changeMode(value: KeycapText?) {
+            update(target, styles.get(target.id).copy(mainColor = null,
+                label = value?.let { latest().copy(mode = it, color = color) }))
+            showPanel()
+        }
+        fun pickColor() = kit.chooseColor(color) {
+            if (mainColor == null) setLabel(latest().copy(color = it))
+            else {
+                update(target, styles.get(target.id).copy(mainColor = it))
+                showPanel()
+            }
+        }
+        fun adjust(change: (KeycapLabel) -> KeycapLabel) =
+            update(target, styles.get(target.id).copy(mainColor = mainColor, label = change(latest())))
         if (!professional) {
             panel.addView(kit.switchRow("显示文字", !current.hidden) { setLabel(latest().copy(hidden = !it)) }.view)
             if (current.hidden) return
-            choice("文字颜色", KeycapText.entries.map(KeycapText::title), current.mode.ordinal) {
-                setLabel(latest().copy(mode = KeycapText.entries[it]))
+            choice("文字颜色", KeycapText.entries.map(KeycapText::title), mode.ordinal) {
+                changeMode(KeycapText.entries[it])
             }
-            if (current.mode == KeycapText.CUSTOM) {
-                panel.addView(kit.navRow("自定义字色", value = kit.rowValue(rgbHex(current.color))) {
-                    kit.chooseColor(current.color) { setLabel(latest().copy(color = it)) }
+            if (mode == KeycapText.CUSTOM) {
+                panel.addView(kit.navRow("自定义字色", value = kit.rowValue(rgbHex(color))) {
+                    pickColor()
                 })
             }
             panel.addView(kit.switchRow("加粗", current.bold) { setLabel(latest().copy(bold = it)) }.view)
@@ -1570,19 +1592,21 @@ class KeycapEditorActivity : SettingsActivity() {
             slider("副字符垂直位置", current.hintY, -50, 50) { n -> adjust { it.copy(hintY = n) } }
         }
         val modes = listOf("默认") + KeycapText.entries.map(KeycapText::title)
-        choice("字标颜色", modes, styles.get(target.id).label?.let { it.mode.ordinal + 1 } ?: 0) { index ->
-            setLabel(KeycapText.entries.getOrNull(index - 1)?.let { latest().copy(mode = it) })
+        val local = styles.get(target.id)
+        val selectedMode = if (local.mainColor != null) mode else local.label?.mode
+        choice("字标颜色", modes, selectedMode?.let { it.ordinal + 1 } ?: 0) { index ->
+            changeMode(KeycapText.entries.getOrNull(index - 1))
         }
-        if (current.mode == KeycapText.CUSTOM) {
-            panel.addView(kit.navRow("自定义字色", value = kit.rowValue(rgbHex(current.color))) {
-                kit.chooseColor(current.color) { setLabel(latest().copy(color = it)) }
+        if (mode == KeycapText.CUSTOM) {
+            panel.addView(kit.navRow("自定义字色", value = kit.rowValue(rgbHex(color))) {
+                pickColor()
             })
         }
         panel.addView(kit.switchRow("字标描边", current.outline) { setLabel(latest().copy(outline = it)) }.view)
     }
 
     private fun setLabel(value: KeycapLabel?) {
-        update(target, styles.get(target.id).copy(label = value))
+        update(target, styles.get(target.id).copy(mainColor = effective(target).mainColor, label = value))
         showPanel()
     }
 
@@ -1827,13 +1851,14 @@ class KeycapEditorActivity : SettingsActivity() {
             drawing.geometry(rect, style.shape, if (item == sidebar) 0f else radius)
             drawing.fill(canvas, background, image, native)
             if (isSelected) canvas.drawRoundRect(rect, radius, radius, selected)
-            val color = drawing.labelColor(style, image, native, surface(), defaultText())
+            val baseColor = drawing.labelColor(style, image, native, surface(), defaultText())
+            val color = style.mainColor ?: baseColor
             if (item == sidebar) {
                 drawing.sidebarLabels(canvas, rect, style.label, color, sidebarPreviewKeys(this@KeycapEditorActivity.layout))
                 return
             }
             val scale = style.label?.nativeTextScale
-            if (scale == null && drawKeyLegend(canvas, rect, style.label, text.toString(), color, images.get(style.label?.icon))) return
+            if (scale == null && drawKeyLegend(canvas, rect, style.label, text.toString(), baseColor, images.get(style.label?.icon), color)) return
             if (currentTextColor != color) setTextColor(color)
             if (style.label?.outline == true) {
                 val stroke = if (io.mo.xatype.hooks.KeyboardContrast.isDark(color)) Color.WHITE else Color.BLACK

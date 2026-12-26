@@ -3,7 +3,7 @@ package io.mo.xatype.hooks
 import java.lang.reflect.Method
 
 /** Shift is consumed before the character handler on coroutine-based hosts. */
-internal class EnglishShiftLock(handler: Method, private val mode: Method) {
+internal class KeyboardShiftLock(handler: Method) {
     val dispatch = shiftDispatcher(handler)
     private val callbacks = handler.parameterTypes[1]
     private val advance = callbacks.getDeclaredMethod(when (callbacks.name) {
@@ -14,13 +14,12 @@ internal class EnglishShiftLock(handler: Method, private val mode: Method) {
     }).apply { isAccessible = true }
     private val state = callbacks.declaredMethods.single {
         it.parameterCount == 0 && it.returnType.isEnum &&
-            it.returnType.enumConstants.map { value -> (value as Enum<*>).name } == listOf("OFF", "ON", "LOCKED")
+            it.returnType.enumConstants?.map { value -> (value as Enum<*>).name } == listOf("OFF", "ON", "LOCKED")
     }.apply { isAccessible = true }
 
     // Only promote one-shot uppercase. A second tap has already returned LOCKED to OFF.
     fun afterPress(target: Any) {
-        if ((mode.invoke(target) as? Enum<*>)?.name == "ENGLISH" &&
-            (state.invoke(target) as? Enum<*>)?.name == "ON") advance.invoke(target)
+        if ((state.invoke(target) as? Enum<*>)?.name == "ON") advance.invoke(target)
     }
 }
 

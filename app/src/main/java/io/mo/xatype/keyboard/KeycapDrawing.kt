@@ -63,7 +63,7 @@ internal class KeycapDrawing {
             val base = if (style.background == null) (ink and 0xffffff) or 0x20000000 else native
             fill(canvas, style.background, image, base)
         }
-        return labelColor(style, image, native, surface, ink)
+        return style.mainColor ?: labelColor(style, image, native, surface, ink)
     }
 
     fun geometry(base: RectF, shape: KeycapShape?, nativeRadius: Float) {

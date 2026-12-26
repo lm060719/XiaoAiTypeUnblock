@@ -290,9 +290,9 @@ class KeyboardCategoryActivity : SettingsActivity() {
     }
 
     private fun handwritingRow(): View = featureControls(FeatureCatalog.keyboardHandwriting,
-        kit.settingSlider("上滑起笔距离", ConfigManager.HANDWRITING_UP_DISTANCE_RANGE,
+        kit.settingSlider("上下滑动起笔距离", ConfigManager.HANDWRITING_UP_DISTANCE_RANGE,
             prefs.getInt(ConfigManager.KEY_HANDWRITING_UP_DISTANCE, ConfigManager.HANDWRITING_UP_DISTANCE_DEFAULT),
-            "上滑起笔距离（dp）", { "$it dp" }, onCommit = ::markRestartNeeded) { distance ->
+            "上下滑动起笔距离（dp）", { "$it dp" }, onCommit = ::markRestartNeeded) { distance ->
             prefs.edit().putInt(ConfigManager.KEY_HANDWRITING_UP_DISTANCE, distance).apply()
         },
         kit.settingSlider("左右起笔距离", ConfigManager.HANDWRITING_SIDE_DISTANCE_RANGE,

@@ -77,7 +77,7 @@ internal class KeycapCollagePreview(
             drawing.fill(canvas, background, image, surface)
             text.textSize = min(labelSize, keyBounds.width() / cell.key.label.length.coerceAtLeast(1) * 1.35f)
             text.alpha = 255
-            text.color = drawing.labelColor(settings, image, surface, surface, labelColor)
+            text.color = settings.mainColor ?: drawing.labelColor(settings, image, surface, surface, labelColor)
             val baseline = keyBounds.centerY() - (text.ascent() + text.descent()) / 2
             canvas.drawText(cell.key.label, keyBounds.centerX(), baseline, text)
         }

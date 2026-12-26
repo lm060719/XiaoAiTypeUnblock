@@ -31,14 +31,14 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
+internal fun verticalStroke(dx: Float, dy: Float) = abs(dy) >= abs(dx)
+
 /**
  * Handwriting on the letter keys of the Chinese 26-key, 虎码/五笔, 18-key and 14-key keyboards.
  *
  * Touches are read ahead of the keyboard through the IME window callback. A touch that starts
- * on a letter key stays a key press until it travels [CLAIM_DP] (upward: [Host.upwardClaimDp],
- * leaving shorter flicks to the host's swipe-up digits and symbols; sideways: [Host.sideClaimDp]);
- * it then becomes the first
- * stroke and the key press is cancelled. While strokes are pending, every touch in the keyboard
+ * on a letter key stays a key press until it travels [Host.verticalClaimDp] or [Host.sideClaimDp]
+ * according to its direction. It then becomes the first stroke and the key press is cancelled. While strokes are pending, every touch in the keyboard
  * area is ink, dots included. [RECOGNITION_DELAY_MS] after the last stroke the ink goes to the
  * host's own handwriting engine; the best candidate is committed and the others are offered on
  * the native candidate row, where a tap replaces it.
@@ -55,8 +55,8 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         fun letterBounds(): List<RectF>
         /** A downward swipe shortcut owns the current touch. */
         fun swipeTracking(): Boolean
-        /** Travel, in dp, before an upward drag becomes a stroke (the host's swipe-up symbols). */
-        fun upwardClaimDp(): Float
+        /** Travel, in dp, before an upward or downward drag becomes a stroke. */
+        fun verticalClaimDp(): Float
         /** Travel, in dp, before a leftward or rightward drag becomes a stroke. */
         fun sideClaimDp(): Float
         /** Commit pending composition first, then run [done]. */
@@ -265,22 +265,16 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
                 append(event, candidate.pointer, candidate.points)
                 val dx = x - candidate.x
                 val dy = y - candidate.y
-                if (hypot(dx, dy) < CLAIM_DP * density) {
+                val distance = hypot(dx, dy)
+                if (distance < CLAIM_DP * density) {
                     // Held in place: the native long-press popup owns this touch.
                     if (event.eventTime - candidate.time > ViewConfiguration.getLongPressTimeout()) pending = null
                     return pass(event)
                 }
                 // A straight downward drag from a shortcut key stays a swipe shortcut.
                 if (host.swipeTracking() && dy > 0 && abs(dx) <= dy * DOWNWARD_RATIO) return pass(event)
-                // An upward flick (within 45° of vertical) types the key's digit or symbol until it
-                // runs past the configured distance.
-                // Directions split at 45°: up, left/right, and down (撇, 点, 竖 keep the short claim).
-                val required = when {
-                    dy < 0 && abs(dx) <= -dy -> host.upwardClaimDp()
-                    abs(dx) > abs(dy) -> host.sideClaimDp()
-                    else -> CLAIM_DP
-                }
-                if (hypot(dx, dy) < required * density) return pass(event)
+                val required = if (verticalStroke(dx, dy)) host.verticalClaimDp() else host.sideClaimDp()
+                if (distance < required * density) return pass(event)
                 suppressing = true
                 val cancel = MotionEvent.obtain(event).apply { this.action = MotionEvent.ACTION_CANCEL }
                 try { pass(cancel) } finally { cancel.recycle() }
@@ -540,7 +534,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     }
 
     private companion object {
-        /** Travel that turns a key press into the first stroke. */
+        /** Movement tolerance for a stationary long press. */
         const val CLAIM_DP = 12f
         /** tan(30°): drags this close to straight down are left to swipe shortcuts. */
         const val DOWNWARD_RATIO = 0.58f

@@ -51,12 +51,16 @@ internal object KeycapStyleHook {
         if (text == legend?.hiddenHint) return bridge.drawing(modifier) { }
         val main = text.isNotBlank() && text.equals(render.caption, ignoreCase = true)
         val scale = if (main) render.nativeScale ?: 1f else 1f
-        if (scale == 1f && (legend == null || (main && legend.letterY == null))) return null
+        val separateColor = render.style.mainColor != null && text.isNotBlank()
+        if (separateColor) render.hasText = true
+        if (!separateColor && scale == 1f && (legend == null || (main && legend.letterY == null))) return null
         val offset = when {
             main -> legend?.letterY
             text.isNotBlank() && text == legend?.hint -> if (legend.corner) WechatQwerty.CORNER_Y else WechatQwerty.HINT_Y
+            separateColor -> null
             else -> return null
         }
+        val tintPaint = if (separateColor) Paint() else null
         var coordinates: Any? = null
         val positioned = if (legend == null) modifier else bridge.positioned(modifier) { coordinates = it }
         val local = RectF()
@@ -81,6 +85,12 @@ internal object KeycapStyleHook {
                     bridge.drawBounds(scope, local)
                     canvas.scale(scale, scale, local.centerX(), local.centerY())
                 }
+                val tint = if (main || render.caption.isBlank()) render.style.mainColor else render.secondaryTint
+                if (tintPaint != null && tint != null) {
+                    tintPaint.colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
+                    bridge.drawBounds(scope, local)
+                    canvas.saveLayer(local, tintPaint)
+                }
                 bridge.drawContent(scope)
             } finally { canvas.restoreToCount(save) }
         }
@@ -96,6 +106,8 @@ internal object KeycapStyleHook {
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
         val nativeScale = style.label?.nativeTextScale?.takeIf { caption.isNotBlank() }
+        var hasText = false
+        var secondaryTint: Int? = null
         var nativeShift = false
         var compactShift = false
         var legend: Legend? = null
@@ -438,15 +450,19 @@ internal object KeycapStyleHook {
                         val background = effective.background?.fill
                         val tint = label?.mode == KeycapText.AUTO || label?.mode == KeycapText.CUSTOM ||
                             label == null && (background == KeycapFill.SOLID || background == KeycapFill.IMAGE)
+                        // A filter on the whole key would also recolor native hint and swipe nodes.
+                        val mainColor = effective.mainColor
+                        render.secondaryTint = color.takeIf { tint }
+                        val tintContent = tint && !render.hasText
                         drawing.feedback(canvas, render.style.background, amount, color)
                         if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
-                                render.icon?.let(bridge::stateValue) as? Bitmap)) {
+                                render.icon?.let(bridge::stateValue) as? Bitmap, mainColor ?: color)) {
                             tinted = true
-                        } else if (render.compactShift || tint || label?.outline == true) {
+                        } else if (render.compactShift || tintContent || label?.outline == true) {
                             val save = if (render.compactShift) canvas.save() else null
                             try {
                                 if (save != null) canvas.scale(.76f, .76f, bounds.centerX(), bounds.centerY())
-                                drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, color, tint,
+                                drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, color, tintContent,
                                     if (label?.outline == true) render.owner.resources.displayMetrics.density else 0f)
                             } finally { if (save != null) canvas.restoreToCount(save) }
                             tinted = true
@@ -596,7 +612,7 @@ internal object KeycapStyleHook {
                     canvas.translate((label?.x ?: 0) * rect.width() / 100, (label?.y ?: 0) * rect.height() / 100)
                     canvas.scale(scale, scale, rect.centerX(), rect.centerY())
                     fun content() = drawForeground(bridge, scope, canvas, paint, rect, expanded, ink,
-                        label?.mode == KeycapText.CUSTOM || label?.mode == KeycapText.AUTO ||
+                        style.mainColor != null || label?.mode == KeycapText.CUSTOM || label?.mode == KeycapText.AUTO ||
                             (label == null && style.background?.fill in CUSTOM_FILL),
                         if (label?.outline == true) unit * 2 else 0f)
                     content()
@@ -624,12 +640,12 @@ internal object KeycapStyleHook {
                     drawing.geometry(bounds, cell.style.shape, 0f)
                     drawing.fill(canvas, cell.style.background, bitmap, cell.native)
                 }
-                if (cell.style.label?.mode != KeycapText.DEFAULT || cell.style.label.outline || cell.style.label.custom) {
+                if (cell.style.mainColor != null || cell.style.label?.mode != KeycapText.DEFAULT || cell.style.label.outline || cell.style.label.custom) {
                     val color = drawing.labelColor(cell.style, bitmap, cell.native, cell.surface, cell.text)
                     if (drawKeyLegend(canvas, bounds, cell.style.label, cell.caption, color,
-                            cell.icon?.let(bridge::stateValue) as? Bitmap)) return@drawing
-                    drawForeground(bridge, scope, canvas, paint, bounds, expanded, color,
-                        cell.style.label?.mode != KeycapText.DEFAULT,
+                            cell.icon?.let(bridge::stateValue) as? Bitmap, cell.style.mainColor ?: color)) return@drawing
+                    drawForeground(bridge, scope, canvas, paint, bounds, expanded, cell.style.mainColor ?: color,
+                        cell.style.mainColor != null || cell.style.label?.mode != KeycapText.DEFAULT,
                         if (cell.style.label?.outline == true) cell.outline else 0f)
                     return@drawing
                 }

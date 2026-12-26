@@ -2,7 +2,7 @@
 
 package fb
 
-import io.mo.xatype.hooks.EnglishShiftLock
+import io.mo.xatype.hooks.KeyboardShiftLock
 import io.mo.xatype.hooks.shiftDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -16,7 +16,7 @@ internal class n1 {
     fun O() { shift = Shift.entries[(shift.ordinal + 1) % 3] }
 }
 
-class EnglishShiftLockTest {
+class KeyboardShiftLockTest {
     private class Legacy {
         fun c(key: String, callbacks: n1) = callbacks.O()
     }
@@ -36,21 +36,20 @@ class EnglishShiftLockTest {
         }
     }
 
-    @Test fun oneTapLocksNextTapUnlocksAndChineseIsUnchanged() {
+    @Test fun oneTapLocksNextTapUnlocksInEnglishAndChinese() {
         val host = CoroutineHost()
         val callbacks = n1()
-        val lock = EnglishShiftLock(host.javaClass.declaredMethods.single { it.name == "c" },
-            n1::class.java.getMethod("getLanguage"))
+        val lock = KeyboardShiftLock(host.javaClass.declaredMethods.single { it.name == "c" })
         fun press() {
             lock.dispatch.invoke(host, "SHIFT", callbacks, Unit)
             lock.afterPress(callbacks)
         }
-        press()
-        assertEquals(n1.Shift.LOCKED, callbacks.shift)
-        press()
-        assertEquals(n1.Shift.OFF, callbacks.shift)
-        callbacks.language = n1.Mode.PINYIN
-        press()
-        assertEquals(n1.Shift.ON, callbacks.shift)
+        for (language in n1.Mode.entries) {
+            callbacks.language = language
+            press()
+            assertEquals(language.name, n1.Shift.LOCKED, callbacks.shift)
+            press()
+            assertEquals(language.name, n1.Shift.OFF, callbacks.shift)
+        }
     }
 }

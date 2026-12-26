@@ -418,7 +418,8 @@ internal class KeyboardThemeTrialView(
             val style = if (fill == null) resolved else resolved.copy(background = fill)
             val bitmap = images.get(style.background?.image)
             val surface = if (theme.artwork == null) configuration.surface else colors.base
-            val color = drawing.labelColor(style, bitmap, native, surface, configuration.text)
+            val baseColor = drawing.labelColor(style, bitmap, native, surface, configuration.text)
+            val color = style.mainColor ?: baseColor
             if (continuousSidebar) {
                 drawing.sidebarFill(canvas, area, sidebarKeys.indexOf(key), style, bitmap, native, sidebarKeys.size)
             } else {
@@ -427,7 +428,7 @@ internal class KeyboardThemeTrialView(
             }
             if (isPressed) drawing.feedback(canvas, resolved.background, 1f, color)
             if (isPressed && fill == null) drawing.pressHighlight(canvas, color, 1f)
-            if (drawKeyLegend(canvas, area, style.label, text.toString(), color, images.get(style.label?.icon))) return
+            if (drawKeyLegend(canvas, area, style.label, text.toString(), baseColor, images.get(style.label?.icon), color)) return
             val ink = paint
             val label = TextUtils.ellipsize(text, ink, width.toFloat(), TextUtils.TruncateAt.END).toString()
             ink.textAlign = Paint.Align.CENTER

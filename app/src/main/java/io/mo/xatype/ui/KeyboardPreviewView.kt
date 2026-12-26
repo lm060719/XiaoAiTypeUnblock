@@ -312,8 +312,9 @@ class KeyboardPreviewView @JvmOverloads constructor(
         keycapDrawing.geometry(rect, keyStyle.shape, dp(6f))
         keycapDrawing.fill(canvas, background, image, color)
         val surface = if (artwork == null) KeyboardContrast.opaqueOver(surfaceColor(), nativeSurface) else artworkColors.base
-        val keyLabel = labelShade(Focus.TEXT, keycapDrawing.labelColor(keyStyle, image, color, surface, keyLabelColor()))
-        if (drawKeyLegend(canvas, rect, keyStyle.label, label, keyLabel, keycapImages.get(keyStyle.label?.icon))) return
+        val baseColor = keycapDrawing.labelColor(keyStyle, image, color, surface, keyLabelColor())
+        val keyLabel = labelShade(Focus.TEXT, keyStyle.mainColor ?: baseColor)
+        if (drawKeyLegend(canvas, rect, keyStyle.label, label, labelShade(Focus.TEXT, baseColor), keycapImages.get(keyStyle.label?.icon), keyLabel)) return
         drawLabel(canvas, label, (l + r) / 2, (t + b) / 2, labelSize, color = keyLabel,
             outline = keyStyle.label?.outline == true)
     }

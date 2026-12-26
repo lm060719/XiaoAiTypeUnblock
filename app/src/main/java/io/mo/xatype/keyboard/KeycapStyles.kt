@@ -109,7 +109,8 @@ internal data class KeycapStyle(
     val shape: KeycapShape? = null,
     val background: KeycapBackground? = null,
     val pressed: KeycapBackground? = null,
-    val label: KeycapLabel? = null
+    val label: KeycapLabel? = null,
+    val mainColor: Int? = null
 ) {
     fun withoutHints(hideAll: Boolean, hiddenDigit: String? = null): KeycapStyle {
         if (label == null || label.hint.isEmpty() || (!hideAll && label.hint != hiddenDigit)) return this
@@ -120,7 +121,8 @@ internal data class KeycapStyle(
 
     fun inherit(default: KeycapStyle) = KeycapStyle(
         shape ?: default.shape, background ?: default.background,
-        pressed ?: default.pressed, label ?: default.label
+        pressed ?: default.pressed, label ?: default.label,
+        mainColor ?: default.mainColor.takeIf { label == null }
     )
 
     fun imageIds() = listOfNotNull(background?.image, pressed?.image, label?.icon).toSet()
@@ -240,6 +242,19 @@ internal data class KeycapStyles(
     fun with(id: String, style: KeycapStyle) =
         copy(styles = if (style.empty) styles - id else styles + (id to style))
 
+    // Preserve the original label mode for hints, including automatic contrast.
+    fun withMainColor(color: Int): KeycapStyles {
+        val updated = styles.toMutableMap()
+        val groups = setOf(LETTERS, FUNCTIONS, SIDEBAR, NUMBER_SIDEBAR, SYMBOL_GRID, SYMBOL_RAIL)
+        for (id in groups + styles.keys) {
+            val style = get(id)
+            if (id in groups || style.label != null || style.mainColor != null) {
+                updated[id] = style.copy(mainColor = color)
+            }
+        }
+        return copy(styles = updated)
+    }
+
     fun editShapes(keys: Map<String, Boolean>, change: (KeycapShape?) -> KeycapShape?): KeycapStyles {
         val updated = styles.toMutableMap()
         for ((id, letter) in keys) {
@@ -298,7 +313,7 @@ internal data class KeycapStyles(
             root.put(THEME, theme)
         }
         for ((id, style) in styles) {
-            val item = JSONObject()
+            val item = JSONObject().put("mainColor", style.mainColor)
             style.shape?.let { shape ->
                 val json = JSONObject().put("outline", shape.outline.name)
                     .put("corners", JSONArray(shape.corners.values())).put("insets", JSONArray(shape.insets.values()))
@@ -381,7 +396,8 @@ internal data class KeycapStyles(
                             if (it.has("hintColor")) it.getInt("hintColor") else null)
                     }
                     val style = KeycapStyle(shape, item.optJSONObject("background")?.let(::background),
-                        item.optJSONObject("pressed")?.let(::background), label)
+                        item.optJSONObject("pressed")?.let(::background), label,
+                        if (item.has("mainColor")) item.getInt("mainColor") else null)
                     if (!style.empty) put(id, style)
                 }
             }
