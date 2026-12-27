@@ -311,8 +311,9 @@ internal object KeycapStyleHook {
                 swipeEnabled()
             val arranged = if ((stack || corner) && !hideHints)
                 WechatQwerty.arrange(base, shortcutLabels, numberRow, corner, stack) else base
-            val style = if (languageKey) arranged.copy(label = KeycapLabel(mode = KeycapText.AUTO))
-                else arranged.withoutHints(hideHints, hiddenHint)
+            // Extra languages change the legend at draw time. Chinese and English
+            // keep the same skin and palette as when no language packs are installed.
+            val style = arranged.withoutHints(hideHints, hiddenHint)
             val letterY = WechatQwerty.letterY(shortcutLabels, numberRow || hideHints)
             val legend = if (hiddenHint != null) Legend(null, if (shortcutLabels) letterY else 0, hiddenHint)
             else if ((stack || shortcutLabels || corner) && (style.label == null || style.label.nativeTextScale != null)) {
@@ -321,7 +322,7 @@ internal object KeycapStyleHook {
                         corner = corner, stack = stack)
                 else null
             } else null
-            if (style.empty && legend == null && !tintLanguageIcon) return@intercept chain.proceed()
+            if (style.empty && legend == null && !languageKey && !tintLanguageIcon) return@intercept chain.proceed()
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
             val enter = keyKind == "ENTER"
@@ -443,7 +444,7 @@ internal object KeycapStyleHook {
             if (render == null || !render.reachedCap || render.reachedPress)
                 return@intercept chain.proceed()
             render.reachedPress = true
-            if (render.style.empty && !render.tintLanguageIcon) return@intercept chain.proceed()
+            if (render.style.empty && !render.languageKey && !render.tintLanguageIcon) return@intercept chain.proceed()
             val original = chain.getArg(1)!!
             val pressed = render.style.pressed?.takeUnless { it.fill == KeycapFill.NATIVE }
             val pressedProgress = if (render.replacesBackground) progress.getOrPutNullable(original) else null
@@ -498,7 +499,7 @@ internal object KeycapStyleHook {
                         drawing.feedback(canvas, render.style.background, amount, color)
                         val languageLabel = if (render.languageKey) bridge.stateValue(languageState) as? String else null
                         if (languageLabel != null) {
-                            drawLanguageLabel(canvas, bounds, paint, color, languageLabel)
+                            drawLanguageLabel(canvas, bounds, paint, mainColor ?: color, languageLabel)
                             tinted = true
                         } else if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap, mainColor ?: color)) {
