@@ -1,10 +1,32 @@
 package io.mo.xatype.keyboard
 
+import io.mo.xatype.keyboard18.Keyboard14Keys
+import io.mo.xatype.keyboard18.Keyboard18Keys
+import io.mo.xatype.keyboard18.Keyboard18Style
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KeycapStylesTest {
+    @Test
+    fun groupedHostLettersResolveEditorHighlightsAndShadows() {
+        val background = KeycapBackground(KeycapFill.SOLID, light = 85, depth = 32, depthAngle = 225)
+        for ((layout, keys) in listOf(KeycapLayout.KEYBOARD18 to Keyboard18Keys, KeycapLayout.KEYBOARD14 to Keyboard14Keys)) {
+            val preview = KeycapKeys.rows(layout) { null }.flatten().filterNotNull()
+            for (group in keys.groups) {
+                val key = preview.single { it.label == group.uppercase() }
+                val saved = checkNotNull(KeycapKeys.id(layout, key.id, ""))
+                val styles = KeycapStyles().with(saved, KeycapStyle(background = background))
+                val code = keys.hostCode(group)
+                val caption = Keyboard18Style.label(group, true)
+                val id = checkNotNull(KeycapKeys.id(layout, code, "CHAR", caption))
+                assertEquals(background, styles.resolve(id, KeycapKeys.letter(layout, code, caption)).background)
+                assertEquals(saved, KeycapKeys.id(layout, keys.code(group), "CHAR", caption))
+                assertEquals("${layout.name}:$code", KeycapKeys.id(layout, code, "CHAR", code.toChar().toString()))
+            }
+        }
+    }
+
     @Test
     fun batchFontKeepsIndividualLegendsAndInheritedColors() {
         val q = "QWERTY:113"

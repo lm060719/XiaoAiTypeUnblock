@@ -1,5 +1,6 @@
 package io.mo.xatype.keyboard
 
+import io.mo.xatype.keyboard18.GroupedKeys
 import io.mo.xatype.keyboard18.Keyboard14Keys
 import io.mo.xatype.keyboard18.Keyboard18Keys
 
@@ -54,9 +55,12 @@ internal object KeycapKeys {
         hint?.takeIf { it.isNotBlank() && !it.equals(caption, ignoreCase = true) &&
             (hideAll || (hideDigit && it.singleOrNull() in '0'..'9')) }
 
-    fun id(layout: KeycapLayout, code: Int, kind: String): String? {
+    fun id(layout: KeycapLayout, code: Int, kind: String, caption: String = ""): String? {
         if (kind == "GAP" || kind == "PLACEHOLDER" || code == 0) return null
-        return "${layout.name}:${normalize(code, kind)}"
+        // The editor stores group codes, while the host renders fullwidth letters.
+        val slot = if (kind == "CHAR" && (layout == KeycapLayout.KEYBOARD18 || layout == KeycapLayout.KEYBOARD14))
+            GroupedKeys.engineCode(code, caption) else code
+        return "${layout.name}:${normalize(slot, kind)}"
     }
 
     private fun normalize(code: Int, kind: String): Int = when (kind) {

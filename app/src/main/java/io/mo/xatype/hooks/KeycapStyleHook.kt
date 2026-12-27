@@ -282,8 +282,8 @@ internal object KeycapStyleHook {
                 in 1..8 -> '1'.code + kanaSlot
                 else -> rawCode
             }
-            val id = KeycapKeys.id(currentLayout, keyCode, keyKind) ?: return@intercept chain.proceed()
             val caption = if (keyKind == "CHAR") bridge.label(source) else ""
+            val id = KeycapKeys.id(currentLayout, keyCode, keyKind, caption) ?: return@intercept chain.proceed()
             val qwertyLetter = WechatQwerty.applies(currentLayout, keyKind, caption)
             val stack = wechat && qwertyLetter
             val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
