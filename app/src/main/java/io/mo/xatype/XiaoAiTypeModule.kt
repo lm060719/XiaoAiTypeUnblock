@@ -189,7 +189,7 @@ class XiaoAiTypeModule : XposedModule() {
         }
 
         try {
-            ClipboardSplitHook.install(this)
+            ClipboardSplitHook.install(this, classLoader)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "Error installing ClipboardSplitHook", t)
         }

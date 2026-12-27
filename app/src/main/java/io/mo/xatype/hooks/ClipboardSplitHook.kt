@@ -24,7 +24,9 @@ internal object ClipboardSplitHook {
     private val splitCards = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private var openPanel: ClipboardSplitPanel? = null
 
-    fun install(module: XposedInterface) {
+    fun install(module: XposedInterface, loader: ClassLoader) {
+        runCatching { ClipboardSearchInput.install(module, loader) }
+            .onFailure { XposedUtils.logError(module, "[Clipboard] Native search unavailable", it) }
         HookLifetime.onMainCleanup {
             ClipboardSearchPanel.cleanup()
             openPanel?.close()

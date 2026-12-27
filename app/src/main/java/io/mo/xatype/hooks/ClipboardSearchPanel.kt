@@ -1,6 +1,7 @@
 package io.mo.xatype.hooks
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
@@ -28,10 +29,8 @@ import kotlin.math.roundToInt
 internal class ClipboardSearchPanel private constructor(
     private val popup: PopupWindow,
     private val host: LinearLayout,
-    private val clipboardList: View,
     private val service: InputMethodService,
     private val read: (Any) -> String?,
-    private val feedback: () -> Unit,
     private val module: XposedInterface
 ) : View.OnAttachStateChangeListener {
     private val context = host.context
@@ -40,13 +39,14 @@ internal class ClipboardSearchPanel private constructor(
     private val entry = label("搜索剪贴板").apply {
         setOnClickListener {
             runCatching { open() }.onFailure {
-                close()
+                XposedUtils.logError(module, "Clipboard search failed", it)
+                dispose()
                 Toast.makeText(context, "暂时无法搜索剪贴板", Toast.LENGTH_SHORT).show()
             }
         }
     }
-    private var pane: LinearLayout? = null
-    private val hidden = mutableListOf<View>()
+    private var input: ClipboardSearchInput? = null
+    private var window: PopupWindow? = null
     @Volatile private var generation = 0
 
     private fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
@@ -62,46 +62,43 @@ internal class ClipboardSearchPanel private constructor(
         }, null)
     }
 
-    private fun close() {
-        generation++
-        val panel = pane ?: return
-        host.removeView(panel)
-        hidden.forEach { if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }
-        hidden.clear()
-        pane = null
-    }
-
     private fun dispose() {
+        generation++
         host.removeOnAttachStateChangeListener(this)
-        close()
         host.removeView(entry)
+        input?.abort()
+        input = null
+        window?.dismiss()
+        window = null
         if (active === this) active = null
     }
 
     override fun onViewAttachedToWindow(v: View) = Unit
 
     override fun onViewDetachedFromWindow(v: View) {
-        generation++
-        main.post { dispose() }
+        main.post { if (input == null) dispose() }
     }
 
     private fun open() {
-        if (pane != null || !popup.isShowing) return
-        val editor = service.currentInputEditorInfo ?: return
-        val connection = service.currentInputConnection ?: return
+        if (input != null || !popup.isShowing) return
+        val area = service.window.window?.findViewById<ViewGroup>(android.R.id.inputArea)
+        val keyboard = checkNotNull(area?.getChildAt(0))
+        check(keyboard.isShown && keyboard.width > 0)
         val models = (XposedUtils.getObjectField(popup, "mCurrentImeClipboardList") as? List<*>)
             ?.filterNotNull().orEmpty()
-        // MIUI can adjust this margin after attach. Reserve it inside the panel
-        // so the original title bar cannot peek out below the last key row.
-        val bottom = (clipboardList.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            setPadding(dp(8), dp(6), dp(8), dp(4) + bottom)
+            setPadding(dp(10), dp(10), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                setColor(if (KeyboardContrast.isDark(palette.primaryText)) 0xffeef0f4.toInt() else 0xff1e222a.toInt())
+                cornerRadius = dp(16).toFloat()
+            }
+            clipToOutline = true
         }
         val header = LinearLayout(context)
         val field = label("").apply {
-            hint = "拼音、首字母、英文或数字"
+            hint = "搜索剪贴板"
             setHintTextColor(palette.secondaryText)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.START
@@ -109,7 +106,7 @@ internal class ClipboardSearchPanel private constructor(
         header.addView(field, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         header.addView(label("取消").apply {
             background = null
-            setOnClickListener { close() }
+            setOnClickListener { input?.finish(module, null) }
         }, dp(56), MATCH_PARENT)
         panel.addView(header, MATCH_PARENT, dp(36))
         val adapter = Results()
@@ -119,14 +116,7 @@ internal class ClipboardSearchPanel private constructor(
             this.adapter = adapter
             setOnItemClickListener { _, _, index, _ ->
                 val original = adapter.items.getOrNull(index) ?: return@setOnItemClickListener
-                if (popup.isShowing && service.currentInputEditorInfo === editor &&
-                    service.currentInputConnection === connection && connection.commitText(original, 1)
-                ) {
-                    close()
-                    popup.dismiss()
-                } else {
-                    Toast.makeText(context, "请重新选中输入框", Toast.LENGTH_SHORT).show()
-                }
+                if (isEnabled) input?.finish(module, original)
             }
         }
         val empty = label("正在读取…").apply { background = null }
@@ -137,19 +127,17 @@ internal class ClipboardSearchPanel private constructor(
         }
         list.emptyView = empty
 
-        // A clipboard popup covers the IME. Keep keystrokes local until a result is chosen.
-        var query = ""
         val records = lazy { models.mapNotNull { runCatching { read(it) }.getOrNull() } }
         fun search(key: String) {
-            query = key
             field.text = key
+            val normalized = normalizeClipboardQuery(key)
             val request = ++generation
             list.isEnabled = false
             worker {
                 if (generation != request) return@worker
                 val matches = records.value.filter {
                     if (generation != request) return@worker
-                    clipboardMatches(it, key) { dictionary(module) }
+                    clipboardMatches(it, normalized) { dictionary(module) }
                 }
                 main.post {
                     if (generation != request) return@post
@@ -161,36 +149,45 @@ internal class ClipboardSearchPanel private constructor(
                 }
             }
         }
-        val rowHeight = ((host.height - bottom - dp(58)) / 6).coerceIn(dp(20), dp(42))
-        for (keys in listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm⌫")) {
-            val row = LinearLayout(context)
-            for (key in keys) {
-                val button = label(key.uppercaseChar().toString())
-                button.setOnClickListener {
-                    feedback()
-                    if (key == '⌫') search(query.dropLast(1))
-                    else if (query.length < 64) search(query + key)
-                }
-                if (key == '⌫') {
-                    button.contentDescription = "退格"
-                    button.setOnLongClickListener { search(""); true }
-                }
-                row.addView(button, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply {
-                    setMargins(dp(2), dp(2), dp(2), dp(2))
-                })
-            }
-            panel.addView(row, MATCH_PARENT, rowHeight)
+        // A non-focusable subwindow leaves the native candidate bar and keyboard interactive.
+        val results = PopupWindow(panel, keyboard.width, dp(200), false).apply {
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+            isClippingEnabled = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         }
-        // Preserve the native list and its scroll position while searching.
-        for (index in 0 until host.childCount) {
-            val child = host.getChildAt(index)
-            if (child.visibility == View.VISIBLE) {
-                hidden.add(child)
-                child.visibility = View.INVISIBLE
+        val position = IntArray(2)
+        fun align() {
+            keyboard.getLocationOnScreen(position)
+            val height = minOf(dp(200), position[1] - dp(36))
+            if (height < dp(88) || !keyboard.isShown) {
+                input?.finish(module, null)
+                return
+            }
+            keyboard.getLocationInWindow(position)
+            val y = position[1] - height
+            if (results.isShowing) results.update(position[0], y, keyboard.width, height)
+            else {
+                results.height = height
+                results.showAtLocation(keyboard, Gravity.TOP or Gravity.LEFT, position[0], y)
             }
         }
-        pane = panel
-        host.addView(panel, 0, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (results.isShowing) align()
+        }
+        val session = ClipboardSearchInput(service, field, { results.dismiss() }, ::search)
+        window = results
+        input = session
+        results.setOnDismissListener {
+            keyboard.removeOnLayoutChangeListener(layout)
+            window = null
+            dispose()
+        }
+        session.start()
+        align()
+        check(results.isShowing)
+        keyboard.addOnLayoutChangeListener(layout)
+        host.removeOnAttachStateChangeListener(this)
+        popup.dismiss()
         search("")
     }
 
@@ -245,10 +242,10 @@ internal class ClipboardSearchPanel private constructor(
             val type = model.getMethod("getType")
             val text = loader.loadClass("com.miui.inputmethod.MiuiClipboardManager")
                 .getMethod("getFirstTextInClipData", model)
-            val panel = ClipboardSearchPanel(popup, host, list, service, { item ->
+            val panel = ClipboardSearchPanel(popup, host, service, { item ->
                 if ((type.invoke(item) as Int) in textTypes) (text.invoke(null, item) as? String)
                     ?.takeIf { it.isNotBlank() } else null
-            }, KeyboardHapticsHook.keyPressFeedback(module, service), module)
+            }, module)
             with(panel) {
                 host.addView(entry, host.indexOfChild(list), LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply {
                     setMargins(dp(14), dp(2), dp(14), dp(2))
