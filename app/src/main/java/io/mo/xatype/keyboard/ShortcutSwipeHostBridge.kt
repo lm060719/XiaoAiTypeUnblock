@@ -29,11 +29,7 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
     private val press = if (pressCallback == callback) callback.abiMethod(abi, "g", Any::class.java)
         else pressCallback.abiMethod(abi, "press", Any::class.java, Any::class.java)
     private val unit = type("nc.m").abiField(abi, "a").get(null)
-    private val state = type("s0.v0")
-    private val getValue = type("s0.h2").abiMethod(abi, "getValue")
-    private val setValue = state.abiMethod(abi, "setValue", Any::class.java)
-    private val policy = if (abi.hasType("s0.o0")) type("s0.o0").abiField(abi, "f").get(null) else null
-    private val stateFactory = abi.namedMethods("s0.d", "R").single()
+    private val states = HostComposeState(abi)
     private val position = abi.method(if (abi.hasType("androidx.compose.ui.layout.a")) "androidx.compose.ui.layout.a" else "l1.h0", "b", modifier, callback)
     private val drawing = type("androidx.compose.ui.draw.a").abiMethod(abi, "c", modifier, callback)
     private val localView = type("d2.u0").abiField(abi, "f").get(null)
@@ -69,9 +65,9 @@ class ShortcutSwipeHostBridge(private val loader: ClassLoader, private val abi: 
         else press.invoke(target, key, emptyMap<String, Long>())
     }
     fun view(composer: Any): View = readLocal.invoke(composer, localView) as View
-    internal fun mutableState(initial: Any?): Any = checkNotNull(if (stateFactory.parameterCount == 1) stateFactory.invoke(null, initial) else stateFactory.invoke(null, initial, policy))
-    internal fun stateValue(state: Any): Any? = getValue.invoke(state)
-    internal fun stateValue(state: Any, value: Any?) { setValue.invoke(state, value) }
+    internal fun mutableState(initial: Any?) = states.create(initial)
+    internal fun stateValue(state: Any) = states.read(state)
+    internal fun stateValue(state: Any, value: Any?) = states.write(state, value)
     fun progressState(): Any = mutableState(0f)
     fun progress(value: Any) = (stateValue(value) as Number).toFloat()
     fun progress(value: Any, progress: Float) { stateValue(value, progress) }

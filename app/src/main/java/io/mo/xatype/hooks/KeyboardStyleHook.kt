@@ -135,6 +135,7 @@ object KeyboardStyleHook {
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
                 if (service != null) {
                     ConfigManager.syncFromProvider(service)
+                    KeyboardPaletteState.sync()
                 }
                 val result = chain.proceed()
                 if (ConfigManager.isAppearanceEnabled() && service != null) {
@@ -155,6 +156,7 @@ object KeyboardStyleHook {
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
                 if (service != null) {
                     ConfigManager.syncFromProvider(service)
+                    KeyboardPaletteState.sync()
                 }
                 val result = chain.proceed()
                 if (ConfigManager.isAppearanceEnabled() && service != null) {
@@ -236,9 +238,11 @@ object KeyboardStyleHook {
                     it.name == "w" && it.parameterTypes.size == 1 && it.returnType.name == "na.d"
                 }
                 if (colorsMethod != null) {
+                    KeyboardPaletteState.install(module, classLoader, modern = false)
                     val lightPalette by lazy { nativePalette(classLoader, false) }
                     val darkPalette by lazy { nativePalette(classLoader, true) }
                     module.hook(colorsMethod).intercept { chain ->
+                        KeyboardPaletteState.observe()
                         val native = chain.proceed()
                         val colors = ConfigManager.appDarkOverride()?.let { dark ->
                             (if (dark) darkPalette else lightPalette)?.takeIf { colorsMethod.returnType.isInstance(it) }

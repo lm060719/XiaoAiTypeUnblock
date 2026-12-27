@@ -157,6 +157,7 @@ object KeyboardStyleV209Hook
                 hiddenGlassRetention.release()
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
                 service?.let(ConfigManager::syncFromProvider)
+                if (service != null) KeyboardPaletteState.sync()
                 val result = chain.proceed()
 
                 if (service != null && ConfigManager.isAppearanceEnabled())
@@ -177,6 +178,7 @@ object KeyboardStyleV209Hook
                 hiddenGlassRetention.release()
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
                 service?.let(ConfigManager::syncFromProvider)
+                if (service != null) KeyboardPaletteState.sync()
                 val result = chain.proceed()
 
                 if (service != null && ConfigManager.isAppearanceEnabled())
@@ -463,9 +465,11 @@ object KeyboardStyleV209Hook
         val symbols = runCatching { SymbolPanelHook.install(module, classLoader, profile, method.returnType) }
             .onFailure { XposedUtils.logWarn(module, "Symbol panel unavailable: $it") }.getOrNull()
 
+        KeyboardPaletteState.install(module, classLoader, modern = true)
         val lightPalette by lazy { staticNativePalette(classLoader, false) }
         val darkPalette by lazy { staticNativePalette(classLoader, true) }
         module.hook(method).intercept { chain ->
+            KeyboardPaletteState.observe()
             val native = chain.proceed()
             val palette = ConfigManager.appDarkOverride()?.let { dark ->
                 (if (dark) darkPalette else lightPalette)?.takeIf { method.returnType.isInstance(it) }
