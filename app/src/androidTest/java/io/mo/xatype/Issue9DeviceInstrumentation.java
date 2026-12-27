@@ -271,7 +271,7 @@ public class Issue9DeviceInstrumentation extends Instrumentation {
             swipe("Q");assertOneHand(1,full,baselineQ,baselineP);
             menuSwitch("单手模式");assertOneHand(0,full,baselineQ,baselineP);
             menuSwitch("单手模式");assertOneHand(1,full,baselineQ,baselineP);snapshot("menu-left");
-            menuSwitch("单手模式");assertOneHand(0,full,baselineQ,baselineP);
+            press("恢复全宽键盘");assertOneHand(0,full,baselineQ,baselineP);
             require(prefs.getInt("pref_one_hand_last_side",-1)==1,"left history lost");
         });
         test("menu remembers right across input method restart while off",() -> {
@@ -279,7 +279,7 @@ public class Issue9DeviceInstrumentation extends Instrumentation {
             menuSwitch("单手模式");assertOneHand(0,full,baselineQ,baselineP);
             restartKeyboard();pid[0]=shell("pidof com.xiaomi.type").trim();
             menuSwitch("单手模式");assertOneHand(2,full,baselineQ,baselineP);snapshot("menu-right");
-            menuSwitch("单手模式");assertOneHand(0,full,baselineQ,baselineP);
+            press("恢复全宽键盘");assertOneHand(0,full,baselineQ,baselineP);
         });
         test("swipe left right and same side off keep editor intact",() -> {
             edit("keep text",4);
@@ -311,6 +311,11 @@ public class Issue9DeviceInstrumentation extends Instrumentation {
         require(Math.abs(ratio-(side==0?1f:.8f))<.055f,"side="+side+" measured ratio="+ratio);
         require(side!=1 || Math.abs(q.left-baselineQ.left)<60,"left edge mismatch");
         require(side!=2 || Math.abs(p.right-baselineP.right)<60,"right edge mismatch");
+        if(side==0) require(find("com.xiaomi.type","恢复全宽键盘")==null,"restore arrow still visible");
+        else {
+            Rect arrow=key("恢复全宽键盘");
+            require(side==1 ? arrow.left>=p.right : arrow.right<=q.left,"restore arrow overlaps keys");
+        }
         require(prefs.getInt("pref_one_hand_side",-1)==side,"direction not persisted");
     }
     private void menuSwitch(String caption) throws Exception {

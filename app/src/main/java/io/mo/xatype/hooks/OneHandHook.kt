@@ -11,6 +11,8 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Toast
 
 /** Change the native layout model, so measured keys, hit targets and popups share its geometry. */
@@ -22,16 +24,53 @@ object OneHandHook {
     private var revisionNumber = 0
     private var logger: XposedInterface? = null
 
-    /** Shared by menu and swipe: a layout action must never commit pending composition. */
+    private val main = Handler(Looper.getMainLooper())
+    private var arrow = WeakReference<OneHandRestoreView>(null)
+
+    private var pendingArrow: Runnable? = null
+
+    private fun removeArrow() {
+        arrow.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        arrow.clear()
+    }
+
+    private fun updateArrow(service: InputMethodService, geometry: OneHandPolicy.Geometry?) {
+        // A single composition may calculate multiple layouts. Apply only the last one.
+        pendingArrow?.let { main.removeCallbacks(it) }
+        pendingArrow = null
+        if (geometry == null && arrow.get() == null) return
+        val update = Runnable {
+            pendingArrow = null
+            if (HookLifetime.retired || currentService.get() !== service) return@Runnable
+            if (geometry == null) return@Runnable removeArrow()
+            val area = service.window?.window?.findViewById<FrameLayout>(android.R.id.inputArea)
+                ?: return@Runnable removeArrow()
+            if (arrow.get()?.parent !== area) removeArrow()
+            val button = arrow.get() ?: OneHandRestoreView(area.context) {
+                switch(service, null, restore = true)
+            }.also { arrow = WeakReference(it) }
+            button.place(area, geometry)
+        }
+        pendingArrow = update
+        main.post(update)
+    }
+
+    /** Shared by menu, restore arrow and swipe: a layout action must never commit pending composition. */
     fun perform(service: InputMethodService, action: String): Boolean {
         val side = OneHandPolicy.actionSide(action)
         if (side == null && action != OneHandPolicy.MENU_ACTION) return false
-        Handler(Looper.getMainLooper()).post {
+        switch(service, side, restore = false)
+        return true
+    }
+
+    private fun switch(service: InputMethodService, side: Int?, restore: Boolean) {
+        main.post {
             if (HookLifetime.retired) return@post
             runCatching {
                 checkNotNull(revision) { "Native layout refresh unavailable" }
                 ConfigManager.syncFromProvider(service)
                 val current = ConfigManager.getOneHandSide()
+                if (restore && current == OneHandPolicy.OFF) return@post
                 val target = if (side == null) OneHandPolicy.menuTarget(current, ConfigManager.getOneHandLastSide())
                     else OneHandPolicy.toggle(current, side)
                 ConfigManager.setOneHandSide(service, target)
@@ -42,7 +81,6 @@ object OneHandHook {
                 Toast.makeText(service, "单手模式切换失败，请查看模块适配状态", Toast.LENGTH_SHORT).show()
             }
         }
-        return true
     }
 
     internal fun service(): InputMethodService? = currentService.get()
@@ -68,6 +106,7 @@ object OneHandHook {
 
     fun install(module: XposedInterface) {
         logger = module
+        HookLifetime.onMainCleanup { removeArrow() }
         val dimensions = HostSymbols.clazz(HostSymbols.ONE_HAND_DIMENSIONS)
         val layout = HostSymbols.method(HostSymbols.HEIGHT_LAYOUT)
         val manager = HostSymbols.method(HostSymbols.UI_MANAGER)
@@ -132,6 +171,7 @@ object OneHandHook {
                     }
                     null
                 }
+                updateArrow(service, geometry)
                 if (geometry != null) {
                     args[1] = geometry.leftMargin
                     args[2] = geometry.rightMargin
