@@ -281,6 +281,16 @@ public class Issue9DeviceInstrumentation extends Instrumentation {
             menuSwitch("单手模式");assertOneHand(2,full,baselineQ,baselineP);snapshot("menu-right");
             press("恢复全宽键盘");assertOneHand(0,full,baselineQ,baselineP);
         });
+        test("side buttons swap hands and remember the new side",() -> {
+            edit("keep text",4);
+            swipe("Q");assertOneHand(1,full,baselineQ,baselineP);
+            press("切换到右手模式");assertOneHand(2,full,baselineQ,baselineP);
+            press("恢复全宽键盘");assertOneHand(0,full,baselineQ,baselineP);
+            menuSwitch("单手模式");assertOneHand(2,full,baselineQ,baselineP);
+            press("切换到左手模式");assertOneHand(1,full,baselineQ,baselineP);
+            press("恢复全宽键盘");assertOneHand(0,full,baselineQ,baselineP);
+            require("keep text".equals(text()) && selection(false)==4,"side buttons edited text or selection");
+        });
         test("swipe left right and same side off keep editor intact",() -> {
             edit("keep text",4);
             swipe("Q");assertOneHand(1,full,baselineQ,baselineP);
@@ -311,10 +321,15 @@ public class Issue9DeviceInstrumentation extends Instrumentation {
         require(Math.abs(ratio-(side==0?1f:.8f))<.055f,"side="+side+" measured ratio="+ratio);
         require(side!=1 || Math.abs(q.left-baselineQ.left)<60,"left edge mismatch");
         require(side!=2 || Math.abs(p.right-baselineP.right)<60,"right edge mismatch");
-        if(side==0) require(find("com.xiaomi.type","恢复全宽键盘")==null,"restore arrow still visible");
+        if(side==0) require(find("com.xiaomi.type","恢复全宽键盘")==null &&
+            find("com.xiaomi.type","切换到右手模式")==null && find("com.xiaomi.type","切换到左手模式")==null,
+            "one-hand buttons still visible");
         else {
             Rect arrow=key("恢复全宽键盘");
-            require(arrow.centerY()>=q.top && arrow.centerY()<=keyBox("M").bottom,
+            Rect swap=key(side==1 ? "切换到右手模式" : "切换到左手模式");
+            require(swap.top>=arrow.bottom && swap.left==arrow.left && swap.right==arrow.right,
+                "side buttons overlap or are misaligned");
+            require(arrow.centerY()>=q.top && swap.centerY()<=keyBox("M").bottom,
                 "restore arrow outside letter rows: "+arrow);
             require(side==1 ? arrow.left>=p.right : arrow.right<=q.left,"restore arrow overlaps keys");
         }

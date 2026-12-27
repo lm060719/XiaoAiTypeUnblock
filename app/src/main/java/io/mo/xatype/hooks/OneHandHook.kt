@@ -47,8 +47,10 @@ object OneHandHook {
             val area = host.parent as? FrameLayout
                 ?: return@Runnable removeArrow()
             if (arrow.get()?.host !== host || arrow.get()?.parent !== area) removeArrow()
-            val button = arrow.get() ?: OneHandRestoreView(host, service) {
-                switch(service, null, restore = true)
+            val button = arrow.get() ?: OneHandRestoreView(host, service) { target ->
+                switch(service) { current ->
+                    if (current == OneHandPolicy.OFF) current else target
+                }
             }.also { arrow = WeakReference(it) }
             button.place(area, geometry)
         }
@@ -56,24 +58,26 @@ object OneHandHook {
         main.post(update)
     }
 
-    /** Shared by menu, restore arrow and swipe: a layout action must never commit pending composition. */
+    /** Shared by menu, side buttons and swipe: a layout action must never commit pending composition. */
     fun perform(service: InputMethodService, action: String): Boolean {
         val side = OneHandPolicy.actionSide(action)
         if (side == null && action != OneHandPolicy.MENU_ACTION) return false
-        switch(service, side, restore = false)
+        switch(service) { current ->
+            if (side == null) OneHandPolicy.menuTarget(current, ConfigManager.getOneHandLastSide())
+            else OneHandPolicy.toggle(current, side)
+        }
         return true
     }
 
-    private fun switch(service: InputMethodService, side: Int?, restore: Boolean) {
+    private fun switch(service: InputMethodService, resolveTarget: (Int) -> Int) {
         main.post {
             if (HookLifetime.retired) return@post
             runCatching {
                 checkNotNull(revision) { "Native layout refresh unavailable" }
                 ConfigManager.syncFromProvider(service)
                 val current = ConfigManager.getOneHandSide()
-                if (restore && current == OneHandPolicy.OFF) return@post
-                val target = if (side == null) OneHandPolicy.menuTarget(current, ConfigManager.getOneHandLastSide())
-                    else OneHandPolicy.toggle(current, side)
+                val target = resolveTarget(current)
+                if (current == target) return@post
                 ConfigManager.setOneHandSide(service, target)
                 writeRevision!!.invoke(revision, ++revisionNumber)
                 service.window?.window?.decorView?.requestLayout()

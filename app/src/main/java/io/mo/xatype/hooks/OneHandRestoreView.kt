@@ -19,8 +19,8 @@ import kotlin.math.roundToInt
 internal class OneHandRestoreView(
     val host: View,
     private val service: InputMethodService,
-    restore: () -> Unit
-) : View(host.context), ViewTreeObserver.OnGlobalLayoutListener {
+    selectSide: (Int) -> Unit
+) : FrameLayout(host.context), ViewTreeObserver.OnGlobalLayoutListener {
     private var tintColor: Int? = null
     private var pointsRight = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -35,10 +35,38 @@ internal class OneHandRestoreView(
         lineTo(-4f, 8f)
     }
 
+    private val exchange = Path().apply {
+        moveTo(-8f, -4f)
+        lineTo(8f, -4f)
+        lineTo(4f, -8f)
+        moveTo(8f, 4f)
+        lineTo(-8f, 4f)
+        lineTo(-4f, 8f)
+    }
+
+    private class IconButton(host: View, val icon: Path, val paint: Paint) : View(host.context) {
+        override fun onDraw(canvas: Canvas) {
+            val scale = minOf(resources.displayMetrics.density, width / 22f, height / 24f)
+            canvas.translate(width / 2f, height / 2f)
+            canvas.scale(scale, scale)
+            canvas.drawPath(icon, paint)
+        }
+    }
+
+    private val restore = IconButton(host, chevron, paint)
+    private val swap = IconButton(host, exchange, paint)
+
     init {
-        contentDescription = "恢复全宽键盘"
-        isFocusable = true
-        setOnClickListener { restore() }
+        restore.contentDescription = "恢复全宽键盘"
+        restore.setOnClickListener { selectSide(OneHandPolicy.OFF) }
+        swap.setOnClickListener {
+            selectSide(if (pointsRight) OneHandPolicy.RIGHT else OneHandPolicy.LEFT)
+        }
+        val size = (48 * resources.displayMetrics.density).roundToInt()
+        restore.isFocusable = true
+        swap.isFocusable = true
+        addView(restore, LayoutParams(LayoutParams.MATCH_PARENT, size, Gravity.TOP))
+        addView(swap, LayoutParams(LayoutParams.MATCH_PARENT, size, Gravity.BOTTOM))
     }
 
     override fun onAttachedToWindow() {
@@ -68,11 +96,13 @@ internal class OneHandRestoreView(
         val size = minOf(px(48), gap)
         val edge = (gap - size) / 2
         pointsRight = geometry.leftMargin + geometry.offset == 0
+        restore.scaleX = if (pointsRight) 1f else -1f
+        swap.contentDescription = if (pointsRight) "切换到右手模式" else "切换到左手模式"
         val gravity = Gravity.BOTTOM or if (pointsRight) Gravity.RIGHT else Gravity.LEFT
         val params = layoutParams as? FrameLayout.LayoutParams
         if (params == null || params.gravity != gravity || params.width != size ||
-            params.height != px(48) || params.leftMargin != edge) {
-            val next = FrameLayout.LayoutParams(size, px(48), gravity).apply {
+            params.height != px(104) || params.leftMargin != edge) {
+            val next = FrameLayout.LayoutParams(size, px(104), gravity).apply {
                 leftMargin = edge
                 rightMargin = edge
             }
@@ -84,22 +114,18 @@ internal class OneHandRestoreView(
             ?.let { runCatching { Color.parseColor(it) }.getOrNull() }
         val dark = ConfigManager.appDarkOverride() ?: ReadabilityScrim.surfaceDark(context)
         val tint = custom ?: if (dark) Color.WHITE else Color.BLACK
-        invalidate()
         if (tintColor == tint) return
         tintColor = tint
         paint.color = tint
         paint.alpha = 155
-        val mask = GradientDrawable().apply {
-            setColor(Color.WHITE)
-            cornerRadius = px(12).toFloat()
+        val ripple = ColorStateList.valueOf((tint and 0xffffff) or 0x24000000)
+        for (button in listOf(restore, swap)) {
+            val mask = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = px(12).toFloat()
+            }
+            button.background = RippleDrawable(ripple, null, mask)
+            button.invalidate()
         }
-        background = RippleDrawable(ColorStateList.valueOf((tint and 0xffffff) or 0x24000000), null, mask)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val scale = minOf(resources.displayMetrics.density, width / 16f, height / 24f)
-        canvas.translate(width / 2f, height / 2f)
-        canvas.scale(if (pointsRight) scale else -scale, scale)
-        canvas.drawPath(chevron, paint)
     }
 }
