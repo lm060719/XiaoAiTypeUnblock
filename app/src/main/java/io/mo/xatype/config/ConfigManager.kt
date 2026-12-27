@@ -156,6 +156,11 @@ object ConfigManager {
     private var stopObserver: (() -> Unit)? = null
     private var editorPackage: String? = null
     @Volatile private var themes: ImeThemes? = null
+    @Volatile internal var onThemesUpdated: (() -> Unit)? = null
+
+    @Synchronized
+    internal fun paletteState() = themes?.paletteState(syncedDark ?: isDarkAppearance(), editorPackage)
+        ?.takeIf { isAppearanceEnabled() }
     @Volatile private var restored = false
     @Volatile private var verified = false
     @Volatile private var retryAfter = Long.MAX_VALUE
@@ -325,6 +330,7 @@ object ConfigManager {
                     themes = next
                     verified = true
                     values = current() + next.selected(syncedDark ?: isSystemDark(app), editorPackage)
+                    onThemesUpdated?.invoke()
                 }
             }
         } catch (failure: Exception) {

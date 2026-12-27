@@ -1,17 +1,20 @@
 package io.mo.xatype.hooks
 
+import android.os.Handler
+import android.os.Looper
 import io.github.libxposed.api.XposedModule
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HostComposeState
 import io.mo.xatype.util.XposedUtils
+import io.mo.xatype.util.HookLifetime
 
 /** The host reuses its composition across editors, even when the app overrides night mode. */
 internal object KeyboardPaletteState {
     private class Binding(val states: HostComposeState) {
-        var mode = ConfigManager.appDarkOverride()
-        val snapshot = states.create(mode)
+        var palette = ConfigManager.paletteState()
+        val snapshot = states.create(palette)
     }
 
     private var binding: Binding? = null
@@ -22,6 +25,14 @@ internal object KeyboardPaletteState {
                     else HostComposeState(loader))
         }.onFailure { XposedUtils.logWarn(module, "Keyboard palette observation unavailable: $it") }
             .getOrNull()
+        if (binding != null) {
+            // Skin assets finish loading on a worker, sometimes after the keyboard opens.
+            val main = Handler(Looper.getMainLooper())
+            ConfigManager.onThemesUpdated = {
+                main.post { if (!HookLifetime.retired) sync() }
+            }
+            HookLifetime.onMainCleanup { ConfigManager.onThemesUpdated = null }
+        }
     }
 
     // Read even for the default mode so entering an overridden app invalidates these scopes.
@@ -31,9 +42,9 @@ internal object KeyboardPaletteState {
 
     fun sync() {
         val current = binding ?: return
-        val mode = ConfigManager.appDarkOverride()
-        if (mode == current.mode) return
-        current.states.write(current.snapshot, mode)
-        current.mode = mode
+        val palette = ConfigManager.paletteState()
+        if (palette == current.palette) return
+        current.states.write(current.snapshot, palette)
+        current.palette = palette
     }
 }

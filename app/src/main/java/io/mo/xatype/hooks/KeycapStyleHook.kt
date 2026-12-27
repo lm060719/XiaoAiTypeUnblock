@@ -267,7 +267,11 @@ internal object KeycapStyleHook {
             val kanaReturn = JapaneseLayout.kana && rawCode == io.mo.xatype.language.KanaFlick.GLOBE.code
             val languageKey = kanaReturn ||
                 (rawCode == PositionKeyCode.LANGUAGE && KeyboardSelectionHook.hasExtraLanguages())
-            if (drawFailureReported || (!languageKey && !themed && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
+            // Official presets also switch palettes per app, while the native 中/英
+            // drawable follows the system theme. Use the selected palette's text color.
+            val tintLanguageIcon = rawCode == PositionKeyCode.LANGUAGE && ConfigManager.isAppearanceEnabled()
+            val styleKey = themed || languageKey || tintLanguageIcon
+            if (drawFailureReported || (!styleKey && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val keyKind = (kind.get(source) as Enum<*>).name
             val kana = JapaneseLayout.kana
@@ -285,7 +289,7 @@ internal object KeycapStyleHook {
             val hintText = (hint.get(source) as? String)?.takeIf { it.isNotBlank() }
             val hiddenHint = KeycapKeys.hiddenHint(caption, hintText, hideHints, numberRow && qwertyLetter)
             val corner = numberRow && qwertyLetter && !hideHints && ConfigManager.numberRowCornerHints()
-            if (!languageKey && !themed && !stack && !corner && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
+            if (!styleKey && !stack && !corner && !(labels && qwertyLetter) && hiddenHint == null) return@intercept chain.proceed()
             val isLetter = kanaSlot >= 0 || KeycapKeys.letter(currentLayout, keyCode, caption, isCharacter = keyKind == "CHAR")
             val slot = styles.resolve(id, isLetter)
             // Some skins bake a static arrow into the Shift tile. Use the unlabelled
@@ -317,8 +321,6 @@ internal object KeycapStyleHook {
                         corner = corner, stack = stack)
                 else null
             } else null
-            // The native 中/英 drawable can keep its original ink after a palette change.
-            val tintLanguageIcon = themed && rawCode == PositionKeyCode.LANGUAGE
             if (style.empty && legend == null && !tintLanguageIcon) return@intercept chain.proceed()
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
@@ -404,6 +406,9 @@ internal object KeycapStyleHook {
             val render = active.get()
             if (render == null || render.reachedCap || (!current && chain.getArg(6) != CLIP_SHAPE_DEFAULTS))
                 return@intercept chain.proceed()
+            // Observe inside the key's own Compose group. The host can reuse the
+            // same palette object while a different skin supplies the icon tint.
+            if (render.tintLanguageIcon) KeyboardPaletteState.observe()
             render.reachedCap = true
             val modifier = if (render.style.shape == null) chain.proceed() else chain.getArg(0)
             val legend = render.legend ?: return@intercept modifier

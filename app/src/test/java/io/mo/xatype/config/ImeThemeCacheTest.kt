@@ -40,6 +40,17 @@ class ImeThemeCacheTest {
         }
     }
 
+    @Test fun paletteTracksActiveSkinAndNativeOverrideIndependently() {
+        val themes = ImeThemes(profile(), profile(dark = true), appModes = mapOf("light" to false))
+        val initial = themes.paletteState(false, null)
+        assertNotEquals(initial, themes.paletteState(true, null))
+        assertNotEquals(initial, themes.copy(manualDark = true).paletteState(false, null))
+        assertNotEquals(initial, themes.paletteState(false, "light"))
+        val recolored = themes.light + (ConfigManager.KEY_TEXT_COLOR to "#445566")
+        assertNotEquals(initial, themes.copy(light = recolored).paletteState(false, null))
+        assertEquals(initial, themes.copy(dark = recolored).paletteState(false, null))
+    }
+
     @Test fun malformedModesAndLegacyCacheUseGlobalSettings() {
         assertTrue(AppearanceProfiles.appModes("broken").isEmpty())
         assertEquals(mapOf("app" to false),

@@ -19,6 +19,10 @@ internal data class ImeThemes(
     fun selected(systemDark: Boolean, packageName: String?) =
         get(appModes[packageName] ?: manualDark ?: systemDark)
 
+    // An explicit override can change the native palette even with the same skin.
+    fun paletteState(systemDark: Boolean, packageName: String?) =
+        appModes[packageName] to selected(systemDark, packageName)
+
     operator fun get(night: Boolean) = if (night) dark else light
 
     fun assets(): Set<String> = buildSet {
