@@ -3,6 +3,7 @@ package io.mo.xatype.hooks
 import io.mo.xatype.keyboard.BarColor
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -128,12 +129,36 @@ object KeyboardStyleV209Hook
         XposedUtils.log(module, "KeyboardStyleV209Hook: modern appearance hooks installed (helper ${profile.helperClassName})")
     }
 
+    // Compose, the native material outline and the shadow shader each read this
+    // dimension independently. Clipping the material alone leaves the stock arc.
+    @Volatile private var dockedRadiusId = 0
+
+    @android.annotation.SuppressLint("DiscouragedApi")
+    private fun resolveDockedRadius(service: android.inputmethodservice.InputMethodService) {
+        if (dockedRadiusId == 0) {
+            dockedRadiusId = service.resources.getIdentifier(
+                "keyboard_container_corner_radius", "dimen", service.packageName
+            )
+        }
+    }
+
     private fun installLifecycleHooks(module: XposedModule, serviceClass: Class<*>)
     {
+        val dimension = Resources::class.java.getMethod("getDimension", Int::class.javaPrimitiveType)
+        module.hook(dimension).intercept { chain ->
+            val id = dockedRadiusId
+            if (id != 0 && chain.getArg(0) == id && ConfigManager.isOfficialAppearance()) {
+                KeyboardSurfaceOutline.radius(chain.thisObject as Resources)
+            } else {
+                chain.proceed()
+            }
+        }
+
         XposedUtils.findMethodExact(serviceClass, "onCreateInputView")?.let { method ->
             module.hook(method).intercept { chain ->
                 hiddenGlassRetention.release()
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
+                service?.let(::resolveDockedRadius)
                 service?.let(ConfigManager::syncFromProvider)
 
                 val result = chain.proceed() as? View
@@ -156,6 +181,7 @@ object KeyboardStyleV209Hook
             module.hook(method).intercept { chain ->
                 hiddenGlassRetention.release()
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
+                service?.let(::resolveDockedRadius)
                 service?.let(ConfigManager::syncFromProvider)
                 if (service != null) KeyboardPaletteState.sync()
                 val result = chain.proceed()

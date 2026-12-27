@@ -1,5 +1,6 @@
 package io.mo.xatype.hooks
 
+import android.content.res.Resources
 import android.graphics.Outline
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -8,8 +9,10 @@ import kotlin.math.ceil
 
 /** The panel boundary shared by the background, native edge and compositor blur. */
 internal object KeyboardSurfaceOutline {
-    fun radius(view: View): Float =
-        ConfigManager.getCornerRadius().coerceAtLeast(0) * view.resources.displayMetrics.density
+    fun radius(view: View): Float = radius(view.resources)
+
+    fun radius(resources: Resources): Float =
+        ConfigManager.getCornerRadius().coerceAtLeast(0) * resources.displayMetrics.density
 
     fun set(
         outline: Outline, left: Int, top: Int, right: Int, bottom: Int,
