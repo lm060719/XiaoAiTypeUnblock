@@ -7,9 +7,25 @@ class ToolbarPinOrderTest {
     private val native = listOf("clipboard", "keyboard_layout")
     private val extras = mapOf("xatype_text_edit" to "edit", "xatype_one_hand" to "hand")
 
-    @Test fun fixedHandwritingIsFirstEvenWithoutSavedPinsAndNeverDuplicates() {
-        assertEquals(listOf("write"), ToolbarPinOrder.withFixedPin(emptyList(), "write"))
-        assertEquals(listOf("write") + native, ToolbarPinOrder.withFixedPin(native + "write", "write"))
+    private val withWrite = extras + ("xatype_handwriting" to "write")
+
+    @Test fun handwritingDefaultsToFirstForExistingUsers() {
+        assertEquals(listOf("write") + native,
+            ToolbarPinOrder.restore("clipboard,keyboard_layout", native, withWrite, "write") { it })
+    }
+
+    @Test fun savedHandwritingPositionOverridesDefaultWithoutDuplicates() {
+        assertEquals(listOf("clipboard", "hand", "write", "keyboard_layout"),
+            ToolbarPinOrder.restore("clipboard,xatype_one_hand,xatype_handwriting,keyboard_layout,xatype_handwriting",
+                native, withWrite, "write") { it })
+    }
+
+    @Test fun handwritingCanBeRemovedAndAddedBackAtEnd() {
+        assertEquals(native, ToolbarPinOrder.restore("clipboard,keyboard_layout", native, withWrite) { it })
+        assertEquals(native + "write", ToolbarPinOrder.restore(
+            "clipboard,keyboard_layout,xatype_handwriting", native, withWrite) { it })
+        assertEquals(native, ToolbarPinOrder.restore(
+            "clipboard,keyboard_layout,xatype_handwriting", native, extras) { it })
     }
 
     @Test fun keepsBothPinsAndNativeToolsInSavedOrder() {
