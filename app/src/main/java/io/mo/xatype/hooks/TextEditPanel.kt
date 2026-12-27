@@ -315,6 +315,7 @@ internal class TextEditPanel(
         if (closing) return
         closing = true
         stopRepeat()
+        host.visibility = View.VISIBLE
         dismissal.start(0f, 1f)
     }
 
