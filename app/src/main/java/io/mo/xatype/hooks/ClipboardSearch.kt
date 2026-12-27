@@ -26,3 +26,15 @@ internal fun clipboardMatches(text: String, query: String, readings: () -> Map<I
     }
     return full.contains(query) || initials.contains(query)
 }
+
+// Both positions are relative to the IME window. Ignore stale insets while MIUI
+// restores the keyboard and keep the results above either visible surface.
+internal fun clipboardSearchTop(clipboard: Int, keyboard: Int?, window: Int, minimum: Int): Int? {
+    val inset = keyboard?.takeIf { it in minimum until window }
+    val panel = clipboard.takeIf { it in minimum..window }
+    return when {
+        inset == null -> panel
+        panel == null -> inset
+        else -> minOf(inset, panel)
+    }
+}
