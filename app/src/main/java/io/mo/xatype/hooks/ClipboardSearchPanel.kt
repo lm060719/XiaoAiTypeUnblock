@@ -40,7 +40,7 @@ internal class ClipboardSearchPanel private constructor(
         setOnClickListener {
             runCatching { open() }.onFailure {
                 XposedUtils.logError(module, "Clipboard search failed", it)
-                dispose()
+                if (popup.isShowing) stopSearch() else dispose()
                 Toast.makeText(context, "暂时无法搜索剪贴板", Toast.LENGTH_SHORT).show()
             }
         }
@@ -62,14 +62,19 @@ internal class ClipboardSearchPanel private constructor(
         }, null)
     }
 
-    private fun dispose() {
+    private fun stopSearch() {
         generation++
-        host.removeOnAttachStateChangeListener(this)
-        host.removeView(entry)
-        input?.abort()
+        val session = input
         input = null
+        session?.abort()
         window?.dismiss()
         window = null
+    }
+
+    private fun dispose() {
+        host.removeOnAttachStateChangeListener(this)
+        host.removeView(entry)
+        stopSearch()
         if (active === this) active = null
     }
 
@@ -81,9 +86,13 @@ internal class ClipboardSearchPanel private constructor(
 
     private fun open() {
         if (input != null || !popup.isShowing) return
-        val area = service.window.window?.findViewById<ViewGroup>(android.R.id.inputArea)
-        val keyboard = checkNotNull(area?.getChildAt(0))
-        check(keyboard.isShown && keyboard.width > 0)
+        // MIUI hides the keyboard while its clipboard is open. The inputArea can
+        // also span the entire screen, so its first child is not a keyboard anchor.
+        val decor = checkNotNull(service.window.window?.decorView)
+        val clipboard = IntArray(2)
+        host.getLocationOnScreen(clipboard)
+        val width = host.width
+        check(decor.isAttachedToWindow && width > 0) { "Clipboard window is detached" }
         val models = (XposedUtils.getObjectField(popup, "mCurrentImeClipboardList") as? List<*>)
             ?.filterNotNull().orEmpty()
         val panel = LinearLayout(context).apply {
@@ -150,44 +159,49 @@ internal class ClipboardSearchPanel private constructor(
             }
         }
         // A non-focusable subwindow leaves the native candidate bar and keyboard interactive.
-        val results = PopupWindow(panel, keyboard.width, dp(200), false).apply {
+        val results = PopupWindow(panel, width, dp(200), false).apply {
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             isClippingEnabled = false
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         }
-        val position = IntArray(2)
-        fun align() {
-            keyboard.getLocationOnScreen(position)
-            val height = minOf(dp(200), position[1] - dp(36))
-            if (height < dp(88) || !keyboard.isShown) {
-                input?.finish(module, null)
-                return
-            }
-            keyboard.getLocationInWindow(position)
-            val y = position[1] - height
-            if (results.isShowing) results.update(position[0], y, keyboard.width, height)
+        val origin = IntArray(2)
+        fun align(): Boolean {
+            decor.getLocationOnScreen(origin)
+            val top = clipboardSearchTop(
+                clipboard[1] - origin[1], KeyboardStyleHook.resolveKeyboardContentTop(service, decor),
+                decor.height, dp(36) + dp(88) - origin[1]
+            ) ?: return false
+            val height = minOf(dp(200), origin[1] + top - dp(36))
+            val left = clipboard[0] - origin[0]
+            val y = top - height
+            if (results.isShowing) results.update(left, y, width, height)
             else {
                 results.height = height
-                results.showAtLocation(keyboard, Gravity.TOP or Gravity.LEFT, position[0], y)
+                results.showAtLocation(decor, Gravity.TOP or Gravity.LEFT, left, y)
             }
+            return results.isShowing
         }
-        val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (results.isShowing) align()
+        fun realign() {
+            if (window !== results || !results.isShowing) return
+            if (!runCatching { align() }.getOrDefault(false)) input?.finish(module, null)
         }
+        val layout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> realign() }
         val session = ClipboardSearchInput(service, field, { results.dismiss() }, ::search)
         window = results
         input = session
         results.setOnDismissListener {
-            keyboard.removeOnLayoutChangeListener(layout)
-            window = null
-            dispose()
+            decor.removeOnLayoutChangeListener(layout)
+            if (window === results) {
+                window = null
+                if (input === session) dispose()
+            }
         }
         session.start()
-        align()
-        check(results.isShowing)
-        keyboard.addOnLayoutChangeListener(layout)
-        host.removeOnAttachStateChangeListener(this)
+        check(align()) { "No space above the clipboard for search results" }
         popup.dismiss()
+        host.removeOnAttachStateChangeListener(this)
+        decor.addOnLayoutChangeListener(layout)
+        decor.postOnAnimation { realign() }
         search("")
     }
 
