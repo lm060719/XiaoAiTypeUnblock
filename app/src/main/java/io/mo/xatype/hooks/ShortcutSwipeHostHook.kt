@@ -448,15 +448,17 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
 
     private fun installBackspacePopups(module: XposedInterface) {
         val popups = HostSymbols.method(HostSymbols.BACKSPACE_POPUPS) ?: return
+        val direction = HostSymbols.field(HostSymbols.BACKSPACE_DIRECTION) ?: return
         runCatching {
             module.hook(popups).intercept { chain ->
-                if (chain.getArg(0) != true || !blockBackspaceUp()) return@intercept chain.proceed()
-                // (showClear, clearArmed, showUndo, undoArmed, palette, composer, changed)
-                // Keep the Compose group and the independent down-swipe undo branch.
-                val args = chain.args.toTypedArray()
-                args[0] = false
-                args[6] = markDifferent(args[6] as Int, 1)
-                chain.proceed(args)
+                val position = chain.getArg(0)
+                // Both backspace paths use this provider. Other key previews
+                // use different providers and DOWN is the separate undo popup.
+                if (direction.declaringClass.isInstance(position) && blockBackspaceUp() &&
+                    (direction.get(position) as? Enum<*>)?.name == "UP") {
+                    return@intercept null
+                }
+                chain.proceed()
             }
             module.deoptimize(popups)
         }.onFailure {

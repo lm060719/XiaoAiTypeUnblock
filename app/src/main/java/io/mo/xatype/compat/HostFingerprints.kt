@@ -145,8 +145,8 @@ internal object HostFingerprints {
             }.distinctBy { it.descriptor }, "apps menu page grouping")
             listOf(listOf(grid.descriptor), listOf(card.descriptor), listOf(panel.descriptor), listOf(chunk.descriptor))
         }
-        collector.put(HostSymbols.BACKSPACE_POPUPS) {
-            listOf(listOf(backspacePopups(bridge, loader).descriptor))
+        collector.put(HostSymbols.BACKSPACE_POPUPS, HostSymbols.BACKSPACE_DIRECTION) {
+            backspacePopups(bridge, loader)
         }
         collector.put(HostSymbols.KEYBOARD_KEY_PREVIEW, HostSymbols.KEYBOARD_KEY_PREVIEW_FILL) {
             keyPreview(bridge, loader)
@@ -207,13 +207,13 @@ internal object HostFingerprints {
         return collector.result()
     }
 
-    // The two popup branches read the direction constants in display-argument order.
-    // Verify UP before DOWN so we never hide the undo bubble on a different layout.
-    private fun backspacePopups(bridge: DexKitBridge, loader: ClassLoader): MethodData {
+    // The main key renderer also creates these popups directly. Use the wrapper
+    // only to locate the shared Compose popup and the backspace position provider.
+    private fun backspacePopups(bridge: DexKitBridge, loader: ClassLoader): List<List<String>> {
         val palette = single(bridge.findClass {
             matcher { usingStrings("KeyboardColors(keyboardBackground=") }
         }, "keyboard palette")
-        return single(bridge.findMethod {
+        val wrapper = single(bridge.findMethod {
             matcher {
                 returnType("void")
                 paramTypes("boolean", "boolean", "boolean", "boolean", palette.name, null, "int")
@@ -227,6 +227,22 @@ internal object HostFingerprints {
             directions.size == 2 && directions[0].type == directions[1].type &&
                 directions.map { (it.get(null) as Enum<*>).name } == listOf("UP", "DOWN")
         }, "backspace clear and undo popups")
+        val provider = single(wrapper.invokes.filter {
+            it.isConstructor && it.paramTypeNames.drop(1) == listOf("int", "int", "long", "int")
+        }.distinctBy { it.descriptor }, "backspace popup position provider")
+        val type = checkNotNull(provider.declaredClass)
+        val direction = single(type.fields.filter {
+            it.typeName == provider.paramTypeNames.first() && !Modifier.isStatic(it.modifiers)
+        }, "backspace popup direction")
+        check(direction.getFieldInstance(loader).type.enumConstants?.map { (it as Enum<*>).name } ==
+            listOf("UP", "DOWN"))
+        val popup = single(wrapper.invokes.filter {
+            it.returnTypeName == "void" && it.paramCount == 7 &&
+                it.paramTypeNames[1] == "kotlin.jvm.functions.Function0" &&
+                it.paramTypeNames.takeLast(2) == listOf("int", "int") &&
+                it.getMethodInstance(loader).parameterTypes.first().isAssignableFrom(type.getInstance(loader))
+        }.distinctBy { it.descriptor }, "Compose popup")
+        return listOf(listOf(popup.descriptor), listOf(direction.descriptor))
     }
 
     /**
