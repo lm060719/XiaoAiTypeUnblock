@@ -121,7 +121,7 @@ internal object TextEditHook {
         panel.close()
     }
 
-    private fun resolveInputView(service: InputMethodService): View? {
+    internal fun resolveInputView(service: InputMethodService): View? {
         val fromField = runCatching {
             XposedUtils.getObjectField(service, "currentImeRootView") as? View
         }.getOrNull()

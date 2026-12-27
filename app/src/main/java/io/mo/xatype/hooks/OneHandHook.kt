@@ -43,10 +43,11 @@ object OneHandHook {
             pendingArrow = null
             if (HookLifetime.retired || currentService.get() !== service) return@Runnable
             if (geometry == null) return@Runnable removeArrow()
-            val area = service.window?.window?.findViewById<FrameLayout>(android.R.id.inputArea)
+            val host = TextEditHook.resolveInputView(service) ?: return@Runnable removeArrow()
+            val area = host.parent as? FrameLayout
                 ?: return@Runnable removeArrow()
-            if (arrow.get()?.parent !== area) removeArrow()
-            val button = arrow.get() ?: OneHandRestoreView(area.context) {
+            if (arrow.get()?.host !== host || arrow.get()?.parent !== area) removeArrow()
+            val button = arrow.get() ?: OneHandRestoreView(host, service) {
                 switch(service, null, restore = true)
             }.also { arrow = WeakReference(it) }
             button.place(area, geometry)

@@ -314,6 +314,8 @@ public class Issue9DeviceInstrumentation extends Instrumentation {
         if(side==0) require(find("com.xiaomi.type","恢复全宽键盘")==null,"restore arrow still visible");
         else {
             Rect arrow=key("恢复全宽键盘");
+            require(arrow.centerY()>=q.top && arrow.centerY()<=keyBox("M").bottom,
+                "restore arrow outside letter rows: "+arrow);
             require(side==1 ? arrow.left>=p.right : arrow.right<=q.left,"restore arrow overlaps keys");
         }
         require(prefs.getInt("pref_one_hand_side",-1)==side,"direction not persisted");

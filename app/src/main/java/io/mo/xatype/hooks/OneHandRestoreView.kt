@@ -1,6 +1,7 @@
 package io.mo.xatype.hooks
 
-import android.content.Context
+import android.inputmethodservice.InputMethodService
+import android.view.ViewTreeObserver
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,7 +16,11 @@ import io.mo.xatype.config.ConfigManager
 import kotlin.math.roundToInt
 
 /** Keep the entire touch target inside the unused strip, even at 90% width. */
-internal class OneHandRestoreView(context: Context, restore: () -> Unit) : View(context) {
+internal class OneHandRestoreView(
+    val host: View,
+    private val service: InputMethodService,
+    restore: () -> Unit
+) : View(host.context), ViewTreeObserver.OnGlobalLayoutListener {
     private var tintColor: Int? = null
     private var pointsRight = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -36,6 +41,26 @@ internal class OneHandRestoreView(context: Context, restore: () -> Unit) : View(
         setOnClickListener { restore() }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnGlobalLayoutListener(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnGlobalLayoutListener(this)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onGlobalLayout() {
+        // The IME root can cover the app above the visible keyboard.
+        if (host.height <= 0 || height <= 0) return
+        val contentTop = KeyboardStyleHook.resolveKeyboardContentTop(service, host)
+        val keyboardHeight = TextEditBounds.height(
+            host.height, contentTop, host.rootView.height, (320 * resources.displayMetrics.density).roundToInt()
+        )
+        translationY = host.y + host.height - keyboardHeight / 2f - top - height / 2f
+    }
+
     fun place(area: FrameLayout, geometry: OneHandPolicy.Geometry) {
         val density = resources.displayMetrics.density
         fun px(dp: Int) = (dp * density).roundToInt()
@@ -43,7 +68,7 @@ internal class OneHandRestoreView(context: Context, restore: () -> Unit) : View(
         val size = minOf(px(48), gap)
         val edge = (gap - size) / 2
         pointsRight = geometry.leftMargin + geometry.offset == 0
-        val gravity = Gravity.CENTER_VERTICAL or if (pointsRight) Gravity.RIGHT else Gravity.LEFT
+        val gravity = Gravity.BOTTOM or if (pointsRight) Gravity.RIGHT else Gravity.LEFT
         val params = layoutParams as? FrameLayout.LayoutParams
         if (params == null || params.gravity != gravity || params.width != size ||
             params.height != px(48) || params.leftMargin != edge) {
@@ -54,6 +79,7 @@ internal class OneHandRestoreView(context: Context, restore: () -> Unit) : View(
             if (parent == null) area.addView(this, next) else layoutParams = next
         }
 
+        onGlobalLayout()
         val custom = ConfigManager.getTextColor().takeIf { it.isNotBlank() }
             ?.let { runCatching { Color.parseColor(it) }.getOrNull() }
         val dark = ConfigManager.appDarkOverride() ?: ReadabilityScrim.surfaceDark(context)
