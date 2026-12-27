@@ -120,6 +120,7 @@ internal object KeycapStyleHook {
         var hasText = false
         var secondaryTint: Int? = null
         var languageKey = false
+        var tintLanguageIcon = false
         var nativeShift = false
         var compactShift = false
         var legend: Legend? = null
@@ -316,7 +317,9 @@ internal object KeycapStyleHook {
                         corner = corner, stack = stack)
                 else null
             } else null
-            if (style.empty && legend == null) return@intercept chain.proceed()
+            // The native 中/英 drawable can keep its original ink after a palette change.
+            val tintLanguageIcon = themed && rawCode == PositionKeyCode.LANGUAGE
+            if (style.empty && legend == null && !tintLanguageIcon) return@intercept chain.proceed()
             val cache = imageCache(chain.getArg(composer)!!)
             val colors = chain.getArg(1)!!
             val enter = keyKind == "ENTER"
@@ -334,6 +337,7 @@ internal object KeycapStyleHook {
                 paletteColor(colors, if (enter) "keyTextColorEnter" else "keyTextColor"),
                 caption, cache.state(style.label?.icon))
             render.languageKey = languageKey
+            render.tintLanguageIcon = tintLanguageIcon
             if (languageKey) languageSurface = render.surface
             render.nativeShift = keyKind == "SHIFT"
             render.compactShift = blank != null
@@ -434,7 +438,7 @@ internal object KeycapStyleHook {
             if (render == null || !render.reachedCap || render.reachedPress)
                 return@intercept chain.proceed()
             render.reachedPress = true
-            if (render.style.empty) return@intercept chain.proceed()
+            if (render.style.empty && !render.tintLanguageIcon) return@intercept chain.proceed()
             val original = chain.getArg(1)!!
             val pressed = render.style.pressed?.takeUnless { it.fill == KeycapFill.NATIVE }
             val pressedProgress = if (render.replacesBackground) progress.getOrPutNullable(original) else null
@@ -485,7 +489,7 @@ internal object KeycapStyleHook {
                         // A filter on the whole key would also recolor native hint and swipe nodes.
                         val mainColor = effective.mainColor
                         render.secondaryTint = color.takeIf { tint }
-                        val tintContent = tint && !render.hasText
+                        val tintContent = (tint || render.tintLanguageIcon) && !render.hasText
                         drawing.feedback(canvas, render.style.background, amount, color)
                         val languageLabel = if (render.languageKey) bridge.stateValue(languageState) as? String else null
                         if (languageLabel != null) {
@@ -498,7 +502,8 @@ internal object KeycapStyleHook {
                             val save = if (render.compactShift) canvas.save() else null
                             try {
                                 if (save != null) canvas.scale(.76f, .76f, bounds.centerX(), bounds.centerY())
-                                drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, color, tintContent,
+                                val ink = if (render.tintLanguageIcon) mainColor ?: color else color
+                                drawForeground(bridge, scope, canvas, paint, bounds, outlineBounds, ink, tintContent,
                                     if (label?.outline == true) render.owner.resources.displayMetrics.density else 0f)
                             } finally { if (save != null) canvas.restoreToCount(save) }
                             tinted = true
