@@ -1464,7 +1464,7 @@ object KeyboardStyleV209Hook
         }
     }
 
-    private fun clipboardPalette(view: View): ClipboardPalette
+    internal fun clipboardPalette(view: View): ClipboardPalette
     {
         val strength =
             ConfigManager.getOpacity()
@@ -1789,7 +1789,7 @@ object KeyboardStyleV209Hook
         }
     }
 
-    private data class ClipboardPalette(
+    internal data class ClipboardPalette(
         val card: Int,
         val cardPressed: Int,
         val tabTrack: Int,

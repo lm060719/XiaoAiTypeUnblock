@@ -1,7 +1,6 @@
 package io.mo.xatype.hooks
 
 import android.annotation.SuppressLint
-import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
@@ -29,6 +28,7 @@ import kotlin.math.roundToInt
 internal class ClipboardSearchPanel private constructor(
     private val popup: PopupWindow,
     private val host: LinearLayout,
+    private val clipboardList: View,
     private val service: InputMethodService,
     private val read: (Any) -> String?,
     private val feedback: () -> Unit,
@@ -36,10 +36,7 @@ internal class ClipboardSearchPanel private constructor(
 ) : View.OnAttachStateChangeListener {
     private val context = host.context
     private val main = Handler(context.mainLooper)
-    private val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-        Configuration.UI_MODE_NIGHT_YES
-    private val ink = if (dark) 0xffeeeeee.toInt() else 0xff202124.toInt()
-    private val surface = if (dark) 0x20ffffff else 0x10000000
+    private val palette = KeyboardStyleV209Hook.clipboardPalette(host)
     private val entry = label("搜索剪贴板").apply {
         setOnClickListener {
             runCatching { open() }.onFailure {
@@ -49,9 +46,7 @@ internal class ClipboardSearchPanel private constructor(
         }
     }
     private var pane: LinearLayout? = null
-    private var reservedBottom = 0
-    private var previousClip = false
-    private val accessibility = mutableMapOf<View, Int>()
+    private val hidden = mutableListOf<View>()
     @Volatile private var generation = 0
 
     private fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
@@ -59,10 +54,10 @@ internal class ClipboardSearchPanel private constructor(
     private fun label(value: String) = TextView(context).apply {
         text = value
         textSize = 15f
-        setTextColor(ink)
+        setTextColor(palette.primaryText)
         gravity = Gravity.CENTER
         background = RippleDrawable(ColorStateList.valueOf(0x22888888), GradientDrawable().apply {
-            setColor(surface)
+            setColor(palette.card)
             cornerRadius = dp(10).toFloat()
         }, null)
     }
@@ -71,9 +66,8 @@ internal class ClipboardSearchPanel private constructor(
         generation++
         val panel = pane ?: return
         host.removeView(panel)
-        host.clipChildren = previousClip
-        accessibility.forEach { (child, mode) -> child.importantForAccessibility = mode }
-        accessibility.clear()
+        hidden.forEach { if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }
+        hidden.clear()
         pane = null
     }
 
@@ -97,15 +91,18 @@ internal class ClipboardSearchPanel private constructor(
         val connection = service.currentInputConnection ?: return
         val models = (XposedUtils.getObjectField(popup, "mCurrentImeClipboardList") as? List<*>)
             ?.filterNotNull().orEmpty()
+        // MIUI can adjust this margin after attach. Reserve it inside the panel
+        // so the original title bar cannot peek out below the last key row.
+        val bottom = (clipboardList.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(8), dp(6), dp(8), dp(4) + bottom)
         }
         val header = LinearLayout(context)
         val field = label("").apply {
             hint = "拼音、首字母、英文或数字"
-            setHintTextColor(if (dark) 0xffaaaaaa.toInt() else 0xff666666.toInt())
+            setHintTextColor(palette.secondaryText)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.START
         }
@@ -135,6 +132,9 @@ internal class ClipboardSearchPanel private constructor(
         val empty = label("正在读取…").apply { background = null }
         panel.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         panel.addView(empty, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        for (view in listOf(list, empty)) {
+            (view.layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, dp(6))
+        }
         list.emptyView = empty
 
         // A clipboard popup covers the IME. Keep keystrokes local until a result is chosen.
@@ -161,8 +161,7 @@ internal class ClipboardSearchPanel private constructor(
                 }
             }
         }
-        val bottom = reservedBottom
-        val rowHeight = ((host.height - bottom - dp(44)) / 6).coerceIn(dp(20), dp(42))
+        val rowHeight = ((host.height - bottom - dp(58)) / 6).coerceIn(dp(20), dp(42))
         for (keys in listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm⌫")) {
             val row = LinearLayout(context)
             for (key in keys) {
@@ -182,19 +181,16 @@ internal class ClipboardSearchPanel private constructor(
             }
             panel.addView(row, MATCH_PARENT, rowHeight)
         }
-        // MIUI disables clipping for overscroll. Keep the displaced controls outside
-        // the visible and accessible area without changing their state or list data.
-        previousClip = host.clipChildren
-        host.clipChildren = true
+        // Preserve the native list and its scroll position while searching.
         for (index in 0 until host.childCount) {
             val child = host.getChildAt(index)
-            accessibility[child] = child.importantForAccessibility
-            child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            if (child.visibility == View.VISIBLE) {
+                hidden.add(child)
+                child.visibility = View.INVISIBLE
+            }
         }
         pane = panel
-        host.addView(panel, 0, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
-            bottomMargin = bottom
-        })
+        host.addView(panel, 0, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         search("")
     }
 
@@ -249,12 +245,11 @@ internal class ClipboardSearchPanel private constructor(
             val type = model.getMethod("getType")
             val text = loader.loadClass("com.miui.inputmethod.MiuiClipboardManager")
                 .getMethod("getFirstTextInClipData", model)
-            val panel = ClipboardSearchPanel(popup, host, service, { item ->
+            val panel = ClipboardSearchPanel(popup, host, list, service, { item ->
                 if ((type.invoke(item) as Int) in textTypes) (text.invoke(null, item) as? String)
                     ?.takeIf { it.isNotBlank() } else null
             }, KeyboardHapticsHook.keyPressFeedback(module, service), module)
             with(panel) {
-                reservedBottom = (list.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 0
                 host.addView(entry, host.indexOfChild(list), LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply {
                     setMargins(dp(14), dp(2), dp(14), dp(2))
                 })
