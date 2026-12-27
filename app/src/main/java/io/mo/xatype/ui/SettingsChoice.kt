@@ -103,7 +103,7 @@ internal fun FrameLayout.showChoicePopup(options: List<String>, selected: Int, o
 }
 
 @Composable
-private fun SettingsChoicePopup(options: List<String>, current: Int, expanded: Boolean,
+internal fun SettingsChoicePopup(options: List<String>, current: Int, expanded: Boolean,
                                 dismiss: () -> Unit, onClosed: (Int?) -> Unit) {
     var pending by remember { mutableStateOf<Int?>(null) }
     val haptics = LocalHapticFeedback.current
