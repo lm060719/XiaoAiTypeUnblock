@@ -95,7 +95,9 @@ class HandwritingRecognizer(private val loader: ClassLoader) {
             val result = runCatching { recognizeOnEngine(strokes, width, height, singleCharacter) }
             result.exceptionOrNull()?.let { XposedUtils.logError(module, "Handwriting recognition failed", it) }
             val recognized = result.getOrNull()
-            main.post { done(recognized?.words.orEmpty(), recognized?.tip) }
+            val words = recognized?.words.orEmpty()
+            val candidates = HandwritingKana.merge(words, strokes)
+            main.post { done(candidates, recognized?.tip) }
         }
     }
 
