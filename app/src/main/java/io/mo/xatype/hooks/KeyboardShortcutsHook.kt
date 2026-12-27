@@ -388,7 +388,7 @@ object KeyboardShortcutsHook {
                     KeyboardSelectionHook.selected(ime) != KeyboardChoice.SHAPE
             }
 
-            override fun letterBounds(): List<RectF> = swipe()?.letterBounds().orEmpty()
+            override fun keyBounds(lettersOnly: Boolean): List<RectF> = swipe()?.keyBounds(lettersOnly).orEmpty()
 
             override fun swipeTracking(): Boolean = swipe()?.tracking() == true
             override fun verticalClaimDp(): Float = ConfigManager.getHandwritingUpDistance().toFloat()

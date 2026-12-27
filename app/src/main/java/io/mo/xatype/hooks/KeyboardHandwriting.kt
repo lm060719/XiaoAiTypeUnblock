@@ -37,8 +37,8 @@ internal fun verticalStroke(dx: Float, dy: Float) = abs(dy) >= abs(dx)
 /**
  * Handwriting on the letter keys of the Chinese 26-key, 虎码/五笔, 18-key and 14-key keyboards.
  *
- * The toolbar shortcut claims even the first dot inside the outlined area. Selecting any
- * candidate ends that mode, keeping the initial commit or replacing it at the cursor.
+ * The toolbar shortcut takes the whole keyboard until the first character goes to recognition.
+ * Its candidates remain selectable after the outline disappears.
  *
  * Touches are read ahead of the keyboard through the IME window callback. A touch that starts
  * on a letter key stays a key press until it travels [Host.verticalClaimDp] or [Host.sideClaimDp]
@@ -55,8 +55,8 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         fun active(): Boolean
         /** Pinyin composition currently takes priority over handwriting. */
         fun blocksHandwriting(): Boolean
-        /** Screen bounds of the visible letter keys. */
-        fun letterBounds(): List<RectF>
+        /** Screen bounds of the visible keys. */
+        fun keyBounds(lettersOnly: Boolean): List<RectF>
         /** A downward swipe shortcut owns the current touch. */
         fun swipeTracking(): Boolean
         /** Travel, in dp, before an upward or downward drag becomes a stroke. */
@@ -94,9 +94,9 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     private var stroke: FloatList? = null
     private var strokePointer = -1
     private val strokes = ArrayList<FloatArray>()
-    /** The session's keyboard area and letter-key box, in screen pixels. */
+    /** The session's stroke area and initial key bounds, in screen pixels. */
     private var area: RectF? = null
-    private var letters: RectF? = null
+    private var keyBox: RectF? = null
     internal var nativeCandidates: HandwritingCandidates? = null
     private var candidates: List<String> = emptyList()
     private val readings = HandwritingPinyin { module.moduleApplicationInfo.sourceDir }
@@ -117,7 +117,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             return true
         }
         if (!host.active() || host.blocksHandwriting()) return false
-        val keys = host.letterBounds()
+        val keys = host.keyBounds(lettersOnly = false)
         if (keys.isEmpty()) return false
         reset()
         writingBox = RectF(keys.first()).apply { keys.forEach { union(it) } }
@@ -234,7 +234,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             return discardingGesture || pass(event)
         }
         if (action == MotionEvent.ACTION_DOWN) {
-            if (strip == null && candidates.isNotEmpty() && (!active || y >= (letters?.top ?: 0f))) hideStrip()
+            if (strip == null && candidates.isNotEmpty() && (!host.active() || y >= (keyBox?.top ?: 0f))) hideStrip()
             strip?.let { bar ->
                 if (bar.contains(x, y)) {
                     stripGesture = true
@@ -268,7 +268,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
                         return pass(event)
                     }
                     main.removeCallbacks(recognizeLater)
-                    letters = box
+                    keyBox = box
                     area = box
                     stroke = FloatList().apply { add(x, y) }
                     strokePointer = event.getPointerId(0)
@@ -286,9 +286,9 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
                     recognize()
                     return pass(event)
                 }
-                val keys = host.letterBounds()
+                val keys = host.keyBounds(lettersOnly = true)
                 if (keys.any { it.contains(x, y) }) {
-                    letters = RectF(keys[0]).apply { keys.forEach { union(it) } }
+                    keyBox = RectF(keys[0]).apply { keys.forEach { union(it) } }
                     pending = Pending(event.getPointerId(0), x, y, event.eventTime).apply { points.add(x, y) }
                 }
                 return pass(event)
@@ -371,7 +371,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
 
     private fun beginSession() {
         hideStrip()
-        val keys = letters ?: return
+        val keys = keyBox ?: return
         val bottom = decor.get()?.let { view ->
             val location = IntArray(2).also(view::getLocationOnScreen)
             (location[1] + view.height).toFloat()
@@ -398,6 +398,9 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         strokes.clear()
         stroke = null
         area = null
+        // Close before async recognition, without cancelling the result or its candidates.
+        val single = writingBox != null
+        writingBox = null
         invalidate()
         if (box == null || captured.isEmpty() || host.blocksHandwriting()) return
         val width = box.width().toInt().coerceAtLeast(1)
@@ -409,7 +412,6 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
             }
         }
         val session = generation
-        val single = writingBox != null
         host.finishComposing {
             if (session != generation || host.blocksHandwriting()) return@finishComposing
             recognizer.recognize(module, points, width, height, single) onResult@{ words, tip ->
@@ -417,7 +419,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
                 words.firstOrNull()?.let { best ->
                     host.commit(best)
                     committed = best
-                    if (strokes.isEmpty() && stroke == null) showStrip(words, tip)
+                    if (strokes.isEmpty() && stroke == null) showStrip(words, tip, single)
                 }
             }
         }
@@ -426,7 +428,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
     internal fun choose(index: Int) {
         val word = candidates.getOrNull(index)
         val previous = committed
-        if (writingBox != null && word != null) reset() else hideStrip()
+        hideStrip()
         if (word == null || previous == null || index == 0 || !host.active() || host.blocksHandwriting()) return
         val connection = host.connection() ?: return
         if (connection.getTextBeforeCursor(previous.length, 0)?.toString() != previous) return
@@ -435,8 +437,8 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         committed = word
     }
 
-    private fun showStrip(words: List<String>, tip: String?) {
-        val keys = letters ?: return
+    private fun showStrip(words: List<String>, tip: String?, single: Boolean) {
+        val keys = keyBox ?: return
         val view = decor.get() ?: return
         val density = density()
         val location = IntArray(2).also(view::getLocationOnScreen)
@@ -457,7 +459,7 @@ class KeyboardHandwriting(private val module: XposedInterface, private val host:
         val height = if (han) max(STRIP_HEIGHT_DP * density,
             ink.text.descent() - ink.text.ascent() + ink.readingHeight + 4 * density)
         else STRIP_HEIGHT_DP * density
-        val bottom = keys.top - if (KeyboardPositionsHook.numberRowActive) keys.height() / 5f else 0f
+        val bottom = keys.top - if (!single && KeyboardPositionsHook.numberRowActive) keys.height() / 5f else 0f
         val top = max(location[1].toFloat(), bottom - KeyboardThemeRuntime.headerDp * density)
         if (bottom <= top) return
         val bar = RectF(keys.left, top, keys.right, bottom)

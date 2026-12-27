@@ -141,11 +141,12 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
             val slot = KeyboardPositionsHook.originalSlot(source)
             val action = if (swipe && currentLayout != null) bridge.action(slot, currentLayout) else null
             val letter = tracking && currentLayout != null && bridge.letter(source)
-            if (action == null && !letter && !backspace && !language && !japanese && keys.isEmpty()) return@intercept chain.proceed()
+            val trackBounds = letter || (tracking && currentLayout != null && ConfigManager.isToolbarHandwritingEnabled())
+            if (action == null && !trackBounds && !backspace && !language && !japanese && keys.isEmpty()) return@intercept chain.proceed()
             val owner = bridge.view(chain.getArg(composerIndex)!!)
             val code = slot.javaClass.abiField(abi, "a").getInt(slot)
             val id = "${currentLayout ?: "ANY"}:${code}:${bridge.label(slot)}"
-            if (action == null && !letter && !backspace && !language && !japanese) {
+            if (action == null && !trackBounds && !backspace && !language && !japanese) {
                 keys[owner]?.remove(id)
                 return@intercept chain.proceed()
             }
@@ -472,12 +473,12 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
     /** A swipe gesture currently owns the touch (a downward shortcut or backspace gesture). */
     fun tracking(): Boolean = touch != null || backspaceTouch != null
 
-    /** Screen bounds of the attached letter keys of the visible layout. */
-    fun letterBounds(): List<RectF> {
+    /** Only the toolbar mode includes number and function keys. */
+    fun keyBounds(lettersOnly: Boolean): List<RectF> {
         val bridge = bridge ?: return emptyList()
         val currentLayout = layout() ?: return emptyList()
         return keys.entries.filter { it.key.isAttachedToWindow }.flatMap { (_, byId) ->
-            byId.values.filter { it.letter && it.layout == currentLayout }
+            byId.values.filter { (!lettersOnly || it.letter) && it.layout == currentLayout }
                 .mapNotNull { key -> key.coordinates?.get()?.let { runCatching { bridge.bounds(it) }.getOrNull() } }
         }
     }
