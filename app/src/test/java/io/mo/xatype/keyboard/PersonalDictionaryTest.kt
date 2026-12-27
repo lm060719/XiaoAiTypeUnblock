@@ -39,6 +39,36 @@ class PersonalDictionaryTest {
         assertTrue(FuzzyPinyin.lookup("zon1").isEmpty())
     }
 
+    @Test fun `fuzzy phrases combine multiple syllables and ignore host separators`() {
+        for ((input, word) in listOf(
+            "zongguo" to "中国", "ZON'GUO" to "中国", "san hai" to "上海",
+            "cenzan" to "成长", "sengzeng" to "深圳", "zongguoreng" to "中国人",
+            "rengongzineng" to "人工智能", "zonhuarenmingonheguo" to "中华人民共和国"
+        )) assertEquals(input, word, FuzzyPinyin.lookup(input).firstOrNull())
+        assertTrue("西安" in FuzzyPinyin.lookup("xiang").take(4))
+        assertFalse("中国" in FuzzyPinyin.lookup("zhongguo"))
+        assertTrue(FuzzyPinyin.lookup("zon1guo").isEmpty())
+    }
+
+    @Test fun `fuzzy phrase selection preserves native indices and default`() {
+        val native = Native().apply { words = listOf("三海", "伤害", "后续"); splitRaw = true }
+        val engine = bridge.create(native, { null }, { false }, fuzzy = { true }) { throw AssertionError(it) } as p
+        val words = engine.d("sanhai").candidates.map { it.text }
+        assertEquals(listOf("三海", "上海", "伤害"), words.take(3))
+        assertEquals(1, words.count { it == "伤害" })
+        assertEquals("后续", engine.m(words.size, 1).single().text)
+        assertEquals("伤害", engine.b(2))
+        assertEquals(1, native.selected)
+        engine.d("sanhai")
+        assertEquals("上海", engine.n(1, "上海").first)
+        assertEquals(1, native.cleared)
+        engine.d("sanhai")
+        assertEquals("三海", engine.h(' ').commit)
+        native.words = emptyList()
+        engine.d("zongguoren")
+        assertEquals("中国人", engine.i(32).commit)
+    }
+
     @Test fun `ordered dictionary round trips mixed phrases and matches only complete raw letters`() {
         val restored = PersonalDictionary.decode(dictionary.encode())
         assertEquals(dictionary.entries, restored.entries)
