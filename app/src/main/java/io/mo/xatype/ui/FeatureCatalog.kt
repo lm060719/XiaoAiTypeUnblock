@@ -31,6 +31,11 @@ internal object FeatureCatalog {
     val clipboardFeatures = listOf(
         Feature(ConfigManager.KEY_CLIPBOARD_SENSITIVE, "保存剪贴板敏感内容"),
         Feature(ConfigManager.KEY_CLIPBOARD_PERMANENT, "剪贴板永久保存"),
+        Feature(
+            ConfigManager.KEY_CLIPBOARD_SEARCH,
+            "剪贴板搜索",
+            Detail("点「搜索剪贴板」，输入拼音、首字母、英文或数字查找文字记录。点选结果输入原文，长按退格清空关键词。")
+        ),
         Feature(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, "自动复制截图"),
         Feature(
             ConfigManager.KEY_CLIPBOARD_SPLIT,

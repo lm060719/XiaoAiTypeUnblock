@@ -26,6 +26,7 @@ internal object ClipboardSplitHook {
 
     fun install(module: XposedInterface) {
         HookLifetime.onMainCleanup {
+            ClipboardSearchPanel.cleanup()
             openPanel?.close()
             openPanel = null
             splitCards.forEach {
@@ -41,6 +42,9 @@ internal object ClipboardSplitHook {
         module.hook(show).intercept { chain ->
             val popup = chain.thisObject as? PopupWindow
             if (popup?.javaClass?.name == POPUP_CLASS) {
+                runCatching {
+                    if (ConfigManager.isClipboardSearchEnabled()) ClipboardSearchPanel.attach(module, popup)
+                }.onFailure { XposedUtils.logError(module, "[Clipboard] Search unavailable", it) }
                 runCatching { removeUnusedBottomMargin(popup) }
                     .onFailure { XposedUtils.logError(module, "[Clipboard] Bottom margin adjustment failed", it) }
                 runCatching {
