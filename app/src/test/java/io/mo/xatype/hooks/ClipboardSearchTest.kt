@@ -14,6 +14,13 @@ class ClipboardSearchTest {
         assertFalse(clipboardMatches("小 米", "xm") { table })
     }
 
+    @Test fun nativeKeyboardQueries() {
+        for (key in listOf("小米14", "米14PRO", "XIAOMI", "XM14")) {
+            assertTrue(key, clipboardMatches("小米14Pro", normalizeClipboardQuery(key)) { table })
+        }
+        assertFalse(clipboardMatches("小米14Pro", "小麦") { table })
+    }
+
     @Test fun longTextAcrossBufferBoundary() {
         for (key in listOf("xm", "xiaomi")) {
             assertTrue(clipboardMatches("a".repeat(508) + "小米", key) { table })

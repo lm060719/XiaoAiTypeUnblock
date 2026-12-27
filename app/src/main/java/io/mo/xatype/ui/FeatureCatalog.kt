@@ -34,7 +34,7 @@ internal object FeatureCatalog {
         Feature(
             ConfigManager.KEY_CLIPBOARD_SEARCH,
             "剪贴板搜索",
-            Detail("点「搜索剪贴板」，输入拼音、首字母、英文或数字查找文字记录。点选结果输入原文，长按退格清空关键词。")
+            Detail("点「搜索剪贴板」，用原生键盘输入中文、拼音、首字母、英文或数字查找文字记录。点选结果输入原文。")
         ),
         Feature(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, "自动复制截图"),
         Feature(
