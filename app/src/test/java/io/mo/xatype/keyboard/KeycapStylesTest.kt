@@ -247,12 +247,15 @@ class KeycapStylesTest {
 
     @Test
     fun toolbarPanelTransfersWithoutKeysAndValidatesDimensions() {
-        val theme = KeycapStyles(toolbar = ToolbarPanel(true, 14, 8, 4, 2))
+        val theme = KeycapStyles(toolbar = ToolbarPanel(true, 14, 8, 4, 2, -16, 12))
+        val legacy = """{"_keyboard":{"toolbar":{"enabled":true}}}"""
+        assertEquals(ToolbarPanel(enabled = true), KeycapStyles.parse(legacy).toolbar)
         assertEquals(theme, KeycapStyles.parse(theme.encode()))
         assertEquals("", KeycapStyles.parse("{}").encode())
         assertTrue(!KeycapStyles.parse("""{"_keyboard":{"bar":{"ICON":-1}}}""").toolbar.enabled)
         for (bad in listOf(ToolbarPanel(radius = 33), ToolbarPanel(horizontal = -1),
-                ToolbarPanel(vertical = 13), ToolbarPanel(shadow = 9))) {
+                ToolbarPanel(vertical = 13), ToolbarPanel(shadow = 9),
+                ToolbarPanel(offsetX = 17), ToolbarPanel(offsetY = -13))) {
             assertTrue(runCatching { KeycapStyles.parse(theme.copy(toolbar = bad).encode()) }.isFailure)
         }
     }

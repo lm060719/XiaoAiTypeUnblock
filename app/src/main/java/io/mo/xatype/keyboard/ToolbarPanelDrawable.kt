@@ -44,6 +44,13 @@ internal class ToolbarPanelDrawable(
             canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bottom, paint)
         }
         if (surface == ToolbarSurface.TOP_ONLY) return
+        // Keep the header tint fixed and shifted panels out of the first key row.
+        val shifted = panel.offsetX != 0 || panel.offsetY != 0
+        if (shifted) {
+            canvas.save()
+            canvas.clipRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bottom)
+            canvas.translate(panel.offsetX * density, panel.offsetY * density)
+        }
         // Stacked edges work on hardware canvases without an offscreen blur.
         if (shadow > 0) {
             paint.color = Color.BLACK
@@ -56,6 +63,7 @@ internal class ToolbarPanelDrawable(
         paint.color = fill
         paint.alpha = Color.alpha(fill) * opacity / 255
         canvas.drawRoundRect(left, bounds.top + y, right, bottom - y, radius, radius, paint)
+        if (shifted) canvas.restore()
     }
 
     override fun setAlpha(alpha: Int) { opacity = alpha; invalidateSelf() }

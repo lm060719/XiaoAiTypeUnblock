@@ -5,6 +5,7 @@ import io.mo.xatype.keyboard.drawKeyLegend
 import android.view.MotionEvent
 import io.mo.xatype.keyboard.SymbolColor
 import io.mo.xatype.keyboard.BarColor
+import io.mo.xatype.keyboard.ToolbarPanel
 import io.mo.xatype.keyboard.ToolbarIcon
 import android.content.Context
 import android.content.res.ColorStateList
@@ -596,7 +597,7 @@ class KeycapEditorActivity : SettingsActivity() {
             addView(board)
         }
         val controls = column()
-        fun updatePanel(panel: io.mo.xatype.keyboard.ToolbarPanel) {
+        fun updatePanel(panel: ToolbarPanel) {
             changeTheme(styles.copy(toolbar = panel))
             board.theme = styles
             controls.visibility = if (panel.enabled) View.VISIBLE else View.GONE
@@ -606,17 +607,18 @@ class KeycapEditorActivity : SettingsActivity() {
         }.view)
         controls.visibility = if (styles.toolbar.enabled) View.VISIBLE else View.GONE
         content.addView(controls)
-        fun dimension(label: String, initial: Int, max: Int, update: (Int) -> Unit) {
+        fun dimension(label: String, initial: Int, max: Int, min: Int = 0, update: (Int) -> Unit) {
             val title = kit.resourceLabel("$label $initial dp", R.dimen.settings_description_size, R.color.text_secondary)
             controls.addView(title, spaced())
-            controls.addView(kit.seekBar(max, initial, label).apply {
+            controls.addView(kit.seekBar(max - min, initial - min, label).apply {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onStartTrackingTouch(bar: SeekBar) = Unit
                     override fun onStopTrackingTouch(bar: SeekBar) = SettingsKit.tickHaptic(bar)
                     override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                         if (!fromUser) return
-                        title.text = "$label $progress dp"
-                        update(progress)
+                        val value = progress + min
+                        title.text = "$label $value dp"
+                        update(value)
                     }
                 })
             }, LinearLayout.LayoutParams(-1, kit.dimen(R.dimen.settings_touch_height)))
@@ -624,6 +626,12 @@ class KeycapEditorActivity : SettingsActivity() {
         dimension("圆角", styles.toolbar.radius, 32) { updatePanel(styles.toolbar.copy(radius = it)) }
         dimension("左右边距", styles.toolbar.horizontal, 16) { updatePanel(styles.toolbar.copy(horizontal = it)) }
         dimension("上下边距", styles.toolbar.vertical, 12) { updatePanel(styles.toolbar.copy(vertical = it)) }
+        dimension("水平偏移（左 − / 右 +）", styles.toolbar.offsetX, ToolbarPanel.MAX_OFFSET_X, -ToolbarPanel.MAX_OFFSET_X) {
+            updatePanel(styles.toolbar.copy(offsetX = it))
+        }
+        dimension("垂直偏移（上 − / 下 +）", styles.toolbar.offsetY, ToolbarPanel.MAX_OFFSET_Y, -ToolbarPanel.MAX_OFFSET_Y) {
+            updatePanel(styles.toolbar.copy(offsetY = it))
+        }
         dimension("阴影", styles.toolbar.shadow, 8) { updatePanel(styles.toolbar.copy(shadow = it)) }
         for (key in BarColor.entries) {
             val value = kit.rowValue(styles.barColors[key]?.let(::rgbHex) ?: "默认")

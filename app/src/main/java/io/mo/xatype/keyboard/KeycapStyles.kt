@@ -185,8 +185,15 @@ internal data class ToolbarPanel(
     val radius: Int = 12,
     val horizontal: Int = 6,
     val vertical: Int = 5,
-    val shadow: Int = 3
-)
+    val shadow: Int = 3,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0
+) {
+    companion object {
+        const val MAX_OFFSET_X = 16
+        const val MAX_OFFSET_Y = 12
+    }
+}
 
 internal data class KeycapStyles(
     private val styles: Map<String, KeycapStyle> = emptyMap(),
@@ -329,7 +336,8 @@ internal data class KeycapStyles(
             if (toolbar != ToolbarPanel()) theme.put("toolbar", JSONObject()
                 .put("enabled", toolbar.enabled).put("radius", toolbar.radius)
                 .put("horizontal", toolbar.horizontal).put("vertical", toolbar.vertical)
-                .put("shadow", toolbar.shadow))
+                .put("shadow", toolbar.shadow)
+                .put("offsetX", toolbar.offsetX).put("offsetY", toolbar.offsetY))
             if (symbolColors.isNotEmpty()) theme.put("symbols", JSONObject().apply {
                 symbolColors.forEach { (role, color) -> put(role.name, color) }
             })
@@ -441,7 +449,9 @@ internal data class KeycapStyles(
             val toolbar = theme?.takeIf { it.has("toolbar") }?.getJSONObject("toolbar")?.let {
                 ToolbarPanel(it.getBoolean("enabled"), it.inRange("radius", 12, 0..32),
                     it.inRange("horizontal", 6, 0..16), it.inRange("vertical", 5, 0..12),
-                    it.inRange("shadow", 3, 0..8))
+                    it.inRange("shadow", 3, 0..8),
+                    it.inRange("offsetX", 0, -ToolbarPanel.MAX_OFFSET_X..ToolbarPanel.MAX_OFFSET_X),
+                    it.inRange("offsetY", 0, -ToolbarPanel.MAX_OFFSET_Y..ToolbarPanel.MAX_OFFSET_Y))
             } ?: ToolbarPanel()
             val icons = theme?.takeIf { it.has("toolbarIcons") }?.getJSONObject("toolbarIcons")
             val toolbarIcons = icons?.keys()?.asSequence()?.associate { key ->
