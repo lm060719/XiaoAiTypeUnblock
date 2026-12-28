@@ -61,6 +61,8 @@ internal object KeycapStyleHook {
         // Hide only the drawn hint. The native swipe and popup still use the original key.
         if (text == legend?.hiddenHint) return bridge.drawing(modifier) { }
         val main = text.isNotBlank() && text.equals(render.caption, ignoreCase = true)
+        // The host can apply Shift when composing text, after constructing the key.
+        if (main && render.caption.length == 1) render.displayCaption = text
         val scale = if (main) render.nativeScale ?: 1f else 1f
         val separateColor = render.style.mainColor != null && text.isNotBlank()
         if (separateColor) render.hasText = true
@@ -116,6 +118,7 @@ internal object KeycapStyleHook {
         val style: KeycapStyle, val owner: View, val normal: Any?, val pressed: Any?,
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
+        var displayCaption = caption
         val nativeScale = style.label?.nativeTextScale?.takeIf { caption.isNotBlank() }
         var hasText = false
         var secondaryTint: Int? = null
@@ -499,7 +502,7 @@ internal object KeycapStyleHook {
                         if (languageLabel != null) {
                             drawLanguageLabel(canvas, bounds, paint, mainColor ?: color, languageLabel)
                             tinted = true
-                        } else if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.caption, color,
+                        } else if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.displayCaption, color,
                                 render.icon?.let(bridge::stateValue) as? Bitmap, mainColor ?: color)) {
                             tinted = true
                         } else if (render.compactShift || tintContent || label?.outline == true) {

@@ -9,6 +9,29 @@ import org.junit.Test
 
 class KeycapStylesTest {
     @Test
+    fun customLettersFollowShiftWithoutChangingSavedText() {
+        val label = KeycapLabel(text = "x", hint = "Y")
+        for (caption in listOf("a", "A", "a")) {
+            assertEquals(if (caption == "A") "X" else "x", label.displayMain(caption))
+            assertEquals(if (caption == "A") "Y" else "y", label.displayHint(caption))
+        }
+        assertEquals("x", label.text)
+        assertEquals("Y", label.hint)
+    }
+
+    @Test
+    fun hintOnlyUsesLiveCaptionAndKeepsSymbolsAndWords() {
+        val label = KeycapLabel(hint = "!")
+        assertEquals("A", label.displayMain("A"))
+        assertEquals("a", label.displayMain("a"))
+        assertEquals("!", label.displayHint("A"))
+        assertEquals("Go", label.copy(text = "Go").displayMain("a"))
+        assertEquals("x", label.copy(text = "x").displayMain("ABC"))
+        assertEquals("x", label.copy(text = "x").displayMain("1"))
+    }
+
+
+    @Test
     fun groupedHostLettersResolveEditorHighlightsAndShadows() {
         val background = KeycapBackground(KeycapFill.SOLID, light = 85, depth = 32, depthAngle = 225)
         for ((layout, keys) in listOf(KeycapLayout.KEYBOARD18 to Keyboard18Keys, KeycapLayout.KEYBOARD14 to Keyboard14Keys)) {

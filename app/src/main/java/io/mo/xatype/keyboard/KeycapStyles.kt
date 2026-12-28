@@ -100,6 +100,19 @@ internal data class KeycapLabel(val mode: KeycapText = KeycapText.DEFAULT, val c
         font != 0 || bold || x != 0 || y != 0
     val custom get() = replacesText || size != 100
 
+    fun displayMain(caption: String) = displayLetter(text, caption).ifEmpty { caption }
+    fun displayHint(caption: String) = displayLetter(hint, caption)
+
+    private fun displayLetter(value: String, caption: String): String {
+        val letter = value.singleOrNull() ?: return value
+        if (letter !in 'a'..'z' && letter !in 'A'..'Z') return value
+        return when (caption.singleOrNull() ?: return value) {
+            in 'A'..'Z' -> letter.uppercaseChar().toString()
+            in 'a'..'z' -> letter.lowercaseChar().toString()
+            else -> value
+        }
+    }
+
     // A size change alone keeps the host font, case, hints and swipe labels.
     val nativeTextScale: Float? get() = if (replacesText) null else size / 100f
 }
