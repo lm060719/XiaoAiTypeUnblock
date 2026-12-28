@@ -11,7 +11,7 @@ import io.mo.xatype.keyboard.ShuangpinScheme
 data class Pinyin18Candidate(val text: String, val spelling: String, val consumed: Int, val score: Double,
     val suggestion: Boolean = false, val synthetic: Boolean = false, val learned: Boolean = false,
     val code: String = "", val nativeQuery: String? = null, val nativeIndex: Int = -1,
-    val nativeUser: Boolean = false)
+    val nativeUser: Boolean = false, val nativeSplit: Boolean = false)
 data class NativePinyinCandidate(val text: String, val spelling: String, val query: String,
     val index: Int, val frequency: Int, val userSource: Boolean, val rank: Int)
 data class Pinyin18Result(val consumed: Boolean, val raw: String, val display: String,
@@ -349,6 +349,8 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                     .thenBy { it.suggestion }
                     // Candidates covering every tap commit the whole input in one pick.
                     .thenByDescending { it.consumed == raw.length }
+                    // A host reinterpretation such as xiu -> xi'u stays selectable after exact matches.
+                    .thenBy { it.nativeSplit }
                     // Native user/contact candidates (e.g. learned names) outrank generic abbreviations.
                     .thenByDescending { it.nativeUser }
                     // Within the same coverage, words picked three times or more solidify.
@@ -428,6 +430,8 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
             val displaySpelling = item.spelling.ifBlank {
                 if (isInitialQuery) item.query.toCharArray().joinToString("'") else item.query.replace('\'', ' ')
             }
+            val nativeSplit = scheme == null && keys === Keyboard18Keys && !isInitialQuery &&
+                expectedSyllables == 1 && (chineseChars > 1 || '\'' in displaySpelling || ' ' in displaySpelling)
             Pinyin18Candidate(
                 text = item.text,
                 spelling = displaySpelling,
@@ -435,10 +439,11 @@ class Keyboard18Engine(private val dictionary: Keyboard18Dictionary,
                 score = baseScore + learning(item.text),
                 // Initials alone cannot be locked as a syllable. Full readings retain the
                 // decoder's syllable boundaries and scheme-specific key sequence.
-                code = if (isInitialQuery) "" else spellings[item.query].orEmpty(),
+                code = if (isInitialQuery || nativeSplit) "" else spellings[item.query].orEmpty(),
                 nativeQuery = item.query,
                 nativeIndex = item.index,
-                nativeUser = item.userSource
+                nativeUser = item.userSource,
+                nativeSplit = nativeSplit
             )
         }
     }

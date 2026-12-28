@@ -12,6 +12,33 @@ class Keyboard18EngineTest {
     private fun grouped(vararg groups: String) = groups.joinToString("") { Keyboard18Keys.code(it).toChar().toString() }
     private fun engine() = Keyboard18Engine(dictionary)
 
+    @Test fun `xiu outranks native split readings on grouped taps`() {
+        val engine = Keyboard18Engine(dictionary, nativeCandidates = { queries ->
+            if ("xiu" in queries) listOf(
+                NativePinyinCandidate("洗漱", "xi'u", "xiu", 0, 5000, true, 0),
+                NativePinyinCandidate("吸收", "xi shou", "xiu", 1, 4000, false, 1)
+            ) else emptyList()
+        })
+        engine.inputText(grouped("xc", "io", "u"))
+        assertEquals("xiu", engine.display)
+        assertEquals(listOf("修", "秀", "休"), engine.candidates.take(3).map { it.text })
+        assertTrue(engine.candidates.any { it.text == "洗漱" })
+        assertFalse("xi'u" in engine.pinyinVariants())
+        assertEquals("修", engine.input(' ').commit)
+    }
+
+    @Test fun `matching native xiu retains user priority over split readings`() {
+        val engine = Keyboard18Engine(dictionary, nativeCandidates = { queries ->
+            if ("xiu" in queries) listOf(
+                NativePinyinCandidate("洗漱", "xiu", "xiu", 0, 5000, true, 0),
+                NativePinyinCandidate("绣", "xiu", "xiu", 1, 100, true, 1)
+            ) else emptyList()
+        })
+        engine.inputText(grouped("xc", "io", "u"))
+        assertEquals("绣", engine.candidates.first().text)
+        assertEquals("xiu", engine.display)
+    }
+
     @Test fun `smart reply keeps nihao in one composition`() = SmartReplyGroupedKeysTest.checkNihao(engine())
 
     @Test fun `why is offered for the correct grouped initials and can be committed`() {
