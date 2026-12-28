@@ -28,6 +28,8 @@ import android.widget.TextView
 import io.github.libxposed.api.XposedModule
 import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.compat.TargetGeneration
+import io.mo.xatype.compat.HostSymbols
+import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
@@ -54,7 +56,11 @@ object KeyboardStyleHook {
     @Volatile private var dynamicGlassContentHoldActive = false
     @Volatile private var dynamicGlassHiddenBufferPrimed = false
     private val dynamicGlassHeldContentViews = WeakHashMap<View, Boolean>()
-    private val compositorGlass = CompositorGlassSurface("h")
+    private lateinit var legacy: KeyboardAbi
+    private lateinit var compositorGlass: CompositorGlassSurface
+    private fun field(owner: String, id: String) = legacy.field(legacy.type(owner), id).name
+    private fun materialField(id: String) = field("bb.u", id)
+    private fun legacyMethod(owner: String, id: String) = legacy.namedMethods(owner, id).singleOrNull()
     private const val BOTTOM_TRANSITION_GUARD_MS = 420L
     // na.d is a data-style class whose hashCode includes these mutable fields,
     // so identity keys are required to keep restoration reliable after patching.
@@ -77,11 +83,16 @@ object KeyboardStyleHook {
             KeyboardStyleV209Hook.install(module, classLoader)
             return
         }
-        if (TargetCompatibility.detect(classLoader) == TargetGeneration.UNKNOWN) {
+        if (TargetCompatibility.detect(classLoader) != TargetGeneration.LEGACY) {
             XposedUtils.logWarn(module, "KeyboardStyleHook: unknown target structure; skipping appearance hooks")
             return
         }
 
+        legacy = runCatching { KeyboardAbi.binding(classLoader, HostSymbols.LEGACY_APPEARANCE) }.getOrElse {
+            HostSymbols.markUnavailable(HostSymbols.LEGACY_APPEARANCE, it)
+            return
+        }
+        compositorGlass = CompositorGlassSurface(materialField("h"))
         val imeServiceClass = XposedUtils.findClass("com.mi.ime.MiInputMethodService", classLoader)
         if (imeServiceClass == null) {
             XposedUtils.logError(module, "MiInputMethodService class not found for KeyboardStyleHook", null)
@@ -196,11 +207,7 @@ object KeyboardStyleHook {
             // na.p.a(theme, material, followSystem, content, composer, flags)
             // chooses the complete palette, including keycaps and labels. Blur
             // support must not opt the keyboard into the separate glass palette.
-            val themeClass = XposedUtils.findClass("na.p", classLoader)
-            val themeMethod = themeClass?.declaredMethods?.find {
-                it.name == "a" && it.parameterTypes.map { type -> type.name } ==
-                    listOf("na.q", "boolean", "boolean", "a1.d", "s0.p", "int")
-            }
+            val themeMethod = legacyMethod("na.p", "a")
             if (themeMethod != null) {
                 module.hook(themeMethod).intercept { chain ->
                     if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) {
@@ -217,9 +224,8 @@ object KeyboardStyleHook {
             } else {
                 XposedUtils.logError(module, "na.p.a not found for native keyboard palette", null)
             }
-            val naMClass = XposedUtils.findClass("na.m", classLoader)
-            if (naMClass != null) {
-                val f0Method = naMClass.declaredMethods.find { it.name == "F0" }
+            run {
+                val f0Method = legacyMethod("na.m", "F0")
                 if (f0Method != null) {
                     module.hook(f0Method).intercept { chain ->
                         if (ConfigManager.isAppearanceEnabled()) {
@@ -234,13 +240,11 @@ object KeyboardStyleHook {
                 // Keep Compose foreground tokens readable after replacing the
                 // keyboard surface. A custom solid color may have the opposite
                 // luminance from the active system theme.
-                val colorsMethod = naMClass.declaredMethods.find {
-                    it.name == "w" && it.parameterTypes.size == 1 && it.returnType.name == "na.d"
-                }
+                val colorsMethod = legacyMethod("na.m", "w")
                 if (colorsMethod != null) {
                     KeyboardPaletteState.install(module, classLoader, modern = false)
-                    val lightPalette by lazy { nativePalette(classLoader, false) }
-                    val darkPalette by lazy { nativePalette(classLoader, true) }
+                    val lightPalette by lazy { nativePalette(false) }
+                    val darkPalette by lazy { nativePalette(true) }
                     module.hook(colorsMethod).intercept { chain ->
                         KeyboardPaletteState.observe()
                         val native = chain.proceed()
@@ -269,12 +273,7 @@ object KeyboardStyleHook {
             // obtains the normal letter/number keycap color through na.d.d().
             // Hooking this accessor is deliberately narrower than mutating the
             // backing `c` field, which is also reused by cards and voice panels.
-            val colorsClass = XposedUtils.findClass("na.d", classLoader)
-            val normalKeycapMethod = colorsClass?.declaredMethods?.find {
-                it.name == "d" &&
-                    it.parameterTypes.isEmpty() &&
-                    it.returnType == Long::class.javaPrimitiveType
-            }
+            val normalKeycapMethod = legacyMethod("na.d", "d")
             if (normalKeycapMethod != null) {
                 module.hook(normalKeycapMethod).intercept { chain ->
                     val customColor = parseOptionalColor(
@@ -295,16 +294,13 @@ object KeyboardStyleHook {
         }
 
         // 6. Hook HyperMaterial Helper support & package whitelist bypass
-        val bbUClass = XposedUtils.findClass("bb.u", classLoader)
-        if (bbUClass != null) {
+        run {
             // During onWindowHidden bb.u.f/m/n(false) remove the material
             // views, clear their Surface blur and mark them GONE. Suppress only
             // those cleanup calls for dynamic glass. Calls made while disabling
             // the feature or changing modes retain Xiaomi's normal behavior.
             listOf("f", "m").forEach { name ->
-                val cleanupMethod = bbUClass.declaredMethods.find {
-                    it.name == name && it.parameterTypes.isEmpty()
-                }
+                val cleanupMethod = legacyMethod("bb.u", name)
                 if (cleanupMethod != null) {
                     module.hook(cleanupMethod).intercept { chain ->
                         if (preserveDynamicGlassCleanup.get() == true) {
@@ -320,7 +316,7 @@ object KeyboardStyleHook {
             }
 
             // Hook bb.u.h(): Unblock HyperMaterial support check
-            val hMethod = bbUClass.declaredMethods.find { it.name == "h" }
+            val hMethod = legacyMethod("bb.u", "h")
             if (hMethod != null) {
                 module.hook(hMethod).intercept { chain ->
                     if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) {
@@ -333,7 +329,7 @@ object KeyboardStyleHook {
             }
 
             // Hook bb.u.k(): Package whitelist update hook
-            val kMethod = bbUClass.declaredMethods.find { it.name == "k" }
+            val kMethod = legacyMethod("bb.u", "k")
             if (kMethod != null) {
                 module.hook(kMethod).intercept { chain ->
                     // bb.u.k() reruns whenever the editor package changes. The
@@ -346,7 +342,7 @@ object KeyboardStyleHook {
                     val res = chain.proceed()
                     if (ConfigManager.isStyleEnabled()) {
                         val helper = chain.thisObject
-                        val f3497d = XposedUtils.getObjectField(helper, "d")
+                        val f3497d = XposedUtils.getObjectField(helper, materialField("d"))
                         if (f3497d != null) {
                             try {
                                 val setValueMethod = f3497d.javaClass.methods.find { it.name == "setValue" }
@@ -360,7 +356,7 @@ object KeyboardStyleHook {
             }
 
             // Hook bb.u.e(boolean): Custom dynamic glass blur radius & parameters
-            val eMethod = bbUClass.declaredMethods.find { it.name == "e" && it.parameterTypes.size == 1 }
+            val eMethod = legacyMethod("bb.u", "e")
             if (eMethod != null) {
                 module.hook(eMethod).intercept { chain ->
                     val result = chain.proceed()
@@ -368,7 +364,7 @@ object KeyboardStyleHook {
                         try {
                             XposedUtils.setObjectField(
                                 result,
-                                "p",
+                                field("zg.e", "p"),
                                 ConfigManager.getBlurRadius().coerceIn(0, 400)
                             )
                         } catch (_: Throwable) {}
@@ -382,12 +378,7 @@ object KeyboardStyleHook {
             // changes. Let the native method finish its required view setup,
             // then restore our custom drawable after its delayed background
             // cleanup has also run.
-            val cMethod = bbUClass.declaredMethods.find {
-                it.name == "c" &&
-                    it.parameterTypes.size == 1 &&
-                    it.parameterTypes[0] == View::class.java &&
-                    it.returnType == Boolean::class.javaPrimitiveType
-            }
+            val cMethod = legacyMethod("bb.u", "c")
             if (cMethod != null) {
                 module.hook(cMethod).intercept { chain ->
                     val result = chain.proceed()
@@ -395,7 +386,7 @@ object KeyboardStyleHook {
                     if (ConfigManager.isOfficialAppearance()) applyOfficialMaterial(chain.thisObject)
                     (chain.getArg(0) as? View)?.let { material ->
                         if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0 &&
-                            material === XposedUtils.getObjectField(chain.thisObject, "h")) {
+                            material === XposedUtils.getObjectField(chain.thisObject, materialField("h"))) {
                             ReadabilityScrim.overlay(material)
                         }
                     }
@@ -420,7 +411,7 @@ object KeyboardStyleHook {
             }
 
             // Hook bb.u.b(View): Synchronize RuntimeShader uRadii corner radius on f3501i
-            val bMethod = bbUClass.declaredMethods.find { it.name == "b" && it.parameterTypes.size == 1 && it.parameterTypes[0] == View::class.java }
+            val bMethod = legacyMethod("bb.u", "b")
             if (bMethod != null) {
                 module.hook(bMethod).intercept { chain ->
                     val res = chain.proceed()
@@ -434,7 +425,7 @@ object KeyboardStyleHook {
                     if (Build.VERSION.SDK_INT >= 33 && ConfigManager.isAppearanceEnabled()) {
                         val helper = chain.thisObject
                         val view = chain.getArg(0) as? View
-                        val runtimeShader = XposedUtils.getObjectField(helper, "s") as? android.graphics.RuntimeShader
+                        val runtimeShader = XposedUtils.getObjectField(helper, materialField("s")) as? android.graphics.RuntimeShader
                         if (view != null && runtimeShader != null) {
                             val radiusDp = ConfigManager.getCornerRadius()
                             val density = view.resources.displayMetrics.density
@@ -455,11 +446,7 @@ object KeyboardStyleHook {
             // our scheduled snapshots and exposes the opaque dark fallback for a
             // single frame.  Keep the layers hidden continuously for the short
             // transition guard; the normal state is restored when the guard ends.
-            val nMethod = bbUClass.declaredMethods.find {
-                it.name == "n" &&
-                    it.parameterTypes.size == 1 &&
-                    it.parameterTypes[0] == Boolean::class.javaPrimitiveType
-            }
+            val nMethod = legacyMethod("bb.u", "n")
             if (nMethod != null) {
                 module.hook(nMethod).intercept { chain ->
                     if (
@@ -479,7 +466,7 @@ object KeyboardStyleHook {
             }
 
             // Hook bb.u.g(boolean, FrameLayout, int): Update views on attach
-            val gMethod = bbUClass.declaredMethods.find { it.name == "g" }
+            val gMethod = legacyMethod("bb.u", "g")
             if (gMethod != null) {
                 module.hook(gMethod).intercept { chain ->
                     // Floating mode owns a different PopupWindow. Its native
@@ -488,7 +475,7 @@ object KeyboardStyleHook {
                     val res = chain.proceed()
                     if (ConfigManager.isStyleEnabled()) {
                         val helper = chain.thisObject
-                        val service = XposedUtils.getObjectField(helper, "a") as? android.inputmethodservice.InputMethodService
+                        val service = XposedUtils.getObjectField(helper, materialField("a")) as? android.inputmethodservice.InputMethodService
                         if (service != null) {
                             ConfigManager.syncFromProvider(service)
                             scheduleHyperMaterialRefresh(module, helper)
@@ -503,24 +490,20 @@ object KeyboardStyleHook {
             // bb.u.o later posts the real height after InputMethodService computes
             // contentTopInsets. Applying material before that layout produces the
             // opaque white cold-start frame seen after force-stopping the IME.
-            val oMethod = bbUClass.declaredMethods.find {
-                it.name == "o" &&
-                    it.parameterTypes.size == 2 &&
-                    it.parameterTypes.all { type -> type == Int::class.javaPrimitiveType }
-            }
+            val oMethod = legacyMethod("bb.u", "o")
             if (oMethod != null) {
                 module.hook(oMethod).intercept { chain ->
                     val res = chain.proceed()
                     val tracksTransparentGeometry = shouldKeepGlassNavigationTransparent() &&
                         ConfigManager.getOpacity() == 0 &&
-                        compositorGlass.owns(XposedUtils.getObjectField(chain.thisObject, "h"))
+                        compositorGlass.owns(XposedUtils.getObjectField(chain.thisObject, materialField("h")))
                     // o() runs throughout Compose's translation-card animation.
                     // For fully transparent glass, native layout + pre-draw
                     // geometry sync suffice; do not reapply all material tokens
                     // and enqueue 64/240ms settle passes on every animation frame.
                     if (ConfigManager.isStyleEnabled() && !tracksTransparentGeometry) {
                         val helper = chain.thisObject
-                        val service = XposedUtils.getObjectField(helper, "a") as? android.inputmethodservice.InputMethodService
+                        val service = XposedUtils.getObjectField(helper, materialField("a")) as? android.inputmethodservice.InputMethodService
                         if (service != null) {
                             // bb.u.o posts the final material height before this
                             // callback. Queue the complete style pass behind it so
@@ -541,16 +524,15 @@ object KeyboardStyleHook {
         }
 
         // 6.2 Hook xe.b: Unblock system background blur capability checks
-        val xeBClass = XposedUtils.findClass("xe.b", classLoader)
-        if (xeBClass != null) {
-            val cMethod = xeBClass.declaredMethods.find { it.name == "c" }
+        run {
+            val cMethod = legacyMethod("xe.b", "c")
             if (cMethod != null) {
                 module.hook(cMethod).intercept { chain ->
                     if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) true else chain.proceed()
                 }
                 XposedUtils.log(module, "KeyboardStyleHook: Hooked xe.b.c")
             }
-            val bMethod = xeBClass.declaredMethods.find { it.name == "b" && it.parameterTypes.size == 1 }
+            val bMethod = legacyMethod("xe.b", "b")
             if (bMethod != null) {
                 module.hook(bMethod).intercept { chain ->
                     if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) true else chain.proceed()
@@ -561,8 +543,7 @@ object KeyboardStyleHook {
 
         // 7. Hook HyperMaterial OutlineProvider: bb.t.getOutline(View, Outline)
         try {
-            val bbTClass = XposedUtils.findClass("bb.t", classLoader)
-            if (bbTClass != null) {
+            legacy.type("bb.t").let { bbTClass ->
                 val getOutlineMethod = XposedUtils.findMethodExact(bbTClass, "getOutline", View::class.java, Outline::class.java)
                 if (getOutlineMethod != null) {
                     module.hook(getOutlineMethod).intercept { chain ->
@@ -591,14 +572,12 @@ object KeyboardStyleHook {
 
         // 8. Hook bb.g1.S (sets navigation bar color) & bb.g1.s (customizeBottomViewColor)
         try {
-            val bbG1Class = XposedUtils.findClass("bb.g1", classLoader)
-            if (bbG1Class != null) {
-                val sMethod = bbG1Class.declaredMethods.find { it.name == "S" }
+            run {
+                val sMethod = legacyMethod("bb.g1", "S")
                 if (sMethod != null) {
                     module.hook(sMethod).intercept { chain ->
                         val g1Obj = chain.thisObject
-                        val bField = XposedUtils.getObjectField(g1Obj, "b")
-                        val service = bField?.let { XposedUtils.getObjectField(it, "b") } as?
+                        val service = XposedUtils.getObjectField(g1Obj, field("bb.g1", "a")) as?
                             android.inputmethodservice.InputMethodService
                         if (service != null) {
                             logBottomSnapshot(
@@ -638,7 +617,7 @@ object KeyboardStyleHook {
 
                 // Hook bb.g1.s(int i5, int i10, int i11, boolean z2): keep
                 // HyperOS' separate bottom view continuous with the glass card.
-                val staticSMethod = bbG1Class.declaredMethods.find { it.name == "s" && it.parameterTypes.size == 4 }
+                val staticSMethod = legacyMethod("bb.g1", "s")
                 if (staticSMethod != null) {
                     module.hook(staticSMethod).intercept { chain ->
                         if (ConfigManager.isStyleEnabled()) {
@@ -761,7 +740,7 @@ object KeyboardStyleHook {
         // inside_view in a different PopupWindow. Its (0,0) coordinates must
         // never reposition the IME's compositor layer, nor trigger m(), whose
         // cleanup targets helper.h/i rather than the supplied popup view.
-        val keyboardMaterial = XposedUtils.getObjectField(helper, "h") as? View
+        val keyboardMaterial = XposedUtils.getObjectField(helper, materialField("h")) as? View
         if (material == null || material !== keyboardMaterial) {
             if (material != null) XposedUtils.logDebug(module) {
                 "[BottomDiag] compositor skipped non-keyboard material " +
@@ -773,7 +752,7 @@ object KeyboardStyleHook {
             removeDynamicGlassSurfacePrimer()
             return
         }
-        val service = XposedUtils.getObjectField(helper, "a") as?
+        val service = XposedUtils.getObjectField(helper, materialField("a")) as?
             android.inputmethodservice.InputMethodService ?: return
         if (!material.isAttachedToWindow || material.width <= 0 || material.height <= 0) return
         try {
@@ -982,7 +961,7 @@ object KeyboardStyleHook {
         ConfigManager.syncFromProvider(service)
         if (!ConfigManager.isStyleEnabled() || ConfigManager.getBgType() != 0) return
         val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper") ?: return
-        var material = XposedUtils.getObjectField(helper, "h") as? View
+        var material = XposedUtils.getObjectField(helper, materialField("h")) as? View
 
         // Xiaomi removes the material view in onWindowHidden(). On the next
         // show, waiting for onWindowShown() to rebuild it leaves the first
@@ -997,7 +976,7 @@ object KeyboardStyleHook {
                 }
                 reapply?.isAccessible = true
                 reapply?.invoke(service, false)
-                material = XposedUtils.getObjectField(helper, "h") as? View
+                material = XposedUtils.getObjectField(helper, materialField("h")) as? View
             } catch (t: Throwable) {
                 XposedUtils.logError(module, "KeyboardStyleHook: pre-show material rebuild failed", t)
             }
@@ -1016,7 +995,7 @@ object KeyboardStyleHook {
                 ConfigManager.getBlurRadius()
             )
             invokeHelperMethod(helper, "c", readyMaterial)
-            (XposedUtils.getObjectField(helper, "i") as? View)?.let { rim ->
+            (XposedUtils.getObjectField(helper, materialField("i")) as? View)?.let { rim ->
                 invokeHelperMethod(helper, "b", rim)
                 rim.visibility = View.VISIBLE
             }
@@ -1056,8 +1035,8 @@ object KeyboardStyleHook {
         // h starts life with Xiaomi's opaque #18191B fallback and is resized
         // during the IME leash animation, which is the actual black crescent.
         val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
-        val material = helper?.let { XposedUtils.getObjectField(it, "h") as? View }
-        val rim = helper?.let { XposedUtils.getObjectField(it, "i") as? View }
+        val material = helper?.let { XposedUtils.getObjectField(it, materialField("h")) as? View }
+        val rim = helper?.let { XposedUtils.getObjectField(it, materialField("i")) as? View }
         material?.visibility = View.INVISIBLE
         rim?.visibility = View.INVISIBLE
         if (toolbarDiagCount.getAndIncrement() < 2) {
@@ -1092,11 +1071,11 @@ object KeyboardStyleHook {
     ) {
         if (ConfigManager.getBgType() == 0) {
             val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
-            (helper?.let { XposedUtils.getObjectField(it, "h") as? View })?.apply {
+            (helper?.let { XposedUtils.getObjectField(it, materialField("h")) as? View })?.apply {
                 visibility = View.VISIBLE
                 invalidate()
             }
-            (helper?.let { XposedUtils.getObjectField(it, "i") as? View })?.apply {
+            (helper?.let { XposedUtils.getObjectField(it, materialField("i")) as? View })?.apply {
                 visibility = View.VISIBLE
                 invalidate()
             }
@@ -1115,8 +1094,8 @@ object KeyboardStyleHook {
             SystemClock.uptimeMillis() < bottomTransitionGuardUntil
 
     private fun forceHyperMaterialLayersInvisible(helper: Any) {
-        (XposedUtils.getObjectField(helper, "h") as? View)?.visibility = View.INVISIBLE
-        (XposedUtils.getObjectField(helper, "i") as? View)?.visibility = View.INVISIBLE
+        (XposedUtils.getObjectField(helper, materialField("h")) as? View)?.visibility = View.INVISIBLE
+        (XposedUtils.getObjectField(helper, materialField("i")) as? View)?.visibility = View.INVISIBLE
     }
 
     private fun installNavigationBarWriteDiagnostics(module: XposedModule) {
@@ -1415,14 +1394,14 @@ object KeyboardStyleHook {
      * that check so the native method keeps the blur views alive.
      */
     private fun forceCurrentPackageIntoMaterialWhitelist(helper: Any) {
-        val packageName = XposedUtils.getObjectField(helper, "u") as? String ?: return
+        val packageName = XposedUtils.getObjectField(helper, materialField("u")) as? String ?: return
 
         val versions = LinkedHashMap<Any?, Any?>()
-        (XposedUtils.getObjectField(helper, "v") as? Map<*, *>)?.forEach { (key, value) ->
+        (XposedUtils.getObjectField(helper, materialField("v")) as? Map<*, *>)?.forEach { (key, value) ->
             versions[key] = value
         }
         versions[packageName] = 2
-        XposedUtils.setObjectField(helper, "v", versions)
+        XposedUtils.setObjectField(helper, materialField("v"), versions)
 
         // w/x select dark/light material behavior, not material availability.
         // Adding every editor to w forced dark styling even in light apps.
@@ -1433,14 +1412,14 @@ object KeyboardStyleHook {
         (argb.toLong() and 0xffffffffL) shl 32
 
     private fun readLongField(instance: Any, name: String): Long? = try {
-        instance.javaClass.getDeclaredField(name).apply { isAccessible = true }.getLong(instance)
+        instance.javaClass.getDeclaredField(field("na.d", name)).apply { isAccessible = true }.getLong(instance)
     } catch (_: Throwable) {
         null
     }
 
     private fun writeLongField(instance: Any, name: String, value: Long) {
         try {
-            instance.javaClass.getDeclaredField(name).apply { isAccessible = true }.setLong(instance, value)
+            instance.javaClass.getDeclaredField(field("na.d", name)).apply { isAccessible = true }.setLong(instance, value)
         } catch (_: Throwable) {
         }
     }
@@ -1476,7 +1455,7 @@ object KeyboardStyleHook {
             }
             if (bgType == 0) activeNativePalette = colors
 
-            val systemDark = XposedUtils.getObjectField(colors, "n1") as? Boolean ?: false
+            val systemDark = XposedUtils.getObjectField(colors, field("na.d", "n1")) as? Boolean ?: false
             val surfaceDark = if (bgType == 1) {
                 val solid = try {
                     Color.parseColor(bgColor)
@@ -2088,18 +2067,18 @@ object KeyboardStyleHook {
 
         for (lazyFieldName in arrayOf("p", "q")) {
             try {
-                val lazyValue = XposedUtils.getObjectField(helper, lazyFieldName) ?: continue
+                val lazyValue = XposedUtils.getObjectField(helper, materialField(lazyFieldName)) ?: continue
                 val getValue = lazyValue.javaClass.methods.firstOrNull {
                     it.name == "getValue" && it.parameterTypes.isEmpty()
                 } ?: continue
                 val token = getValue.invoke(lazyValue) ?: continue
-                XposedUtils.setObjectField(token, "p", blurRadiusDp.coerceIn(0, 400))
+                XposedUtils.setObjectField(token, field("zg.e", "p"), blurRadiusDp.coerceIn(0, 400))
 
                 // Blur lives behind the native Compose background. A second
                 // material color mask would tint that background as it fades.
-                val originalBlends = XposedUtils.getObjectField(token, "e") as? IntArray
+                val originalBlends = XposedUtils.getObjectField(token, field("zg.e", "e")) as? IntArray
                 if (originalBlends != null) {
-                    XposedUtils.setObjectField(token, "e", IntArray(originalBlends.size))
+                    XposedUtils.setObjectField(token, field("zg.e", "e"), IntArray(originalBlends.size))
                 }
                 updated = true
             } catch (_: Throwable) {
@@ -2130,7 +2109,7 @@ object KeyboardStyleHook {
         // frame. Xiaomi's material view has already been laid out at the real
         // keyboard top by bb.u.o, so its screen position is the reliable source.
         val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
-        val materialView = helper?.let { XposedUtils.getObjectField(it, "h") as? View }
+        val materialView = helper?.let { XposedUtils.getObjectField(it, materialField("h")) as? View }
         if (materialView != null && materialView.isAttachedToWindow && materialView.height > 0) {
             val materialLocation = IntArray(2)
             val targetLocation = IntArray(2)
@@ -2157,9 +2136,7 @@ object KeyboardStyleHook {
     }
 
     private fun invokeHelperMethod(helper: Any, name: String, vararg args: Any?): Any? {
-        val method = helper.javaClass.declaredMethods.firstOrNull {
-            it.name == name && it.parameterTypes.size == args.size
-        } ?: return null
+        val method = legacyMethod("bb.u", name) ?: return null
         method.isAccessible = true
         return method.invoke(helper, *args)
     }
@@ -2228,7 +2205,7 @@ object KeyboardStyleHook {
                 ))
             }
             2 -> {
-                val service = XposedUtils.getObjectField(helper, "a") as?
+                val service = XposedUtils.getObjectField(helper, materialField("a")) as?
                     android.inputmethodservice.InputMethodService
                 val bitmap = service?.let { getOrLoadBitmap(it) }
                 if (service != null && bitmap != null && !bitmap.isRecycled) {
@@ -2244,7 +2221,7 @@ object KeyboardStyleHook {
         materialView.elevation = 0f
         materialView.translationZ = 0f
         materialView.visibility = View.VISIBLE
-        (XposedUtils.getObjectField(helper, "i") as? View)?.visibility = View.GONE
+        (XposedUtils.getObjectField(helper, materialField("i")) as? View)?.visibility = View.GONE
         materialView.invalidate()
     }
 
@@ -2260,8 +2237,8 @@ object KeyboardStyleHook {
         helper: Any?
     ) {
         if (helper == null || !ConfigManager.isStyleEnabled()) return
-        val materialView = XposedUtils.getObjectField(helper, "h") as? View ?: return
-        val rimView = XposedUtils.getObjectField(helper, "i") as? View
+        val materialView = XposedUtils.getObjectField(helper, materialField("h")) as? View ?: return
+        val rimView = XposedUtils.getObjectField(helper, materialField("i")) as? View
         val dynamicGlass = ConfigManager.getBgType() == 0
 
         val generation = synchronized(materialRefreshGenerations) {
@@ -2329,8 +2306,8 @@ object KeyboardStyleHook {
         helper: Any?
     ) {
         if (helper == null) return
-        val f3500h = XposedUtils.getObjectField(helper, "h") as? View ?: return
-        val f3501i = XposedUtils.getObjectField(helper, "i") as? View
+        val f3500h = XposedUtils.getObjectField(helper, materialField("h")) as? View ?: return
+        val f3501i = XposedUtils.getObjectField(helper, materialField("i")) as? View
 
         if (!ConfigManager.isStyleEnabled()) return
 
@@ -2373,7 +2350,7 @@ object KeyboardStyleHook {
                         if (f3501i != null) {
                             try {
                                 f3501i.alpha = 0f
-                                val bMethod = helper.javaClass.declaredMethods.find { it.name == "b" && it.parameterTypes.size == 1 }
+                                val bMethod = legacyMethod("bb.u", "b")
                                 bMethod?.invoke(helper, f3501i)
                                 f3501i.visibility = if (guarded) View.INVISIBLE else View.VISIBLE
                             } catch (_: Throwable) {
@@ -2416,7 +2393,7 @@ object KeyboardStyleHook {
         fieldName: String
     ): Int? {
         val dark = keyboardDark(service)
-        val active = activeNativePalette?.takeIf { XposedUtils.getObjectField(it, "n1") == dark }
+        val active = activeNativePalette?.takeIf { XposedUtils.getObjectField(it, field("na.d", "n1")) == dark }
         if (active != null) {
             val original = synchronized(originalAppsPanelColors) {
                 originalAppsPanelColors[active]?.get(fieldName)
@@ -2425,7 +2402,7 @@ object KeyboardStyleHook {
         }
         // Before the first Compose pass, use the APK's own normal palette.
         return try {
-            val palette = nativePalette(service.classLoader, dark) ?: return null
+            val palette = nativePalette(dark) ?: return null
             val original = synchronized(originalAppsPanelColors) {
                 originalAppsPanelColors[palette]?.get(fieldName)
             } ?: readLongField(palette, fieldName) ?: return null
@@ -2435,8 +2412,8 @@ object KeyboardStyleHook {
         }
     }
 
-    private fun nativePalette(loader: ClassLoader, dark: Boolean): Any? = runCatching {
-        Class.forName("na.p", true, loader).getDeclaredField(if (dark) "f" else "e")
+    private fun nativePalette(dark: Boolean): Any? = runCatching {
+        legacy.field(legacy.type("na.p"), if (dark) "f" else "e")
             .apply { isAccessible = true }.get(null)
     }.getOrNull()
 
@@ -2582,8 +2559,8 @@ object KeyboardStyleHook {
     }
 
     private fun applyOfficialMaterial(helper: Any) {
-        val material = XposedUtils.getObjectField(helper, "h") as? View ?: return
-        val service = XposedUtils.getObjectField(helper, "a") as? android.inputmethodservice.InputMethodService
+        val material = XposedUtils.getObjectField(helper, materialField("h")) as? View ?: return
+        val service = XposedUtils.getObjectField(helper, materialField("a")) as? android.inputmethodservice.InputMethodService
         service?.window?.window?.decorView?.let { ImeWindowCornerGuard.track(it, material) }
         val roundBottom = service?.window?.window?.decorView?.let { material.rootView !== it } ?: false
         OfficialAppearance.apply(material, roundBottom)
@@ -2665,7 +2642,7 @@ object KeyboardStyleHook {
 
                 // 4. Update HyperMaterialHelper's f3500h view which is the true keyboard bottom card
                 val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
-                val material = helper?.let { XposedUtils.getObjectField(it, "h") as? View }
+                val material = helper?.let { XposedUtils.getObjectField(it, materialField("h")) as? View }
                 if (material != null) window?.decorView?.let { ImeWindowCornerGuard.track(it, material) }
                 scheduleHyperMaterialRefresh(module, helper)
             } catch (t: Throwable) {

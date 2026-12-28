@@ -21,7 +21,9 @@ internal object HostFingerprints {
 
     fun resolve(bridge: DexKitBridge, loader: ClassLoader): FingerprintResult {
         val collector = FingerprintCollector()
-        val v21788 = TargetCompatibility.detect(loader) == TargetGeneration.V21788
+        val generation = TargetCompatibility.detect(loader)
+        val v21788 = generation == TargetGeneration.V21788
+        val legacy = generation == TargetGeneration.LEGACY
         collector.put(HostSymbols.ANTI_MISTOUCH_GATE, HostSymbols.ANTI_MISTOUCH_CALLERS) {
             val gate = single(bridge.findMethod {
                 matcher {
@@ -37,9 +39,9 @@ internal object HostFingerprints {
         }
         val hapticDispatcher by lazy {
             // The settings fragment also reads all three preferences in 21788.
-            val manager = if (v21788) Class.forName(SERVICE, false, loader).declaredMethods.single {
+            val manager = Class.forName(SERVICE, false, loader).declaredMethods.singleOrNull {
                 it.name.startsWith("getHapticFeedbackManager\$") && it.parameterCount == 0
-            }.returnType else null
+            }?.returnType
             single(bridge.findMethod {
                 matcher {
                     paramCount(2)
@@ -72,13 +74,14 @@ internal object HostFingerprints {
             val bitmap = single(painter.invokes.filter {
                 it.isConstructor && it.paramTypeNames == listOf("android.graphics.Bitmap")
             }.distinctBy { it.descriptor }, "Compose image bitmap")
-            val raster = if (v21788) {
+            val constructors = painter.invokes.filter {
+                it.isConstructor && it.paramTypeNames == listOf(bitmap.className)
+            }.distinctBy { it.descriptor }
+            val raster = if (constructors.isEmpty()) {
                 // The host now initializes the painter directly after invoking its superclass.
                 single(painter.usingFields.filter { it.usingType.isWrite() && it.field.typeName == bitmap.className }
                     .map { it.field.className }.distinct(), "Compose bitmap painter")
-            } else single(painter.invokes.filter {
-                it.isConstructor && it.paramTypeNames == listOf(bitmap.className)
-            }.distinctBy { it.descriptor }, "Compose bitmap painter").className
+            } else single(constructors, "Compose bitmap painter").className
             val item = single(bridge.findClass {
                 matcher { usingEqStrings("APPS", "KEYBOARD_LAYOUT", "SWITCH_KEYBOARD", "CLIPBOARD") }
             }.filter { it.getInstance(loader).isEnum }, "toolbar item")
@@ -136,11 +139,13 @@ internal object HostFingerprints {
             val parameters = card.getMethodInstance(loader).parameterTypes
             check(parameters[0].isEnum && parameters[1] == Float::class.javaPrimitiveType &&
                 parameters[4] == Map::class.java && parameters[5].isInterface)
-            val panel = single(bridge.findMethod {
-                matcher { returnType("void"); paramCount(17); usingNumbers(if (v21788) 1318900410 else -1570908958) }
-            }, "apps menu pagination")
+            val panel = single(listOf(1318900410, -1570908958).flatMap { marker ->
+                bridge.findMethod {
+                    matcher { returnType("void"); paramCount(17); usingNumbers(marker) }
+                }
+            }.distinctBy { it.descriptor }, "apps menu pagination")
             val chunk = single(panel.invokes.filter {
-                it.paramTypeNames == listOf(if (v21788) "java.util.List" else "java.lang.Iterable", "int") &&
+                it.paramTypeNames in listOf(listOf("java.util.List", "int"), listOf("java.lang.Iterable", "int")) &&
                     it.returnTypeName == "java.util.ArrayList"
             }.distinctBy { it.descriptor }, "apps menu page grouping")
             listOf(listOf(grid.descriptor), listOf(card.descriptor), listOf(panel.descriptor), listOf(chunk.descriptor))
@@ -180,13 +185,13 @@ internal object HostFingerprints {
             HostSymbols.HEIGHT_DRAG_KIND
         ) { keyboardHeight(bridge, loader).map { listOf(it) } }
         collector.put(HostSymbols.MODERN_KEYBOARD) {
-            listOf(ModernKeyboardFingerprint.resolve(bridge, loader).toProperties())
+            listOf(if (legacy) emptyList() else ModernKeyboardFingerprint.resolve(bridge, loader).toProperties())
         }
         collector.put(HostSymbols.BOTTOM_SPACING, HostSymbols.BOTTOM_SPACING_CONSUME,
             HostSymbols.BOTTOM_SPACING_CALLERS) { bottomSpacing(bridge, loader) }
         collector.put(HostSymbols.TOOLBAR_HEIGHT, HostSymbols.TOOLBAR_TOTAL_HEIGHT,
             HostSymbols.TOOLBAR_HEIGHT_CONSUME, HostSymbols.TOOLBAR_HEIGHT_CALLERS) { toolbarHeight(bridge, loader) }
-        collector.put(HostSymbols.KEYBOARD_CANDIDATE_TEXT_SIZE) { listOf(candidateTextSize(bridge, loader)) }
+        collector.put(HostSymbols.KEYBOARD_CANDIDATE_TEXT_SIZE) { listOf(candidateTextSize(bridge)) }
         collector.put(HostSymbols.CLOUD_BLACKLIST) { listOf(listOf(cloudBlacklistAttach(bridge))) }
         collector.put(HostSymbols.PANEL_EXPANSION, HostSymbols.PANEL_SNAP, HostSymbols.PANEL_ANIMATE,
             HostSymbols.PANEL_SPRING) { panelExpansion(bridge, loader) }
@@ -201,8 +206,24 @@ internal object HostFingerprints {
         val keyboard = KeyboardAbiFingerprints(bridge)
         collector.put(HostSymbols.T9_SHUANGPIN_INIT, HostSymbols.T9_SHUANGPIN_BOOLEAN,
             HostSymbols.T9_SHUANGPIN_STRING) { t9Shuangpin(bridge, loader) }
+        collector.put(HostSymbols.LEGACY_APPEARANCE) {
+            listOf(if (legacy) keyboard.resolve(HostSymbols.LEGACY_APPEARANCE) else emptyList())
+        }
+        val actions = runCatching { keyboard.resolve(HostSymbols.KEYBOARD_ACTIONS) }
         KeyboardAbi.groups.forEach { group ->
-            collector.put(group) { listOf(keyboard.resolve(group)) }
+            collector.put(group) {
+                val applicable = when (group) {
+                    HostSymbols.INLINE_EDITOR -> v21788
+                    HostSymbols.HANDWRITING -> v21788 || actions.getOrNull().orEmpty().any { it.startsWith("c:candidate.Select=") }
+                    HostSymbols.KEYCAP, HostSymbols.SYMBOL_CELLS -> !legacy
+                    else -> true
+                }
+                listOf(when {
+                    !applicable -> emptyList()
+                    group == HostSymbols.KEYBOARD_ACTIONS -> actions.getOrThrow()
+                    else -> keyboard.resolve(group)
+                })
+            }
         }
         return collector.result()
     }
@@ -256,7 +277,6 @@ internal object HostFingerprints {
                     name("onDraw")
                     paramTypes("android.graphics.Canvas")
                     returnType("void")
-                    if (TargetCompatibility.detect(loader) != TargetGeneration.V21788) usingEqStrings("canvas")
                 }
             }.filter { method ->
                 val calls = method.invokes.filter { it.className == "android.graphics.Canvas" }.map { it.name }
@@ -306,24 +326,23 @@ internal object HostFingerprints {
 
     /** T9 already passes digit groups to the native decoder's ShuangPin implementation. */
     private fun t9Shuangpin(bridge: DexKitBridge, loader: ClassLoader): List<List<String>> {
-        val generation = TargetCompatibility.detect(loader)
-        if (generation == TargetGeneration.V21571 || generation == TargetGeneration.V21788) {
-            // The engine receives its preferences in a config snapshot built by the open coroutine.
-            val config = single(bridge.findMethod {
-                matcher {
-                    modifiers(Modifier.STATIC)
-                    paramCount(0)
-                    usingEqStrings("shuangpin_enabled", "shuangpin_scheme", "fuzzy_pinyin_master_enabled")
-                }
-            }, "engine configuration snapshot")
-            val open = single(config.callers.filter {
-                it.paramTypeNames == listOf("java.lang.Object") && it.returnTypeName == "java.lang.Object" &&
-                    (if (generation == TargetGeneration.V21788) {
-                        it.usingFields.any { field -> field.field.className == "ob1" && field.field.typeName == config.returnTypeName }
-                    } else "composingText" in it.usingStrings &&
-                    it.invokes.any { call -> call.isConstructor && call.paramTypeNames.take(3)
-                        .let { params -> params.size == 3 && params[0] == Context::class.java.name &&
-                            params[2] == config.returnTypeName } })
+        // Newer engines pass the preference snapshot through a constructor or a captured field.
+        val snapshots = bridge.findMethod {
+            matcher {
+                modifiers(Modifier.STATIC)
+                paramCount(0)
+                usingEqStrings("shuangpin_enabled", "shuangpin_scheme", "fuzzy_pinyin_master_enabled")
+            }
+        }
+        if (snapshots.isNotEmpty()) {
+            val config = single(snapshots, "engine configuration snapshot")
+            val open = single(config.callers.filter { caller ->
+                caller.paramTypeNames == listOf("java.lang.Object") && caller.returnTypeName == "java.lang.Object" &&
+                    (caller.usingFields.any { it.field.typeName == config.returnTypeName } ||
+                        "composingText" in caller.usingStrings && caller.invokes.any { call ->
+                            call.isConstructor && call.paramTypeNames.firstOrNull() == Context::class.java.name &&
+                                call.paramTypeNames.getOrNull(2) == config.returnTypeName
+                        })
             }.distinctBy { it.descriptor }, "engine open coroutine")
             return t9ShuangpinPreferences(open, config, loader)
         }
@@ -409,7 +428,7 @@ internal object HostFingerprints {
             listOf(consume.descriptor), callers)
     }
 
-    private fun candidateTextSize(bridge: DexKitBridge, loader: ClassLoader): List<String> {
+    private fun candidateTextSize(bridge: DexKitBridge): List<String> {
         val collapsed = single(bridge.findMethod {
             matcher {
                 modifiers(Modifier.STATIC)
@@ -419,15 +438,18 @@ internal object HostFingerprints {
             }
         }, "collapsed candidate text size")
         val composer = collapsed.paramTypeNames.single()
-        val expanded = single(bridge.findMethod {
+        // Newer pages read both dimensions before starting the row lambda.
+        val pages = bridge.findMethod {
             matcher {
-                if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) {
-                    // The page composable now computes both sizes before starting the row lambda.
-                    modifiers(Modifier.STATIC)
-                    returnType("void")
-                    addUsingField(FieldMatcher().name("candidate_page_text_size"))
-                    addUsingField(FieldMatcher().name("candidate_page_text_size_min"))
-                } else {
+                modifiers(Modifier.STATIC)
+                returnType("void")
+                addUsingField(FieldMatcher().name("candidate_page_text_size"))
+                addUsingField(FieldMatcher().name("candidate_page_text_size_min"))
+            }
+        }
+        val expanded = single(pages.ifEmpty {
+            bridge.findMethod {
+                matcher {
                     returnType("java.lang.Object")
                     paramTypes("java.lang.Object", "java.lang.Object", "java.lang.Object")
                     usingEqStrings("\$this\$BoxWithConstraints")
@@ -601,7 +623,6 @@ internal object HostFingerprints {
                 matcher {
                     paramTypes(Any::class.java, Any::class.java)
                     returnType(Any::class.java)
-                    if (TargetCompatibility.detect(loader) != TargetGeneration.V21788) usingEqStrings("rect")
                     usingNumbers(-50, 50)
                 }
             }.filter { method ->
@@ -706,7 +727,7 @@ internal object HostFingerprints {
 
     private fun panelCloseAnchor(bridge: DexKitBridge, loader: ClassLoader): PanelCloseAnchor {
         // 0.2.1358 made the handler a suspend function: (service, continuation) -> Object.
-        val suffix = if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) "\$app" else "\$app_iflytekFullRelease"
+        val suffix = Class.forName(SERVICE, false, loader).imeMethod("getSmartReplyInputHost").name.removePrefix("getSmartReplyInputHost")
         val close = single(bridge.findMethod {
             matcher {
                 modifiers(Modifier.STATIC)

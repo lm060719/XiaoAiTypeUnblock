@@ -182,27 +182,25 @@ internal object KeycapStyleHook {
         check(composer > 0)
         val current = TargetCompatibility.detect(loader) == TargetGeneration.V21788
         // 21788 clips through a dedicated wrapper. Its graphicsLayer mask also changed.
-        fun modifierMethod(owner: String, name: String, vararg args: Class<*>): Method =
-            Class.forName(owner, false, loader).getDeclaredMethod(name, bridge.modifier, *args).also {
-                require(Modifier.isStatic(it.modifiers) && it.returnType == bridge.modifier)
-            }
-        val graphics = if (current) modifierMethod("da5", "w", Class.forName("nz4", false, loader))
-        else Class.forName("androidx.compose.ui.graphics.a", false, loader).declaredMethods.single {
-            it.parameterCount == 7 && it.parameterTypes.first() == bridge.modifier &&
-                it.parameterTypes.last() == Int::class.javaPrimitiveType
+        val caps = KeyboardAbi.binding(loader, HostSymbols.KEYCAP)
+        fun operation(owner: String, name: String) = caps.namedMethods(owner, name).single().also {
+            require(Modifier.isStatic(it.modifiers) && it.returnType == bridge.modifier &&
+                it.parameterTypes.first() == bridge.modifier)
         }
+        val graphics = operation(if (current) "z9.u7" else "binding.graphics", "clip")
         val shape = graphics.parameterTypes[if (current) 1 else 5]
-        val foundation = Class.forName(if (current) "xa4" else "androidx.compose.foundation.a", false, loader).declaredMethods
-        val solid = foundation.single { it.parameterCount == 3 && it.parameterTypes[0] == bridge.modifier &&
-            it.parameterTypes[1] == Long::class.javaPrimitiveType && it.parameterTypes[2] == shape }
-        val brush = foundation.single { it.parameterCount == 4 && it.parameterTypes[0] == bridge.modifier &&
-            it.parameterTypes[2] == shape && it.parameterTypes[3] == Int::class.javaPrimitiveType }
-        val drawBehind = if (current) modifierMethod("v53", "o", bridge.callback)
-            else modifierMethod("androidx.compose.ui.draw.a", "a", bridge.callback)
-        val defaults = if (current) modifierMethod("xa4", "h", java.lang.Long.TYPE) else null
-        val shadow = if (current) modifierMethod("fc4", "q", java.lang.Float.TYPE, shape,
-            java.lang.Long.TYPE, java.lang.Long.TYPE, Integer.TYPE) else null
-        val border = if (current) modifierMethod("x80", "e", java.lang.Float.TYPE, java.lang.Long.TYPE, shape) else null
+        val foundation = if (current) caps.type("binding.background").declaredMethods else emptyArray()
+        val solid = if (!current) operation("binding.base", "solid") else foundation.single {
+            it.parameterCount == 3 && it.parameterTypes[0] == bridge.modifier &&
+                it.parameterTypes[1] == Long::class.javaPrimitiveType && it.parameterTypes[2] == shape }
+        val brush = if (!current) operation("binding.base", "brush") else foundation.single {
+            it.parameterCount == 4 && it.parameterTypes[0] == bridge.modifier &&
+                it.parameterTypes[2] == shape && it.parameterTypes[3] == Int::class.javaPrimitiveType }
+        val drawBehind = operation(if (current) "androidx.compose.ui.draw.a" else "binding.drawing", "drawBehind")
+        require(drawBehind.parameterTypes[1] == bridge.callback)
+        val defaults = if (current) operation("binding.background", "background") else null
+        val shadow = if (current) operation("binding.shadow", "shadow") else null
+        val border = if (current) operation("binding.border", "border") else null
         val palette = renderer.parameterTypes[1]
         val paletteFields = listOf("keyboardBackground", "keyBackgroundDefault", "keyBackgroundSpecial",
             "keyBackgroundEnter", "keyBackgroundEnterGradientEnd", "keyTextColor", "keyTextColorEnter").associateWith {
@@ -541,52 +539,34 @@ internal object KeycapStyleHook {
         for (method in listOfNotNull(renderer, graphics, solid, brush, drawBehind, defaults, shadow, border))
             module.deoptimize(method)
         runCatching {
-            installSymbolCells(module, loader, bridge, palette, symbolRail, ::imageCache) { colors, name ->
+            installSymbolCells(module, KeyboardAbi.binding(loader, HostSymbols.SYMBOL_CELLS), current, bridge, symbolRail, ::imageCache) { colors, name ->
                 paletteColor(colors, name)
             }
-        }.onFailure { XposedUtils.logWarn(module, "Symbol cell appearance unavailable: $it") }
+        }.onFailure {
+            HostSymbols.markUnavailable(HostSymbols.SYMBOL_CELLS, it)
+            XposedUtils.logWarn(module, "Symbol cell appearance unavailable: $it")
+        }
         XposedUtils.log(module, "Per-key appearance installed")
     }
 
-    private fun installSymbolCells(module: XposedInterface, loader: ClassLoader, bridge: ShortcutSwipeHostBridge,
-                                   palette: Class<*>, legacyRail: ThreadLocal<SidebarRender>,
+    private fun installSymbolCells(module: XposedInterface, abi: KeyboardAbi, current: Boolean,
+                                   bridge: ShortcutSwipeHostBridge, legacyRail: ThreadLocal<SidebarRender>,
                                    images: (Any) -> Images,
                                    color: (Any, String) -> Int) {
-        val owners = when (palette.name) {
-            "ma.k" -> listOf("z9.u7")
-            "va.j" -> listOf("ja.ia")
-            "ra.j" -> listOf("fa.ta", "fa.za")
-            "ta.j" -> listOf("ha.db")
-            "hq2" -> listOf("mw3")
-            else -> return
-        }
-        val methods = owners.flatMap { runCatching { Class.forName(it, false, loader).declaredMethods.toList() }
-            .getOrDefault(emptyList()) }
-        val symbol = methods.single { m -> m.parameterTypes.let {
-            it.size == 10 && it[0] == String::class.java && it[2] == palette && it[4] == java.lang.Long.TYPE
-        } }
+        val symbol = abi.namedMethods("binding.symbol", "symbol").single()
+        val box = abi.namedMethods("binding.symbol", "box").single()
+        val rail = abi.namedMethods("binding.symbol", "rail").single()
         val composer = symbol.parameterTypes[8]
-        val cells = symbol.declaringClass.declaredMethods
-        val box = cells.single { m -> m.parameterTypes.let {
-            it.size == 7 && it[0] == bridge.modifier && it[1] == Boolean::class.javaPrimitiveType &&
-                it[2] == it[1] && it[3] == java.lang.Long.TYPE && it[5] == composer
-        } }
-        val current = palette.name == "hq2"
-        val rail = cells.single { m -> m.parameterTypes.let {
-            if (current) m.name == "f" && it.size == 8 && it[1] == bridge.modifier && it[5] == composer
-            else it.size == 7 && it[0] == Boolean::class.javaPrimitiveType && it[1] == palette &&
-                it[3] == bridge.modifier && it[5] == composer
-        } }
+        require(box.parameterTypes[0] == bridge.modifier && box.parameterTypes[5] == composer)
+        require(rail.parameterTypes[if (current) 1 else 3] == bridge.modifier && rail.parameterTypes[5] == composer)
 
         // The grid box also draws dividers. Only decorate the immediate call from a symbol.
         val gridCell = ThreadLocal<SidebarRender>()
         val railCell = if (current) ThreadLocal<SidebarRender>() else legacyRail
         // 21788 selects either a brush or a solid before adding the click handler.
         if (current) {
-            val clickable = Class.forName("ll3", false, loader).declaredMethods.single {
-                it.name == "f" && it.parameterCount == 5 && it.parameterTypes.first() == bridge.modifier &&
-                    it.returnType == bridge.modifier
-            }
+            val clickable = abi.namedMethods("binding.click", "click").single()
+            require(clickable.parameterTypes.first() == bridge.modifier && clickable.returnType == bridge.modifier)
             module.hook(clickable).intercept { chain ->
                 val render = railCell.get() ?: return@intercept chain.proceed()
                 railCell.remove()

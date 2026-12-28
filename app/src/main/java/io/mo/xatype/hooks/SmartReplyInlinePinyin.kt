@@ -4,6 +4,9 @@ import android.inputmethodservice.InputMethodService
 import android.os.Looper
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.imeMethod
+import io.mo.xatype.compat.HostSymbols
+import io.mo.xatype.compat.KeyboardAbi
+import io.mo.xatype.keyboard.HostComposeState
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HostEngine
 import io.mo.xatype.keyboard.InlinePinyinLogic
@@ -12,31 +15,28 @@ import java.lang.reflect.Proxy
 
 /** 21788. The AI editor is a Compose TextField, independent of currentInputConnection. */
 internal class SmartReplyInlinePinyin(loader: ClassLoader, private val engine: HostEngine) {
-    private fun type(name: String) = Class.forName(name, false, hostLoader)
-    private val hostLoader = loader
-    private val ime = type("com.mi.ime.MiInputMethodService")
+    private val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_SWIPE)
+    private val editor = KeyboardAbi.binding(loader, HostSymbols.INLINE_EDITOR)
+    private val ime = abi.type("com.mi.ime.MiInputMethodService")
     private val host = ime.imeMethod("getSmartReplyInputHost")
     private val panel = ime.imeMethod("getSmartReplyInput")
-    private val flow = panel.returnType.getDeclaredField("a").apply { isAccessible = true }
+    private val flow = editor.field(panel.returnType, "flow")
     private val read = flow.type.getMethod("getValue")
-    private val mode = type("vr").getMethod("e")
-    private val value = type("uh5")
-    private val text = value.getDeclaredField("a").apply { isAccessible = true }
-    private val selection = value.getDeclaredField("b").apply { isAccessible = true }
-    private val composition = value.getDeclaredField("c").apply { isAccessible = true }
+    private val mode = editor.namedMethods("engine.Handle", "mode").single()
+    private val value = editor.type("binding.text")
+    private val text = editor.field(value, "text")
+    private val selection = editor.field(value, "selection")
+    private val composition = editor.field(value, "composition")
     private val makeValue = value.getConstructor(String::class.java, Long::class.javaPrimitiveType, composition.type)
-    private val stateType = type("q24")
-    private val state = stateType.getConstructor(Any::class.java, type("u55"))
-        .newInstance(null, type("o52").getField("W").get(null))
-    private val get = stateType.getMethod("getValue")
-    private val set = stateType.getMethod("setValue", Any::class.java)
+    private val states = HostComposeState(abi)
+    private val state = states.create(null)
     private class Preview(val base: Any, val letters: String)
     private var current: Preview? = null
     private val rendering = ThreadLocal<Any>()
 
     // Never pass the preview back through onValueChange, including selection-only edits.
-    private val unit = type("iw5").getField("a").get(null)
-    private val ignorePreviewEdit = Proxy.newProxyInstance(loader, arrayOf(type("du1"))) { proxy, method, args ->
+    private val unit = abi.field(abi.type("nc.m"), "a").get(null)
+    private val ignorePreviewEdit = Proxy.newProxyInstance(loader, arrayOf(abi.type("bd.b"))) { proxy, method, args ->
         when (method.name) {
             "equals" -> proxy === args?.firstOrNull()
             "hashCode" -> System.identityHashCode(proxy)
@@ -47,7 +47,7 @@ internal class SmartReplyInlinePinyin(loader: ClassLoader, private val engine: H
 
     fun clear() {
         if (current != null) {
-            set.invoke(state, null as Any?)
+            states.write(state, null)
             current = null
         }
     }
@@ -65,18 +65,20 @@ internal class SmartReplyInlinePinyin(loader: ClassLoader, private val engine: H
         val base = read.invoke(flow.get(panel.invoke(service))) ?: return clear()
         if (composition.get(base) != null) return clear()
         val preview = Preview(base, letters)
-        set.invoke(state, preview)
+        states.write(state, preview)
         current = preview
     }
 
     fun install(module: XposedInterface, service: () -> InputMethodService?) {
-        val update = type("w65").getDeclaredMethod("q1", ime, host.returnType, type("vr"), engine.resultType, type("dj0"))
-        val container = type("z94").declaredMethods.single { it.name == "e" && it.parameterTypes.firstOrNull() == value }
-        val field = type("da5").declaredMethods.single {
-            it.name == "l" && it.parameterCount == 21 && it.parameterTypes.first() == value
-        }
-        val reset = panel.returnType.getDeclaredMethod("b")
-        val decoding = ime.imeMethod("getDecodingInfo").returnType.getDeclaredMethod("h", String::class.java)
+        val update = editor.namedMethods("binding.update", "update").single()
+        val container = editor.namedMethods("binding.container", "container").single()
+        val field = editor.namedMethods("z9.u7", "editor").single()
+        val reset = editor.namedMethods("binding.reset", "reset").single()
+        val decoding = editor.namedMethods("binding.decode", "decode").single()
+        require(update.parameterTypes.take(4) == listOf(ime, host.returnType, mode.declaringClass, engine.resultType))
+        require(container.parameterTypes.first() == value && field.parameterTypes.first() == value)
+        require(field.parameterTypes[1].isInstance(ignorePreviewEdit) && field.parameterTypes[18] == Integer.TYPE)
+        require(reset.declaringClass == panel.returnType && decoding.declaringClass == ime.imeMethod("getDecodingInfo").returnType)
         module.hook(container).intercept { chain ->
             rendering.set(chain.getArg(0))
             try { chain.proceed() } finally { rendering.remove() }
@@ -86,7 +88,7 @@ internal class SmartReplyInlinePinyin(loader: ClassLoader, private val engine: H
             val base = chain.getArg(0) ?: return@intercept chain.proceed()
             if (rendering.get() !== base) return@intercept chain.proceed()
             // Observe inside the AI composable's restart group, even when there is no preview yet.
-            val preview = get.invoke(state) as? Preview
+            val preview = states.read(state) as? Preview
             val args = chain.args.toTypedArray()
             if (preview != null && preview.base === base && preview === current) {
                 InlinePinyinLogic.preview(text.get(base).toString(), selection.getLong(base), preview.letters)?.let {

@@ -11,7 +11,8 @@ import org.luckypray.dexkit.query.enums.StringMatchType
  * the input method for its clipboard panel. Most of its API keeps readable
  * names; these are the obfuscated or compiler-numbered ones.
  */
-object PhraseSymbols : SymbolTable(2, PhraseFingerprints::resolve) {
+object PhraseSymbols : SymbolTable(3, PhraseFingerprints::resolve) {
+    const val SWIPE_LISTENERS = "clipboard.swipeListeners"
     const val STORAGE_WRITE = "storage.write"
     const val STORAGE_ENTRY = "storage.entry"
     const val POPUP_UPDATE_LAMBDA = "popup.updateLambda"
@@ -21,11 +22,12 @@ object PhraseSymbols : SymbolTable(2, PhraseFingerprints::resolve) {
 
     override val keys = listOf(
         STORAGE_WRITE, STORAGE_ENTRY, POPUP_UPDATE_LAMBDA, POPUP_REMOTE_LAMBDA,
-        POPUP_INIT_TASK, MANAGER_RUNNABLES
+        POPUP_INIT_TASK, MANAGER_RUNNABLES, SWIPE_LISTENERS
     )
 
     override fun validateValues(key: String, values: List<String>): Boolean =
-        if (key == MANAGER_RUNNABLES) values.isEmpty() || super.validateValues(key, values)
+        if (key == SWIPE_LISTENERS) values.size == 2 && values.distinct().size == 2 && super.validateValues(key, values)
+        else if (key == MANAGER_RUNNABLES) values.isEmpty() || super.validateValues(key, values)
         else values.size == 1 && super.validateValues(key, values)
 }
 
@@ -92,6 +94,23 @@ internal object PhraseFingerprints {
                 )
             }, "popup history task")
             listOf(listOf(checkNotNull(task.declaredClass).descriptor))
+        }
+        collector.put(PhraseSymbols.SWIPE_LISTENERS) {
+            val callbacks = bridge.findMethod {
+                matcher {
+                    name = "onOpened"
+                    paramTypes("com.miui.inputmethod.SwipeRevealLayout")
+                    returnType("void")
+                }
+            }
+            listOf(listOf("Clipboard", "Phrase").map { kind ->
+                val holder = "com.miui.inputmethod.InputMethod" + kind + "Adapter\$ViewHolder"
+                single(callbacks.filter { callback ->
+                    callback.className.startsWith("$holder\$") &&
+                        callback.getMethodInstance(loader).declaringClass.declaredMethods
+                            .map { it.name }.containsAll(listOf("onSlide", "viewSlideRelease"))
+                }, "$kind swipe listener").descriptor
+            })
         }
         // Callers that ART may inline manager methods into; deoptimized only.
         collector.put(PhraseSymbols.MANAGER_RUNNABLES) {

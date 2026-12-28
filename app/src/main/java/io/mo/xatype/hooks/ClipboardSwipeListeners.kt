@@ -1,5 +1,7 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.compat.PhraseSymbols
+import io.mo.xatype.compat.LoadedApkSource
 import io.mo.xatype.util.XposedUtils
 import java.util.WeakHashMap
 
@@ -14,7 +16,6 @@ internal object ClipboardSwipeListeners {
         "com.miui.inputmethod.InputMethodClipboardAdapter\$ViewHolder",
         "com.miui.inputmethod.InputMethodPhraseAdapter\$ViewHolder"
     )
-    private const val MAX_ANONYMOUS = 16
 
     val CALLBACKS = setOf("onOpened", "onSlide", "viewSlideRelease")
 
@@ -22,11 +23,14 @@ internal object ClipboardSwipeListeners {
     private val found = WeakHashMap<ClassLoader, List<Class<*>>>()
 
     fun find(classLoader: ClassLoader): List<Class<*>> = synchronized(found) {
-        found.getOrPut(classLoader) {
-            HOLDERS.flatMap { holder ->
-                (1..MAX_ANONYMOUS).mapNotNull { XposedUtils.findClass("$holder\$$it", classLoader) }
-                    .filter { type -> type.declaredMethods.any { it.name in CALLBACKS } }
-            }
-        }
+        found[classLoader]?.let { return@synchronized it }
+        // Phrase can be loaded by multiple plugin loaders. Resolve the scanned
+        // owners again in this loader and never cache an early, incomplete scan.
+        val scanned = PhraseSymbols.methods(PhraseSymbols.SWIPE_LISTENERS).map { it.declaringClass.name }
+        val names = scanned.ifEmpty { LoadedApkSource.nestedClasses(classLoader, HOLDERS) }
+        HOLDERS.mapNotNull { holder ->
+            names.filter { it.startsWith("$holder\$") }.mapNotNull { XposedUtils.findClass(it, classLoader) }
+                .singleOrNull { type -> type.declaredMethods.map { it.name }.containsAll(CALLBACKS) }
+        }.also { if (it.size == HOLDERS.size) found[classLoader] = it }
     }
 }

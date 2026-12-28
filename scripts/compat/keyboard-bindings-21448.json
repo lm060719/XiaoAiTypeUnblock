@@ -1,0 +1,53 @@
+{
+ "groups": {
+  "keyboard.handwriting": [
+   "c:binding.candidateManager",
+   "f:binding.candidateManager#candidates"
+  ],
+  "keyboard.keycap": [
+   "c:binding.graphics",
+   "m:binding.graphics#clip(Lb1/l;FFFFLi1/m0;I)Lb1/l;",
+   "c:binding.drawing",
+   "m:binding.drawing#drawBehind(Lb1/l;Lmd/b;)Lb1/l;",
+   "c:binding.base",
+   "m:binding.base#solid(Lb1/l;JLi1/m0;)Lb1/l;",
+   "m:binding.base#brush(Lb1/l;Li1/o;Li1/m0;I)Lb1/l;"
+  ],
+  "keyboard.symbolCells": [
+   "c:binding.symbol",
+   "m:binding.symbol#symbol(Ljava/lang/String;Loa/r;Lra/j;FJZZLkotlin/jvm/functions/Function0;Lp0/r;I)V",
+   "m:binding.symbol#box(Lb1/l;ZZJLx0/b;Lp0/r;I)V",
+   "m:binding.symbol#rail(ZLra/j;Lkotlin/jvm/functions/Function0;Lb1/l;Lx0/b;Lp0/r;I)V"
+  ]
+ },
+ "reference": {
+  "c:binding.base": "Landroidx/compose/foundation/a;",
+  "c:binding.candidateManager": "Lfb/v0;",
+  "c:binding.drawing": "Landroidx/compose/ui/draw/a;",
+  "c:binding.graphics": "Landroidx/compose/ui/graphics/a;",
+  "c:binding.symbol": "Lfa/za;",
+  "f:binding.candidateManager#candidates": "Lfb/v0;->j:Lae/t0;",
+  "m:binding.base#brush(Lb1/l;Li1/o;Li1/m0;I)Lb1/l;": "Landroidx/compose/foundation/a;->a(Lb1/l;Li1/o;Li1/m0;I)Lb1/l;",
+  "m:binding.base#solid(Lb1/l;JLi1/m0;)Lb1/l;": "Landroidx/compose/foundation/a;->b(Lb1/l;JLi1/m0;)Lb1/l;",
+  "m:binding.drawing#drawBehind(Lb1/l;Lmd/b;)Lb1/l;": "Landroidx/compose/ui/draw/a;->a(Lb1/l;Lmd/b;)Lb1/l;",
+  "m:binding.graphics#clip(Lb1/l;FFFFLi1/m0;I)Lb1/l;": "Landroidx/compose/ui/graphics/a;->b(Lb1/l;FFFFLi1/m0;I)Lb1/l;",
+  "m:binding.symbol#box(Lb1/l;ZZJLx0/b;Lp0/r;I)V": "Lfa/za;->r(Lb1/l;ZZJLx0/b;Lp0/r;I)V",
+  "m:binding.symbol#rail(ZLra/j;Lkotlin/jvm/functions/Function0;Lb1/l;Lx0/b;Lp0/r;I)V": "Lfa/za;->m0(ZLra/j;Lkotlin/jvm/functions/Function0;Lb1/l;Lx0/b;Lp0/r;I)V",
+  "m:binding.symbol#symbol(Ljava/lang/String;Loa/r;Lra/j;FJZZLkotlin/jvm/functions/Function0;Lp0/r;I)V": "Lfa/za;->t0(Ljava/lang/String;Loa/r;Lra/j;FJZZLkotlin/jvm/functions/Function0;Lp0/r;I)V"
+ },
+ "targets": {
+  "c:binding.base": "Landroidx/compose/foundation/a;",
+  "c:binding.candidateManager": "Lfb/v0;",
+  "c:binding.drawing": "Landroidx/compose/ui/draw/a;",
+  "c:binding.graphics": "Landroidx/compose/ui/graphics/a;",
+  "c:binding.symbol": "Lfa/za;",
+  "f:binding.candidateManager#candidates": "Lfb/v0;->j:Lae/t0;",
+  "m:binding.base#brush(Lb1/l;Li1/o;Li1/m0;I)Lb1/l;": "Landroidx/compose/foundation/a;->a(Lb1/l;Li1/o;Li1/m0;I)Lb1/l;",
+  "m:binding.base#solid(Lb1/l;JLi1/m0;)Lb1/l;": "Landroidx/compose/foundation/a;->b(Lb1/l;JLi1/m0;)Lb1/l;",
+  "m:binding.drawing#drawBehind(Lb1/l;Lmd/b;)Lb1/l;": "Landroidx/compose/ui/draw/a;->a(Lb1/l;Lmd/b;)Lb1/l;",
+  "m:binding.graphics#clip(Lb1/l;FFFFLi1/m0;I)Lb1/l;": "Landroidx/compose/ui/graphics/a;->b(Lb1/l;FFFFLi1/m0;I)Lb1/l;",
+  "m:binding.symbol#box(Lb1/l;ZZJLx0/b;Lp0/r;I)V": "Lfa/za;->r(Lb1/l;ZZJLx0/b;Lp0/r;I)V",
+  "m:binding.symbol#rail(ZLra/j;Lkotlin/jvm/functions/Function0;Lb1/l;Lx0/b;Lp0/r;I)V": "Lfa/za;->m0(ZLra/j;Lkotlin/jvm/functions/Function0;Lb1/l;Lx0/b;Lp0/r;I)V",
+  "m:binding.symbol#symbol(Ljava/lang/String;Loa/r;Lra/j;FJZZLkotlin/jvm/functions/Function0;Lp0/r;I)V": "Lfa/za;->t0(Ljava/lang/String;Loa/r;Lra/j;FJZZLkotlin/jvm/functions/Function0;Lp0/r;I)V"
+ }
+}

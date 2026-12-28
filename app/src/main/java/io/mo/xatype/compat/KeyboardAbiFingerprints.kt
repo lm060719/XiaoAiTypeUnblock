@@ -90,19 +90,26 @@ private class Variant(private val bridge: DexKitBridge, private val reference: J
     private fun normalize(codes: List<Int>) = codes.map { if (it == 0x1b) 0x1a else it }
 
     private fun shape(method: MethodData): String =
-        "${java.lang.reflect.Modifier.isStatic(method.modifiers)}:${coarse(method.returnTypeName)}:" +
-            method.paramTypeNames.joinToString(",", transform = ::coarse)
-
-    private fun coarse(type: String): String =
-        if ('.' !in type || type.startsWith("java.") || type.startsWith("android.") ||
-            type.startsWith("com.mi.") || type.startsWith("kotlin.jvm.functions.")) type else "*"
+        "${java.lang.reflect.Modifier.isStatic(method.modifiers)}:${keyboardTypeShape(method.returnTypeName)}:" +
+            method.paramTypeNames.joinToString(",", transform = ::keyboardTypeShape)
 }
+
+// A class in the default package has no dot either. Only JVM primitives are
+// stable by that criterion. Keep this in sync with abi_match/generate.py.
+private val primitiveNames = setOf("void", "boolean", "byte", "char", "short", "int", "long", "float", "double")
+
+internal fun keyboardTypeShape(type: String): String =
+    if (type.substringBefore('[') in primitiveNames || type.startsWith("java.") || type.startsWith("android.") ||
+        type.startsWith("com.mi.") || type.startsWith("kotlin.jvm.functions.")) type else "*"
 
 internal object KeyboardAbiReference {
     /** Witnesses from verified host builds, newest first; all share the same ID labels. */
     private val resources = listOf(
         "/xatype/keyboard-abi-21788.json", "/xatype/keyboard-abi-21571.json", "/xatype/keyboard-abi-21448.json",
-        "/xatype/keyboard-abi-21358.json", "/xatype/keyboard-abi-21246.json", "/xatype/keyboard-abi.json"
+        "/xatype/keyboard-abi-21358.json", "/xatype/keyboard-abi-21246.json", "/xatype/keyboard-abi-20701.json",
+        "/xatype/keyboard-bindings-21571.json", "/xatype/keyboard-bindings-21448.json",
+        "/xatype/keyboard-bindings-21358.json", "/xatype/keyboard-bindings-21246.json",
+        "/xatype/keyboard-bindings-21053.json", "/xatype/keyboard-abi.json"
     )
 
     val variants: List<JSONObject> by lazy {

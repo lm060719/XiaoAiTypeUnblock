@@ -131,7 +131,10 @@ object KeyboardShortcutsHook {
         if (handwriting != null && coroutines != null && abi.hasType("candidate.Select")) {
             runCatching {
                 handwriting.nativeCandidates = HandwritingCandidates(module, abi, coroutines.unit, handwriting::choose)
-            }.onFailure { XposedUtils.logWarn(module, "Native handwriting row unavailable: $it") }
+            }.onFailure {
+                HostSymbols.markUnavailable(HostSymbols.HANDWRITING, it)
+                XposedUtils.logWarn(module, "Native handwriting row unavailable: $it")
+            }
         }
 
         fun captureManager(instance: Any) {
@@ -358,7 +361,10 @@ object KeyboardShortcutsHook {
         runCatching {
             KeycapStyleHook.install(module, loader, ::swipeEnabled) { io.mo.xatype.keyboard.KeycapLayout.fromHost(visibleLayout(), nativeLayoutId) }
             KeycapStyleHook.refreshLanguageLabel(service)
-        }.onFailure { XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it) }
+        }.onFailure {
+            HostSymbols.markUnavailable(HostSymbols.KEYCAP, it)
+            XposedUtils.logError(module, "Per-key appearance is unavailable for this host", it)
+        }
         XposedUtils.log(module, "Independent downward swipe shortcut hooks installed (resolved ABI)")
     }
 

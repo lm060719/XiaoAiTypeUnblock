@@ -1,7 +1,7 @@
 package io.mo.xatype.compat
 
 /** Members of the input method (com.xiaomi.type), located by [HostFingerprints]. */
-object HostSymbols : SymbolTable(26, HostFingerprints::resolve) {
+object HostSymbols : SymbolTable(27, HostFingerprints::resolve) {
     const val ONE_HAND_MENU_GRID = "keyboard.oneHandMenuGrid"
     const val ONE_HAND_MENU_CARD = "keyboard.oneHandMenuCard"
     const val ONE_HAND_MENU_PANEL = "keyboard.oneHandMenuPanel"
@@ -35,6 +35,11 @@ object HostSymbols : SymbolTable(26, HostFingerprints::resolve) {
     const val T9_SHUANGPIN_INIT = "keyboard.t9ShuangpinInit"
     const val T9_SHUANGPIN_BOOLEAN = "keyboard.t9ShuangpinBoolean"
     const val T9_SHUANGPIN_STRING = "keyboard.t9ShuangpinString"
+    const val LEGACY_APPEARANCE = "keyboard.legacyAppearance"
+    const val KEYCAP = "keyboard.keycap"
+    const val SYMBOL_CELLS = "keyboard.symbolCells"
+    const val INLINE_EDITOR = "keyboard.inlineEditor"
+    const val HANDWRITING = "keyboard.handwriting"
     const val KEYBOARD_ENGINE = "keyboard.engine"
     /** Status only: emoji candidates bind through [KEYBOARD_ENGINE] and add no scan group. */
     const val KEYBOARD_EMOJI = "keyboard.emoji"
@@ -87,10 +92,11 @@ object HostSymbols : SymbolTable(26, HostFingerprints::resolve) {
         BACKSPACE_POPUPS, BACKSPACE_DIRECTION, KEYBOARD_KEY_PREVIEW, KEYBOARD_KEY_PREVIEW_FILL, T9_SIDEBAR_KEY, T9_SIDEBAR_PANEL, KOTLIN_COROUTINES,
         AI_SAFETY_PARSERS, VOICE_MODERATION, ASR_ERROR_MAPPER, ASR_ERROR_CALLBACK,
         OS_VERSION_GATE, HEIGHT_RECT, HEIGHT_CLAMP, HEIGHT_RECT_GETTER, HEIGHT_LAYOUT,
-        HEIGHT_DRAG, HEIGHT_DRAG_KIND, MODERN_KEYBOARD,
+        HEIGHT_DRAG, HEIGHT_DRAG_KIND, MODERN_KEYBOARD, LEGACY_APPEARANCE,
         BOTTOM_SPACING, BOTTOM_SPACING_CONSUME, BOTTOM_SPACING_CALLERS,
         TOOLBAR_PAINTER, TOOLBAR_BITMAP, TOOLBAR_ROWS, TOOLBAR_PINS, TOOLBAR_PIN_STATE,
         TOOLBAR_HEIGHT, TOOLBAR_TOTAL_HEIGHT, TOOLBAR_HEIGHT_CONSUME, TOOLBAR_HEIGHT_CALLERS,
+        KEYCAP, SYMBOL_CELLS, INLINE_EDITOR, HANDWRITING,
         KEYBOARD_ENGINE, KEYBOARD_LAYOUT, KEYBOARD_ACTIONS, KEYBOARD_PICKER,
         KEYBOARD_SETTINGS, KEYBOARD_SWIPE, KEYBOARD_LETTER_APPEARANCE, KEYBOARD_SURFACE_TEXT,
         KEYBOARD_CANDIDATE_TEXT_SIZE,
@@ -104,6 +110,16 @@ object HostSymbols : SymbolTable(26, HostFingerprints::resolve) {
     }
 
     override fun validateValues(key: String, values: List<String>): Boolean = when {
+        key == LEGACY_APPEARANCE -> if (values.isEmpty()) TargetCompatibility.detect(checkNotNull(currentLoader())) != TargetGeneration.LEGACY
+            else KeyboardAbi.validate(key, values, checkNotNull(currentLoader()))
+        key == MODERN_KEYBOARD && values.isEmpty() -> TargetCompatibility.detect(checkNotNull(currentLoader())) == TargetGeneration.LEGACY
+        key in KeyboardAbi.featureGroups && values.isEmpty() -> {
+            val generation = TargetCompatibility.detect(checkNotNull(currentLoader()))
+            when (key) {
+                KEYCAP, SYMBOL_CELLS -> generation == TargetGeneration.LEGACY
+                else -> generation != TargetGeneration.V21788
+            }
+        }
         key in KeyboardAbi.groups -> KeyboardAbi.validate(key, values, checkNotNull(currentLoader()))
         key == MODERN_KEYBOARD -> runCatching {
             ModernKeyboardProfile.fromProperties(values).validate(checkNotNull(currentLoader()))

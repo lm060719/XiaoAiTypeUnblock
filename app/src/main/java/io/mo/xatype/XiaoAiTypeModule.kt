@@ -288,6 +288,7 @@ class XiaoAiTypeModule : XposedModule() {
         try {
             InlinePinyinHook.install(this, classLoader)
         } catch (t: Throwable) {
+            HostSymbols.markUnavailable(HostSymbols.INLINE_EDITOR, t)
             XposedUtils.logError(this, "Inline pinyin unavailable for this host", t)
         }
 

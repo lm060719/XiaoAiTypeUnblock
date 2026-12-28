@@ -16,6 +16,16 @@ internal object LoadedApkSource {
         }?.name
     }.getOrNull()
 
+    @Suppress("DEPRECATION")
+    fun nestedClasses(loader: ClassLoader, holders: List<String>): List<String> = runCatching {
+        val pathList = field(loader, "pathList") ?: return emptyList()
+        val elements = field(pathList, "dexElements") as? Array<*> ?: return emptyList()
+        elements.filterNotNull().mapNotNull { field(it, "dexFile") as? DexFile }
+            .flatMap { dex ->
+                dex.entries().asSequence().filter { name -> holders.any { name.startsWith("$it\$") } }.toList()
+            }.distinct()
+    }.getOrDefault(emptyList())
+
     private fun field(instance: Any, name: String): Any? {
         var owner: Class<*>? = instance.javaClass
         while (owner != null) {

@@ -19,14 +19,6 @@ internal class HostComposeState private constructor(
         abi.type("s0.v0").abiMethod(abi, "setValue", Any::class.java)
     )
 
-    // The legacy na.m.w palette predates the resolved keyboard ABI.
-    constructor(loader: ClassLoader) : this(
-        loader.loadClass("s0.d").getDeclaredMethod("R", Any::class.java),
-        null,
-        loader.loadClass("s0.h2").getMethod("getValue"),
-        loader.loadClass("s0.v0").getMethod("setValue", Any::class.java)
-    )
-
     fun create(initial: Any?): Any = checkNotNull(
         if (factory.parameterCount == 1) factory.invoke(null, initial)
         else factory.invoke(null, initial, policy)

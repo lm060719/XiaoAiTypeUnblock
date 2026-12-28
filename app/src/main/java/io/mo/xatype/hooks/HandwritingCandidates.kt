@@ -4,6 +4,7 @@ import android.inputmethodservice.InputMethodService
 import android.view.ViewTreeObserver
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.KeyboardAbi
+import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.imeMethod
 import io.mo.xatype.keyboard.HostEngine
 
@@ -15,7 +16,8 @@ internal class HandwritingCandidates(
     private val engine = HostEngine(abi)
     private val select = abi.namedMethods(abi.type("candidate.Select"), "select").single()
     private val manager = select.parameterTypes.first().imeMethod("getCandidateManager")
-    private val list = manager.returnType.getField("j")
+    private val binding = KeyboardAbi.binding(select.declaringClass.classLoader!!, HostSymbols.HANDWRITING)
+    private val list = binding.field(manager.returnType, "candidates")
     private val read = list.type.getMethod("getValue")
     private val write = list.type.declaredMethods.single {
         it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(Any::class.java))
@@ -23,14 +25,14 @@ internal class HandwritingCandidates(
 
     // 0.2.1788 observes HandwritingBatch separately from the candidate list. Discover
     // its type from DecodingInfo's (List, boolean, Long?, HandwritingBatch) setter.
-    private val batchBinding = runCatching {
+    private val batchBinding = if (!binding.hasType("binding.decode")) null else runCatching {
         val info = select.parameterTypes.first().imeMethod("getDecodingInfo")
         val setter = info.returnType.declaredMethods.single {
             val p = it.parameterTypes
             p.size == 4 && p[0] == List::class.java && p[1] == Boolean::class.javaPrimitiveType &&
                 p[2] == Long::class.javaObjectType && it.returnType == Void.TYPE
         }
-        val field = info.returnType.getField("c").also { check(it.type == list.type) }
+        val field = binding.field(info.returnType, "batch").also { check(it.type == list.type) }
         val constructor = setter.parameterTypes.last().getConstructor(String::class.java)
         fun bind(ime: InputMethodService, tip: String): Batch =
             Batch(checkNotNull(field.get(info.invoke(ime))), constructor.newInstance(tip))
@@ -49,7 +51,7 @@ internal class HandwritingCandidates(
         }
         module.deoptimize(setter)
         ::bind
-    }.getOrNull()
+    }.onFailure { HostSymbols.markUnavailable(HostSymbols.HANDWRITING, it) }.getOrNull()
 
     private class Batch(val flow: Any, val value: Any)
     private class Session(val flow: Any, val entries: List<Any>, val batch: Batch?) {

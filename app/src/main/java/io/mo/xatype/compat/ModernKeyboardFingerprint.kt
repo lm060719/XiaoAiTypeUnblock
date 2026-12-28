@@ -106,17 +106,15 @@ internal object ModernKeyboardFingerprint {
         val rendererService = single(rendererFields.filter { it.type == service }, "renderer service")
         val rendererView = single(rendererFields.filter { View::class.java.isAssignableFrom(it.type) }, "renderer view")
         // The cached effect parameters; clearing them forces a rebuild.
-        val effectWrites = if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) {
-            renderer.usingFields.filter { it.usingType.isWrite() && it.field.className == rendererType.name }
+        val effects = rendererFields.filter {
+            !Modifier.isFinal(it.modifiers) && !it.type.isPrimitive &&
+                !View::class.java.isAssignableFrom(it.type) && it.type.name != "android.graphics.RuntimeShader"
+        }
+        val rendererEffect = single(if (effects.size <= 1) effects else {
+            val writes = renderer.usingFields.filter { it.usingType.isWrite() && it.field.className == rendererType.name }
                 .map { it.field.name }.toSet()
-        } else null
-        val rendererEffect = single(
-            rendererFields.filter {
-                !Modifier.isFinal(it.modifiers) && !it.type.isPrimitive &&
-                    !View::class.java.isAssignableFrom(it.type) && it.type.name != "android.graphics.RuntimeShader" &&
-                    (effectWrites == null || it.name in effectWrites)
-            }, "renderer effect"
-        )
+            effects.filter { it.name in writes }
+        }, "renderer effect")
 
         val api = single(
             bridge.findMethod {
@@ -126,14 +124,13 @@ internal object ModernKeyboardFingerprint {
                 }
             }, "material API"
         )
-        val apiClear = single(
-            api.getClassInstance(loader).declaredMethods.filter {
-                Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
-                    it.parameterTypes.size == 2 && it.parameterTypes[0] == View::class.java &&
-                    (TargetCompatibility.detect(loader) != TargetGeneration.V21788 ||
-                        cleanup.invokes.any { call -> call.descriptor == org.luckypray.dexkit.wrap.DexMethod(it).toString() })
-            }, "material API clear"
-        )
+        val clearMethods = api.getClassInstance(loader).declaredMethods.filter {
+            Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                it.parameterTypes.size == 2 && it.parameterTypes[0] == View::class.java
+        }
+        val apiClear = single(if (clearMethods.size <= 1) clearMethods else clearMethods.filter { method ->
+            cleanup.invokes.any { it.descriptor == org.luckypray.dexkit.wrap.DexMethod(method).toString() }
+        }, "material API clear")
 
         val palette = single(
             bridge.findClass {

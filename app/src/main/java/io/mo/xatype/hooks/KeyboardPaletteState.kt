@@ -22,7 +22,7 @@ internal object KeyboardPaletteState {
     fun install(module: XposedModule, loader: ClassLoader, modern: Boolean) {
         binding = runCatching {
             Binding(if (modern) HostComposeState(KeyboardAbi.require(loader, HostSymbols.KEYBOARD_SWIPE))
-                    else HostComposeState(loader))
+                    else HostComposeState(KeyboardAbi.binding(loader, HostSymbols.LEGACY_APPEARANCE)))
         }.onFailure { XposedUtils.logWarn(module, "Keyboard palette observation unavailable: $it") }
             .getOrNull()
         if (binding != null) {

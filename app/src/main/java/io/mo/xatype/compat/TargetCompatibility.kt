@@ -205,8 +205,8 @@ object TargetCompatibility {
 
     fun modernKeyboardProfile(classLoader: ClassLoader): ModernKeyboardProfile? =
         HostSymbols.modernKeyboard() ?: when (detect(classLoader)) {
-            TargetGeneration.V209 -> v209Keyboard
-            TargetGeneration.V21053 -> v21053Keyboard
+            TargetGeneration.V209 -> v209Keyboard.takeIf { matchesV209Structure(classLoader) }
+            TargetGeneration.V21053 -> v21053Keyboard.takeIf { matchesV21053Structure(classLoader) }
             else -> null
         }
 
@@ -240,8 +240,11 @@ object TargetCompatibility {
     fun detect(classLoader: ClassLoader): TargetGeneration {
         detectedGenerations[classLoader]?.let { return it }
 
-        val generation = when {
-            matchesModernStructure(classLoader, "b62", "hq2") -> TargetGeneration.V21788
+        val methods = runCatching {
+            Class.forName("com.mi.ime.MiInputMethodService", false, classLoader).declaredMethods
+                .filter { it.parameterCount == 0 }.map { it.name }.toSet()
+        }.getOrDefault(emptySet())
+        val generation = serviceGeneration(methods) ?: when {
             matchesModernStructure(classLoader, "hb.n0", "ta.j") -> TargetGeneration.V21571
             matchesModernStructure(classLoader, "fb.h0", "ra.j") -> TargetGeneration.V21448
             matchesV21053Structure(classLoader) -> TargetGeneration.V21053
@@ -288,6 +291,29 @@ object TargetCompatibility {
                     else -> "f"
                 }
             }
+        }
+    }
+
+    // These service getters survive R8 renaming of the helper, palette and renderer.
+    internal fun serviceGeneration(methods: Set<String>): TargetGeneration? {
+        val names = methods.map { it.substringBefore('$') }.toSet()
+        val shortGetters = listOf("getServiceScope", "getCandidateManager", "getDecodingInfo", "getSmartReplyInputHost")
+        return when {
+            shortGetters.count { "$it\$app" in methods } >= 3 ||
+                names.containsAll(listOf("getHotwordInjection", "getSpacePress", "getSpaceInputAvailable")) ->
+                TargetGeneration.V21788
+            names.containsAll(listOf("getFloatingShowCoordinator", "getFloatingShowHandler", "getCursorMonitoringFlags")) ->
+                TargetGeneration.V21571
+            names.containsAll(listOf("getKeyboardFormMemory", "getGameSceneDetector", "getSmallWindowDetector")) ->
+                TargetGeneration.V21448
+            // 1246 introduced another layout family. Never select a fixed
+            // 1053/974 profile for that family if its dynamic scan fails.
+            "getImeWindowGeometryCoordinator" in names -> null
+            names.containsAll(listOf("clearImeSelectionWriteMarker", "resolveVoiceResultReplacement")) ->
+                TargetGeneration.V21053
+            names.containsAll(listOf("getKeyboardNoticeController", "getLoggedHwEngineThisSession", "currentEnterIsSendAction")) ->
+                TargetGeneration.V209
+            else -> null
         }
     }
 
@@ -358,23 +384,14 @@ object TargetCompatibility {
         return helperMatches && clipboardMatches && paletteMatches
     }
 
-    private fun matchesLegacyStructure(classLoader: ClassLoader): Boolean {
-        val helperClass = findClass("bb.u", classLoader) ?: return false
-        val legacyColors = findClass("na.d", classLoader) ?: return false
-
-        val helperMatches =
-            hasMethod(helperClass, "h", Boolean::class.javaPrimitiveType) &&
-                helperClass.declaredFields.any {
-                    it.name == "a" && it.type.name == "com.mi.ime.MiInputMethodService"
-                }
-
-        val colorsMatch =
-            legacyColors.declaredFields.any {
-                it.type == Long::class.javaPrimitiveType
-            }
-
-        return helperMatches && colorsMatch
-    }
+    private fun matchesLegacyStructure(classLoader: ClassLoader): Boolean = runCatching {
+        val service = Class.forName("com.mi.ime.MiInputMethodService", false, classLoader)
+        val helper = service.getDeclaredField("hyperMaterialHelper").type
+        helper.declaredFields.count { it.type == View::class.java } == 2 &&
+            helper.declaredFields.any { it.type == service } &&
+            helper.declaredMethods.any { it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.contentEquals(arrayOf(View::class.java)) }
+    }.getOrDefault(false)
 
     private fun hasStringParserMethods(
         className: String,

@@ -54,7 +54,10 @@ object InlinePinyinHook {
         if (TargetCompatibility.detect(loader) == TargetGeneration.V21788) {
             runCatching {
                 smartReply = SmartReplyInlinePinyin(loader, source.engine).also { it.install(module) { service } }
-            }.onFailure { XposedUtils.logError(module, "AI inline pinyin unavailable", it) }
+            }.onFailure {
+                HostSymbols.markUnavailable(HostSymbols.INLINE_EDITOR, it)
+                XposedUtils.logError(module, "AI inline pinyin unavailable", it)
+            }
         }
         fun lifecycle(name: String, vararg params: Class<*>, action: (InputMethodService, Any?) -> Unit) {
             val method = InputMethodService::class.java.getDeclaredMethod(name, *params)

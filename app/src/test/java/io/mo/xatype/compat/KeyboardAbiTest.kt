@@ -5,6 +5,46 @@ import org.junit.Test
 import z8.p
 
 class KeyboardAbiTest {
+    @Test fun defaultPackageTypesCanBeRenamed() {
+        for (type in listOf("rv1", "a", "renamed.Type", "du1[]")) assertEquals("*", keyboardTypeShape(type))
+        for (type in listOf("void", "int", "int[]", "java.lang.String", "android.view.View"))
+            assertEquals(type, keyboardTypeShape(type))
+        for (variant in KeyboardAbiReference.variants) {
+            val anchors = variant.getJSONObject("anchors")
+            for (id in anchors.keys()) {
+                val shape = anchors.getJSONObject(id).getString("shape")
+                for (type in shape.substringAfter(':').split(':', ',').filter { it.isNotEmpty() })
+                    assertEquals("$id contains a host-specific type", keyboardTypeShape(type), type)
+            }
+        }
+    }
+
+    @Test fun serviceGenerationUsesCapabilitiesBeforeObfuscatedClasses() {
+        val short = setOf("getServiceScope\$app", "getCandidateManager\$app", "getDecodingInfo\$app")
+        val floating = setOf("getFloatingShowCoordinator", "getFloatingShowHandler", "getCursorMonitoringFlags")
+        val memory = setOf("getKeyboardFormMemory\$app_iflytekFullRelease", "getGameSceneDetector", "getSmallWindowDetector")
+        assertEquals(TargetGeneration.V21788, TargetCompatibility.serviceGeneration(short + floating))
+        assertEquals(TargetGeneration.V21571, TargetCompatibility.serviceGeneration(floating + memory))
+        assertEquals(TargetGeneration.V21448, TargetCompatibility.serviceGeneration(memory))
+        assertEquals(null, TargetCompatibility.serviceGeneration(short.take(2).toSet()))
+    }
+
+    @Test fun featureGroupsHaveCompleteRulesAndStatusLabels() {
+        for (key in KeyboardAbi.featureGroups + HostSymbols.LEGACY_APPEARANCE + PhraseSymbols.SWIPE_LISTENERS)
+            check(AdaptationStatus.featureNames(listOf(key)).single() != key)
+        for (variant in KeyboardAbiReference.variants) {
+            val groups = variant.getJSONObject("groups")
+            for (group in groups.keys()) {
+                val ids = KeyboardAbiReference.keys(group, variant)
+                check(ids.size == ids.distinct().size)
+                for (id in ids) {
+                    check(variant.getJSONObject("rules").has(id) && variant.getJSONObject("reference").has(id))
+                    if (!id.startsWith("c:")) check("c:" + id.substringAfter(':').substringBefore('#') in ids)
+                }
+            }
+        }
+    }
+
     private class OlderService {
         fun `getServiceScope$app_iflytekFullRelease`() = 1
     }

@@ -102,14 +102,24 @@ class KeyboardAbi private constructor(private val loader: ClassLoader, private v
     }
 
     companion object {
-        val groups = listOf(HostSymbols.KEYBOARD_ENGINE, HostSymbols.KEYBOARD_LAYOUT, HostSymbols.KEYBOARD_ACTIONS,
+        internal val featureGroups = setOf(HostSymbols.KEYCAP, HostSymbols.SYMBOL_CELLS,
+            HostSymbols.INLINE_EDITOR, HostSymbols.HANDWRITING)
+        private val sharedGroups = listOf(HostSymbols.KEYBOARD_ENGINE, HostSymbols.KEYBOARD_LAYOUT, HostSymbols.KEYBOARD_ACTIONS,
             HostSymbols.KEYBOARD_PICKER, HostSymbols.KEYBOARD_SETTINGS, HostSymbols.KEYBOARD_SWIPE,
             HostSymbols.KEYBOARD_LETTER_APPEARANCE, HostSymbols.KEYBOARD_SURFACE_TEXT)
+        val groups = sharedGroups + featureGroups
+
+        // Legacy Compose uses some of the same reference IDs with different owners.
+        internal fun binding(loader: ClassLoader, group: String): KeyboardAbi {
+            val values = checkNotNull(HostSymbols.strings(group))
+            check(values.isNotEmpty())
+            return KeyboardAbi(loader, parse(values))
+        }
 
         fun require(loader: ClassLoader, vararg required: String): KeyboardAbi {
             required.forEach { check(HostSymbols.has(it)) { "Keyboard ABI unavailable: $it" } }
             val combined = LinkedHashMap<String, String>()
-            groups.forEach { group ->
+            sharedGroups.forEach { group ->
                 HostSymbols.strings(group)?.let { values ->
                     parse(values).forEach { (id, descriptor) ->
                         check(combined[id] == null || combined[id] == descriptor) { "Conflicting keyboard ABI: $id" }
@@ -154,9 +164,8 @@ class KeyboardAbi private constructor(private val loader: ClassLoader, private v
             fun compatible(expected: String, actual: Class<*>): Boolean {
                 val mapped = profile["c:$expected"]
                 return if (mapped != null) DexClass(mapped).typeName == actual.name
-                else if (expected.startsWith("java.") || expected.startsWith("android.") ||
-                    expected.startsWith("com.mi.") || '.' !in expected) expected == actual.name
-                else true
+                else if (keyboardTypeShape(expected) != "*") expected == actual.typeName
+                else !actual.isPrimitive
             }
             profile.forEach { (id, descriptor) ->
                 val rule = variant.getJSONObject("rules").getJSONObject(id)
