@@ -34,6 +34,11 @@ internal data class BottomIcons(val normal: Int, val pressed: Int) {
     }
 }
 
+// The modern docked window already paints the surface beneath the HyperOS buttons.
+// Reapplying a translucent tint here would composite it twice.
+internal fun modernBottomBarOverlay(surface: Int): Int =
+    if (surface ushr 24 == 255) surface else 0
+
 internal object SystemBottomBar {
     private val customize by lazy {
         runCatching {

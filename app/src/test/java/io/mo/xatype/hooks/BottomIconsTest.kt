@@ -8,6 +8,16 @@ class BottomIconsTest {
     private val black = 0xff000000.toInt()
     private val white = 0xffffffff.toInt()
 
+    @Test fun modernStripDoesNotTintTheWindowTwice() {
+        val tint = 0x66ffffff
+        val keyboard = KeyboardContrast.opaqueOver(tint, black)
+        assertEquals(0xff666666.toInt(), keyboard)
+        assertEquals(keyboard, KeyboardContrast.opaqueOver(modernBottomBarOverlay(tint), keyboard))
+        assertEquals(0, modernBottomBarOverlay(0x66000000))
+        assertEquals(0, modernBottomBarOverlay(0))
+        assertEquals(black, modernBottomBarOverlay(black))
+    }
+
     @Test fun transparentStripFollowsSelectedProfile() {
         assertEquals(white, BottomIcons.resolve(0, true, null).normal)
         assertEquals(black, BottomIcons.resolve(0, false, null).normal)

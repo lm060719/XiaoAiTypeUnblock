@@ -2028,7 +2028,8 @@ object KeyboardStyleV209Hook
             } else if (ConfigManager.isStyleEnabled()) {
                 val text = parseOptionalColor(ConfigManager.getTextColor())
                 val preferred = if (artwork != null) KeyboardThemeRuntime.colors().surfaceInk(text) else text
-                SystemBottomBar.apply(color, BottomIcons.resolve(color, ConfigManager.isDarkAppearance(), preferred))
+                val icons = BottomIcons.resolve(color, ConfigManager.isDarkAppearance(), preferred)
+                SystemBottomBar.apply(modernBottomBarOverlay(color), icons)
             }
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
