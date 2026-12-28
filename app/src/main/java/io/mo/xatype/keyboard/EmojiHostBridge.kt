@@ -54,14 +54,15 @@ class EmojiHostBridge(
                personal: () -> PersonalDictionary = { PersonalDictionary.EMPTY },
                fuzzy: () -> Boolean = { false },
                personalFailed: (Throwable) -> Unit = {},
+               extension: (Boolean) -> ExtensionTable? = { null },
                failed: (Throwable) -> Unit): Any = Proxy.newProxyInstance(loader, arrayOf(extended),
-        Session(engine, dictionary, enabled, scheme, prediction, predictionFailed, observe, personal, personalFailed, fuzzy, null, failed))
+        Session(engine, dictionary, enabled, scheme, prediction, predictionFailed, observe, personal, personalFailed, fuzzy, extension, null, failed))
 
     fun createEnglish(engine: Any, suppress: () -> Boolean, failed: (Throwable) -> Unit): Any {
         if ((getMode.invoke(engine) as? Enum<*>)?.name != "ENGLISH") return engine
         return Proxy.newProxyInstance(loader, arrayOf(extended),
             Session(engine, { null }, { false }, { null }, { PredictionMode.KEEP }, {}, {},
-                { PersonalDictionary.EMPTY }, {}, { false }, suppress, failed))
+                { PersonalDictionary.EMPTY }, {}, { false }, { null }, suppress, failed))
     }
 
     private inner class Session(
@@ -70,6 +71,7 @@ class EmojiHostBridge(
         val predictionFailed: (Throwable) -> Unit, val observe: (String) -> Unit,
         val personal: () -> PersonalDictionary, val personalFailed: (Throwable) -> Unit,
         val fuzzy: () -> Boolean,
+        val extension: (Boolean) -> ExtensionTable?,
         val suppressEnglish: (() -> Boolean)?, val failed: (Throwable) -> Unit
     ) : InvocationHandler {
         private var nativeSize = 0
@@ -97,8 +99,9 @@ class EmojiHostBridge(
             if (personalUnavailable) return emptyList()
             return try {
                 val mode = (getMode.invoke(engine) as Enum<*>).name
-                if (mode != "PINYIN" || scheme() != null) emptyList()
-                else {
+                if (mode != "PINYIN" && mode != "SHUANGPIN") return emptyList()
+                val doublePinyin = mode == "SHUANGPIN" || scheme() != null
+                val primary = if (doublePinyin) emptyList() else {
                     val table = personal()
                     val matched = table.lookup(input)
                     if (table.entries.isNotEmpty() && input.isNotEmpty()) trace(
@@ -106,6 +109,12 @@ class EmojiHostBridge(
                             "boundaries=${input.count { it == '\'' || it == ' ' }} matches=${matched.size}")
                     matched
                 }
+                val extra = try {
+                    extension(doublePinyin)?.lookup(input).orEmpty()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                if (extra.isEmpty()) primary else (primary + extra).distinct()
             } catch (failure: Exception) {
                 personalUnavailable = true
                 personalFailed(failure)

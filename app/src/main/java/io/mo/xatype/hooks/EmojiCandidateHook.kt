@@ -8,6 +8,9 @@ import io.mo.xatype.compat.KeyboardAbi
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.EmojiCandidates
 import io.mo.xatype.keyboard.EmojiHostBridge
+import io.mo.xatype.keyboard.ExtensionTable
+import io.mo.xatype.keyboard.ShortcutText
+import io.mo.xatype.provider.ShapeContentProvider
 import io.mo.xatype.keyboard.HostEngine
 import io.mo.xatype.keyboard.HostEngineFactory
 import io.mo.xatype.keyboard.PredictionMode
@@ -34,6 +37,8 @@ object EmojiCandidateHook {
                     .onFailure { XposedUtils.logError(module, "Emoji dictionary unavailable", it) }.getOrNull()
             }
         }
+        var extension: CompletableFuture<ExtensionTable?>? = null
+        val extensionLock = Any()
         module.hook(factory).intercept { chain ->
             val invocation = engines.invocation(chain) ?: return@intercept chain.proceed()
             val original = chain.proceed() ?: return@intercept null
@@ -51,11 +56,23 @@ object EmojiCandidateHook {
                         XposedUtils.logError(module, "English candidate filtering unavailable", failure)
                     }
                 }
-                if (!(kind == "PINYIN" && ConfigManager.isFuzzyPinyinEnabled()) &&
+                val useExtension = (kind == "PINYIN" || kind == "SHUANGPIN") &&
+                    ConfigManager.extensionEnabled(kind == "SHUANGPIN")
+                if (!useExtension && !(kind == "PINYIN" && ConfigManager.isFuzzyPinyinEnabled()) &&
                     !ConfigManager.isEmojiCandidatesEnabled() && !ConfigManager.isPersonalDictionaryEnabled() &&
                     ConfigManager.getPredictionMode() == PredictionMode.KEEP)
                     return@intercept original
                 if (ConfigManager.isEmojiCandidatesEnabled()) dictionary.getNow(null) // Load only for emoji enhancement.
+                val table = if (!useExtension) null else synchronized(extensionLock) {
+                    val resolver = service.contentResolver
+                    extension ?: CompletableFuture.supplyAsync {
+                        runCatching {
+                            checkNotNull(resolver.openInputStream(ShapeContentProvider.EXTENSION_URI)).use {
+                                ExtensionTable(ShortcutText.parse(it).rows)
+                            }
+                        }.onFailure { XposedUtils.logError(module, "Extension table unavailable", it) }.getOrNull()
+                    }.also { extension = it }
+                }
                 fun textEditor(): Boolean {
                     val inputType = service.currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
                     val variation = inputType and InputType.TYPE_MASK_VARIATION
@@ -80,6 +97,9 @@ object EmojiCandidateHook {
                     kind == "PINYIN" && ConfigManager.isFuzzyPinyinEnabled() && textEditor()
                 }, personal = {
                     if (textEditor()) ConfigManager.personalDictionary() else PersonalDictionary.EMPTY
+                }, extension = { doublePinyin ->
+                    if (table != null && ConfigManager.extensionEnabled(doublePinyin) && textEditor())
+                        table.getNow(null) else null
                 }, personalFailed = { failure ->
                     HostSymbols.markUnavailable(HostSymbols.KEYBOARD_PERSONAL_DICTIONARY, failure)
                     XposedUtils.logError(module, "Personal dictionary disabled for this session", failure)

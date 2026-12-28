@@ -279,6 +279,58 @@ class PersonalDictionaryTest {
         assertEquals(1, native.selections)
     }
 
+    @Test fun textImportPreservesOrderAndRoundTripsEscapes() {
+        val text = "\uFEFF# 注释\r\nXM,1=小米17\nxm 小米\n小明\txm\t42\nxm=小明\nbad1 错误\n"
+        val preview = ShortcutText.parse(text.byteInputStream(), dictionary.entries)
+        assertEquals(2, preview.added)
+        assertEquals(2, preview.duplicates)
+        assertEquals(1, preview.invalid)
+        assertEquals(6, preview.firstError)
+        val rows = preview.rows + PersonalDictionary.entry("tab", "a\tb\\n\r\nc")
+        val bytes = java.io.ByteArrayOutputStream()
+        ShortcutText.write(bytes, rows)
+        assertEquals(rows, ShortcutText.parse(bytes.toByteArray().inputStream()).rows)
+        assertEquals(listOf("小米17", "小米17 Pro", "小米", "小明"), ExtensionTable(rows).lookup("X'm"))
+    }
+
+    @Test fun importLimitsAreIndependentAndInvalidFilesFailClosed() {
+        val text = (0..500).joinToString("\n") { "xm 词$it" }
+        assertThrows(IllegalArgumentException::class.java) {
+            ShortcutText.parse(text.byteInputStream(), limit = PersonalDictionary.MAX_ENTRIES)
+        }
+        val rows = ShortcutText.parse(text.byteInputStream()).rows
+        assertEquals(501, rows.size)
+        assertThrows(IllegalArgumentException::class.java) { ExtensionTable(rows) }
+        assertThrows(IllegalArgumentException::class.java) { ShortcutText.parse("# empty".byteInputStream()) }
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) {
+            ShortcutText.parse(byteArrayOf(-1).inputStream())
+        }
+    }
+
+    @Test fun extensionRespectsDoublePinyinOptInAndNativeSelection() {
+        val table = ExtensionTable(ShortcutText.parse("xm 小米17\nxm 新码\nabcd 长词条".byteInputStream()).rows)
+        val native = Native().apply { splitRaw = true }
+        var enabled = false
+        var scheme: ShuangpinScheme? = null
+        val engine = bridge.create(native, { null }, { false }, personal = { dictionary }, scheme = { scheme },
+            extension = { double -> table.takeIf { !double || enabled } }) { throw AssertionError(it) } as p
+        assertEquals(listOf("小米17", "小米17 Pro", "新码", "小米", "小明"), engine.d("xm").candidates.map { it.text })
+        assertEquals("小明", engine.b(4))
+        assertEquals(1, native.selected)
+        scheme = ShuangpinScheme.XIAOHE
+        assertEquals("小米", engine.d("xm").candidates.first().text)
+        enabled = true
+        assertEquals(listOf("小米17", "新码", "小米", "小明"), engine.d("xm").candidates.map { it.text })
+        native.mode = g.SHUANGPIN
+        assertEquals("长词条", engine.d("abcd").candidates.first().text)
+        assertEquals("长词条", engine.h(' ').commit)
+        assertEquals("小米", engine.d("前abcd").candidates.first().text)
+        for (mode in listOf(g.T9, g.ENGLISH)) {
+            native.mode = mode
+            assertEquals("小米", engine.d("xm").candidates.first().text)
+        }
+    }
+
     private class Native : EngineWithRawCursor {
         var raw = ""
         var mode = g.PINYIN

@@ -37,6 +37,9 @@ class ShapeContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         checkCaller()
+        if (mode == "r" && uri == EXTENSION_URI) {
+            return io.mo.xatype.keyboard.ExtensionStore.open(checkNotNull(context))
+        }
         if (mode == "r" && uri.authority == CONTENT_URI.authority &&
             uri.pathSegments.size == 2 && uri.pathSegments.first() == "language") {
             return io.mo.xatype.language.LanguageStore.open(checkNotNull(context), uri.pathSegments.last())
@@ -53,6 +56,7 @@ class ShapeContentProvider : ContentProvider() {
 
     companion object {
         val CONTENT_URI: Uri = Uri.parse("content://io.mo.xatype.shapeprovider")
+        val EXTENSION_URI: Uri = Uri.withAppendedPath(CONTENT_URI, "shortcuts")
         val DICTIONARY_URI: Uri = Uri.parse("content://io.mo.xatype.shapeprovider/dictionary")
     }
 }

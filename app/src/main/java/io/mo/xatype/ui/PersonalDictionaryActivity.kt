@@ -29,6 +29,7 @@ class PersonalDictionaryActivity : SettingsActivity() {
     private lateinit var kit: SettingsKit
     private val prefs by lazy { ConfigManager.getLocalPrefs(this) }
     private var dictionary = PersonalDictionary.EMPTY
+    private val files = ShortcutFiles(this, { dictionary.entries }, ::save)
     private var query = ""
     private lateinit var list: RecyclerView
     private lateinit var empty: android.widget.TextView
@@ -55,6 +56,8 @@ class PersonalDictionaryActivity : SettingsActivity() {
             navigationIcon?.setTint(kit.color(R.color.text_primary))
             setNavigationContentDescription("返回")
             setNavigationOnClickListener { finish() }
+            menu.add("导入个人字典").setOnMenuItemClickListener { files.choose(false); true }
+            menu.add("导出个人字典").setOnMenuItemClickListener { files.export(false); true }
             menu.add("重启").apply {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 setOnMenuItemClickListener { ImeRestarter.restart(this@PersonalDictionaryActivity); true }
@@ -74,7 +77,7 @@ class PersonalDictionaryActivity : SettingsActivity() {
         kit.group(controls, null, listOf(kit.switchRow("启用 26 键全拼个人字典",
             prefs.getBoolean(ConfigManager.KEY_PERSONAL_DICTIONARY, false)) { enabled ->
             prefs.edit().putBoolean(ConfigManager.KEY_PERSONAL_DICTIONARY, enabled).apply()
-        }.view))
+        }.view, kit.navRow("扩展码表", summary = "批量导入与双拼辅助码") { files.manage(kit) }))
         controls.addView(field("搜索词条", 0).apply {
             setSingleLine()
             setText(query)

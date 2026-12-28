@@ -9,16 +9,7 @@ class PersonalDictionary private constructor(val entries: List<Entry>) {
 
     private val words = entries.groupBy { it.shortcut }.mapValues { (_, rows) -> rows.map { it.phrase } }
 
-    fun lookup(raw: String): List<String> {
-        // The native decoder returns syllable boundaries (xm becomes x'm). Only remove
-        // its ASCII boundaries; selected Chinese prefixes, digits and suffixes must remain unmatched.
-        if (raw.length !in 1..MAX_SHORTCUT * 3 || raw.any {
-                it !in 'a'..'z' && it !in 'A'..'Z' && it != '\'' && it != ' '
-            }) return emptyList()
-        val code = raw.filterNot { it == '\'' || it == ' ' }.lowercase(Locale.ROOT)
-        if (code.length !in 1..MAX_SHORTCUT) return emptyList()
-        return words[code].orEmpty()
-    }
+    fun lookup(raw: String): List<String> = words[normalize(raw)].orEmpty()
 
     fun encode(): String = JSONArray().apply {
         entries.forEach { put(JSONArray().put(it.shortcut).put(it.phrase)) }
@@ -31,6 +22,15 @@ class PersonalDictionary private constructor(val entries: List<Entry>) {
         // Keep the entire settings Binder response well below its transaction limit.
         private const val MAX_ENCODED = 150_000
         val EMPTY = PersonalDictionary(emptyList())
+
+        // Strip only native syllable boundaries. Never consume a selected prefix or suffix.
+        internal fun normalize(raw: String): String? {
+            if (raw.length !in 1..MAX_SHORTCUT * 3 || raw.any {
+                    it !in 'a'..'z' && it !in 'A'..'Z' && it != '\'' && it != ' '
+                }) return null
+            return raw.filterNot { it == '\'' || it == ' ' }.lowercase(Locale.ROOT)
+                .takeIf { it.length in 1..MAX_SHORTCUT }
+        }
 
         fun entry(shortcut: String, phrase: String): Entry {
             val code = shortcut.trim().lowercase(Locale.ROOT)

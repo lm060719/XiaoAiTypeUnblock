@@ -141,6 +141,8 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_FUZZY_PINYIN, false))
         add(Bool(ConfigManager.KEY_EMOJI_CANDIDATES, false))
         add(Bool(ConfigManager.KEY_PERSONAL_DICTIONARY, false))
+        add(Bool(ConfigManager.KEY_EXTENSION_TABLE, false))
+        add(Bool(ConfigManager.KEY_EXTENSION_SHUANGPIN, false))
         add(Text(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES, null))
         add(Text(ConfigManager.KEY_PREDICTION_MODE, PredictionMode.KEEP.name))
         add(Bool(ConfigManager.KEY_BOTTOM_SPACING_ENABLED, false))

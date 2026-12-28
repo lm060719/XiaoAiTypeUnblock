@@ -79,6 +79,8 @@ object ConfigManager {
     const val KEY_EMOJI_CANDIDATES = "pref_emoji_candidates"
     const val KEY_MATCH_EXPANDED_CANDIDATE_TEXT_SIZE = "pref_match_expanded_candidate_text_size"
     const val KEY_PERSONAL_DICTIONARY = "pref_personal_dictionary"
+    const val KEY_EXTENSION_TABLE = "pref_extension_table"
+    const val KEY_EXTENSION_SHUANGPIN = "pref_extension_shuangpin"
     const val KEY_PERSONAL_DICTIONARY_ENTRIES = "pref_personal_dictionary_entries"
     const val KEY_PREDICTION_MODE = "pref_prediction_mode"
     const val KEY_T9_SHUANGPIN_SCHEME = "pref_t9_shuangpin_scheme"
@@ -462,6 +464,8 @@ object ConfigManager {
     fun isFuzzyPinyinEnabled() = bool(KEY_FUZZY_PINYIN)
     fun isEmojiCandidatesEnabled() = bool(KEY_EMOJI_CANDIDATES)
     fun isPersonalDictionaryEnabled() = bool(KEY_PERSONAL_DICTIONARY)
+    fun extensionEnabled(doublePinyin: Boolean) = bool(KEY_EXTENSION_TABLE) &&
+        (!doublePinyin || bool(KEY_EXTENSION_SHUANGPIN))
 
     fun personalDictionary(): PersonalDictionary {
         if (!isPersonalDictionaryEnabled()) return PersonalDictionary.EMPTY
