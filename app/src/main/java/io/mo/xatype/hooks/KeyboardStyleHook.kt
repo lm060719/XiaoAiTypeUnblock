@@ -57,6 +57,8 @@ object KeyboardStyleHook {
     @Volatile private var dynamicGlassHiddenBufferPrimed = false
     private val dynamicGlassHeldContentViews = WeakHashMap<View, Boolean>()
     private lateinit var legacy: KeyboardAbi
+    // Shared overlays also run on modern keyboards, where legacy is never initialized.
+    private var keyboardMaterialField: String? = null
     private lateinit var compositorGlass: CompositorGlassSurface
     private fun field(owner: String, id: String) = legacy.field(legacy.type(owner), id).name
     private fun materialField(id: String) = field("bb.u", id)
@@ -79,7 +81,8 @@ object KeyboardStyleHook {
             OfficialAppearance.clear()
             ImeWindowCornerGuard.clear()
         }
-        if (TargetCompatibility.modernKeyboardProfile(classLoader) != null) {
+        keyboardMaterialField = TargetCompatibility.modernKeyboardProfile(classLoader)?.helperMaterialField
+        if (keyboardMaterialField != null) {
             KeyboardStyleV209Hook.install(module, classLoader)
             return
         }
@@ -92,7 +95,9 @@ object KeyboardStyleHook {
             HostSymbols.markUnavailable(HostSymbols.LEGACY_APPEARANCE, it)
             return
         }
-        compositorGlass = CompositorGlassSurface(materialField("h"))
+        val material = materialField("h")
+        keyboardMaterialField = material
+        compositorGlass = CompositorGlassSurface(material)
         val imeServiceClass = XposedUtils.findClass("com.mi.ime.MiInputMethodService", classLoader)
         if (imeServiceClass == null) {
             XposedUtils.logError(module, "MiInputMethodService class not found for KeyboardStyleHook", null)
@@ -2107,9 +2112,11 @@ object KeyboardStyleHook {
     ): Int? {
         // mTmpInsets.contentTopInsets is still 0 during the first cold-start
         // frame. Xiaomi's material view has already been laid out at the real
-        // keyboard top by bb.u.o, so its screen position is the reliable source.
-        val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
-        val materialView = helper?.let { XposedUtils.getObjectField(it, materialField("h")) as? View }
+        // keyboard top, so prefer its screen position when the binding is available.
+        val materialView = keyboardMaterialField?.let { field ->
+            val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
+            helper?.let { XposedUtils.getObjectField(it, field) as? View }
+        }
         if (materialView != null && materialView.isAttachedToWindow && materialView.height > 0) {
             val materialLocation = IntArray(2)
             val targetLocation = IntArray(2)
