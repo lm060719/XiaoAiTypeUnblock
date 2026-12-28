@@ -87,6 +87,7 @@ object KeyboardStyleV209Hook
             return
         }
 
+        SystemBottomBar.installModern(module)
         HookLifetime.onMainCleanup {
             hiddenGlassRetention.release()
             removeKeyboardGlass()
@@ -2002,7 +2003,8 @@ object KeyboardStyleV209Hook
         {
             val window = service.window?.window ?: return
             val artwork = KeyboardThemeRuntime.artwork()
-            val color = if (hasUndockedKeyboard(service)) Color.TRANSPARENT
+            val undocked = hasUndockedKeyboard(service)
+            val color = if (undocked) Color.TRANSPARENT
             else if (artwork != null) KeyboardThemeRuntime.colors().base else when (ConfigManager.getBgType())
             {
                 0 -> nativeBackgroundColor(service, ConfigManager.getOpacity())
@@ -2021,6 +2023,13 @@ object KeyboardStyleV209Hook
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             window.decorView.setBackgroundColor(Color.TRANSPARENT)
             window.setNavigationBarColor(color)
+            if (undocked) {
+                SystemBottomBar.clear()
+            } else if (ConfigManager.isStyleEnabled()) {
+                val text = parseOptionalColor(ConfigManager.getTextColor())
+                val preferred = if (artwork != null) KeyboardThemeRuntime.colors().surfaceInk(text) else text
+                SystemBottomBar.apply(color, BottomIcons.resolve(color, ConfigManager.isDarkAppearance(), preferred))
+            }
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 30 && usesKeyboardCompositorGlass()) {

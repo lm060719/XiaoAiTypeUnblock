@@ -629,27 +629,15 @@ object KeyboardStyleHook {
                             XposedUtils.logDebug(module) {
                                 "[BottomDiag] bb.g1.s requested=${colorHex(chain.getArg(0) as? Int ?: 0)} " +
                                     "icon=${colorHex(chain.getArg(1) as? Int ?: 0)} " +
-                                    "ripple=${colorHex(chain.getArg(2) as? Int ?: 0)} " +
+                                    "pressed=${colorHex(chain.getArg(2) as? Int ?: 0)} " +
                                     "custom=${chain.getArg(3)} configured=${colorHex(activeSteadyBottomBarColor)} " +
                                     "pluginBefore=${readPluginBottomSnapshot()}"
                             }
-                            val iconColor = chain.getArg(1) as? Int ?: 0
-                            val rippleColor = chain.getArg(2) as? Int ?: 0
-                            try {
-                                val injectorClass = Class.forName("android.inputmethodservice.InputMethodServiceInjector")
-                                val customizeMethod = injectorClass.declaredMethods.find { it.name == "customizeBottomViewColor" }
-                                if (customizeMethod != null) {
-                                    customizeMethod.isAccessible = true
-                                    // The opaque transition guard belongs only to
-                                    // PhoneWindow's navigation surface. Applying it
-                                    // to MIUI's in-keyboard bottom view leaves a
-                                    // pale band until the next input event redraws
-                                    // the plugin.
-                                    customizeMethod.invoke(null, true, activeSteadyBottomBarColor, iconColor, rippleColor)
-                                }
-                            } catch (_: Throwable) {}
+                            val background = activeSteadyBottomBarColor
+                            val icons = bottomIcons(background)
+                            val result = chain.proceed(arrayOf<Any>(background, icons.normal, icons.pressed, true))
                             XposedUtils.logDebug(module) { "[BottomDiag] bb.g1.s pluginAfter=${readPluginBottomSnapshot()}" }
-                            null
+                            result
                         } else {
                             chain.proceed()
                         }
@@ -2435,33 +2423,18 @@ object KeyboardStyleHook {
         BackgroundOpacity.argb(nativePaletteColor(service, "a") ?: Color.TRANSPARENT, opacity)
     )
 
+    private fun bottomIcons(background: Int) = BottomIcons.resolve(
+        background, ConfigManager.isDarkAppearance(), parseOptionalColor(ConfigManager.getTextColor())
+    )
+
     private fun updateBottomBarAppearance(
         service: android.inputmethodservice.InputMethodService,
         backgroundColor: Int
     ) {
-        try {
-            val isDark = keyboardDark(service)
-            val nativeIcon = if (ConfigManager.getBgType() == 0) nativePaletteColor(service, "z") else null
-            val iconColor = parseOptionalColor(ConfigManager.getTextColor()) ?: nativeIcon
-                ?: if (isDark) Color.parseColor("#9E9E9E") else Color.parseColor("#757575")
-            val rippleColor = if (nativeIcon != null) BackgroundOpacity.argb(iconColor, 50)
-                else if (isDark) Color.parseColor("#33FFFFFF") else Color.parseColor("#1F000000")
-
-            // 1. HyperOS renders this accessory/navigation strip separately.
-            val injectorClass = Class.forName("android.inputmethodservice.InputMethodServiceInjector")
-            val customizeMethod = injectorClass.declaredMethods.find { it.name == "customizeBottomViewColor" }
-            if (customizeMethod != null) {
-                customizeMethod.isAccessible = true
-                if (customizeMethod.parameterTypes.size == 4) {
-                    customizeMethod.invoke(null, true, backgroundColor, iconColor, rippleColor)
-                } else if (customizeMethod.parameterTypes.size == 2) {
-                    customizeMethod.invoke(null, true, backgroundColor)
-                }
-            }
-        } catch (_: Throwable) {}
+        SystemBottomBar.apply(backgroundColor, bottomIcons(backgroundColor))
 
         try {
-            // 2. Match any explicit bottom container in DecorView as well.
+            // Match any explicit bottom container in DecorView as well.
             val window = service.window?.window
             val decor = window?.decorView as? ViewGroup
             if (decor != null) {
