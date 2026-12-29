@@ -60,14 +60,31 @@ class InlinePinyinLogicTest {
         for (label in listOf("a", "hello")) {
             assertEquals(null, InlinePinyinLogic.candidate(main, Any(), "PINYIN", label))
             assertEquals(null, InlinePinyinLogic.candidate(null, null, "PINYIN", label))
-            assertEquals(null, InlinePinyinLogic.candidate(main, main, "ENGLISH", label))
+            assertEquals("", InlinePinyinLogic.candidate(main, main, "ENGLISH", label))
             assertEquals(label, InlinePinyinLogic.candidate(main, main, "PINYIN", label))
         }
         assertEquals("ni", InlinePinyinLogic.candidate(main, main, "T9", "ni"))
-        assertEquals(null, InlinePinyinLogic.candidate(main, main, "PINYIN", "你好"))
+        assertEquals("", InlinePinyinLogic.candidate(main, main, "PINYIN", "你好"))
     }
 
     private fun composing() = InlinePinyinSession(Any(), true).apply { applied(candidate("ni")!!) }
+
+    @Test fun leavingPinyinOrReceivingMixedTextClearsOnlyOurExistingLetters() {
+        val main = Any()
+        for ((mode, input) in listOf("ENGLISH" to "", "ENGLISH" to "hello",
+            "PINYIN" to "你hao", "T9" to "你hao")) {
+            val session = composing()
+            fun refresh(sender: Any) =
+                InlinePinyinLogic.candidate(main, sender, mode, input)?.let(session::candidate)
+
+            assertEquals(null, refresh(Any()))
+            val clear = refresh(main)!!
+            assertEquals("", clear.text)
+            session.applied(clear)
+            assertEquals(null, refresh(main))
+            assertEquals("ni", session.candidate("ni")!!.text)
+        }
+    }
 
     @Test fun nextCandidateEvenIfIdenticalCancelsDelayedClear() {
         for (next in listOf("ni", "nin")) {

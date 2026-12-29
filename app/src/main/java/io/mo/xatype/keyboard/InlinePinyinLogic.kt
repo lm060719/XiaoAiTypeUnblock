@@ -78,10 +78,11 @@ object InlinePinyinLogic {
         return text.replaceRange(left, maxOf(start, end), letters) to ((cursor shl 32) or cursor)
     }
 
-    /** Only the IME's main engine callback may publish text, never UI or relay events. */
+    /** null ignores unrelated callbacks. An empty string removes any previous preview. */
     fun candidate(main: Any?, sender: Any?, mode: String?, composing: String): String? {
-        if (main == null || sender !== main || (mode != "PINYIN" && mode != "T9")) return null
-        return composing.takeIf { it.isEmpty() || isPinyinLike(it) }
+        if (main == null || sender !== main) return null
+        if (mode != "PINYIN" && mode != "T9") return ""
+        return composing.takeIf { isPinyinLike(it) }.orEmpty()
     }
 }
 
