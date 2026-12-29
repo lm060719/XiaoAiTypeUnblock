@@ -16,8 +16,12 @@ object XposedUtils {
         Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Application
     }.getOrNull()
 
+    // libxposed logging can itself perform synchronous Binder IPC. Keep logcat on SystemUI's main thread.
+    private fun useFrameworkLog() = !ConfigManager.systemUiProcess ||
+        android.os.Looper.myLooper() != android.os.Looper.getMainLooper()
+
     fun log(module: XposedInterface, msg: String) {
-        module.log(Log.INFO, TAG, msg)
+        if (useFrameworkLog()) module.log(Log.INFO, TAG, msg)
         Log.i(TAG, msg)
     }
 
@@ -27,21 +31,21 @@ object XposedUtils {
     }
 
     @PublishedApi internal fun logDebug(module: XposedInterface, msg: String) {
-        module.log(Log.DEBUG, TAG, msg)
+        if (useFrameworkLog()) module.log(Log.DEBUG, TAG, msg)
         Log.d(TAG, msg)
     }
 
     fun logWarn(module: XposedInterface, msg: String) {
-        module.log(Log.WARN, TAG, msg)
+        if (useFrameworkLog()) module.log(Log.WARN, TAG, msg)
         Log.w(TAG, msg)
     }
 
     fun logError(module: XposedInterface, msg: String, tr: Throwable? = null) {
         if (tr != null) {
-            module.log(Log.ERROR, TAG, msg, tr)
+            if (useFrameworkLog()) module.log(Log.ERROR, TAG, msg, tr)
             Log.e(TAG, msg, tr)
         } else {
-            module.log(Log.ERROR, TAG, msg)
+            if (useFrameworkLog()) module.log(Log.ERROR, TAG, msg)
             Log.e(TAG, msg)
         }
     }

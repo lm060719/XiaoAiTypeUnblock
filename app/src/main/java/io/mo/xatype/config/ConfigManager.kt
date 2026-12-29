@@ -173,6 +173,9 @@ object ConfigManager {
     private val fetchLock = Any()
 
     @Volatile private var imeProcess = false
+    @Volatile internal var systemUiProcess = false
+        private set
+    private val systemUiRefresh by lazy { SystemUiRefresh(cacheWorker) }
 
     @Synchronized
     private fun restoreCache(context: Context) {
@@ -189,7 +192,8 @@ object ConfigManager {
     }
 
     @Synchronized
-    fun init(module: XposedInterface, ime: Boolean) {
+    fun init(module: XposedInterface, ime: Boolean, systemUi: Boolean) {
+        if (systemUi) systemUiProcess = true
         if (ime) imeProcess = true
         if (this.module == null) HookLifetime.onWorkerCleanup(::stopObserving)
         this.module = module
@@ -206,6 +210,23 @@ object ConfigManager {
      */
     fun syncFromProvider(context: Context, force: Boolean = false) {
         if (HookLifetime.retired) return
+        // SystemUI must never wait for observer registration, fetchLock or a frozen provider.
+        // Only the screenshot worker needs a synchronous, forced read before seeding its baseline.
+        if (systemUiProcess && (!force || android.os.Looper.myLooper() == android.os.Looper.getMainLooper())) {
+            if (force || !isCurrent(isSystemDark(context))) {
+                val app = context.applicationContext ?: context
+                systemUiRefresh.request { syncNow(app, force) }
+            }
+            return
+        }
+        syncNow(context, force)
+    }
+
+    private fun isCurrent(dark: Boolean) = values != null && syncedDark == dark && observing &&
+        syncedGeneration == changeGeneration && android.os.SystemClock.elapsedRealtime() < retryAfter
+
+    private fun syncNow(context: Context, force: Boolean) {
+        if (HookLifetime.retired) return
         val dark = isSystemDark(context)
         if (imeProcess && context is android.inputmethodservice.InputMethodService) {
             val name = context.currentInputEditorInfo?.packageName
@@ -220,8 +241,7 @@ object ConfigManager {
         val app = context.applicationContext ?: context
         if (!observerAttempted) registerObserver(app)
         if (!restored && imeProcess) restoreCache(app)
-        if (!force && values != null && syncedDark == dark && observing &&
-            syncedGeneration == changeGeneration && android.os.SystemClock.elapsedRealtime() < retryAfter) return
+        if (!force && isCurrent(dark)) return
         if (!force && imeProcess) {
             // A suspended provider must not hold the keyboard UI thread on cold start.
             synchronized(this) {

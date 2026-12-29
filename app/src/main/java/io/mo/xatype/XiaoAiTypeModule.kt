@@ -109,7 +109,8 @@ class XiaoAiTypeModule : XposedModule() {
         val state = param.savedInstanceState as Array<*>
         val application = XposedUtils.currentApplication()
         if (application != null && packages.isEmpty()) {
-            ConfigManager.init(this, application.packageName == TARGET_PACKAGE)
+            ConfigManager.init(this, application.packageName == TARGET_PACKAGE,
+                systemUi = application.packageName == SYSTEM_UI_PACKAGE)
             ConfigManager.syncFromProvider(application)
         }
         for (snapshot in state[0] as Array<*>) {
@@ -127,7 +128,8 @@ class XiaoAiTypeModule : XposedModule() {
     }
 
     private fun install(loaded: LoadedPackage, application: Application? = null) {
-        ConfigManager.init(this, loaded.first && loaded.name == TARGET_PACKAGE)
+        ConfigManager.init(this, loaded.first && loaded.name == TARGET_PACKAGE,
+            systemUi = loaded.name == SYSTEM_UI_PACKAGE)
         AdaptationReporter.install(this, application)
         if (loaded.first) {
             // The process's own storage; phrase classes also load inside the IME.
