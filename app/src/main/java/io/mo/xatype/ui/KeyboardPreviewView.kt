@@ -265,8 +265,7 @@ class KeyboardPreviewView @JvmOverloads constructor(
     private fun drawSurface(canvas: Canvas, w: Float, h: Float, top: Float, glass: Boolean) {
         artwork?.let { artwork ->
             rect.set(0f, top, w, h)
-            artworkDrawing.draw(canvas, rect, artwork, keycapImages.get(artwork.background.image), artworkColors,
-                dp(CANDIDATE_BAR_DP), dp(KeyboardArtworkDrawing.FOOTER_DP), dp(KeyboardArtworkDrawing.FADE_DP))
+            artworkDrawing.draw(canvas, rect, artwork, keycapImages.get(artwork.background.image), artworkColors)
             return
         }
         val scrim = scrimColor()

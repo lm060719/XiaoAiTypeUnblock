@@ -48,9 +48,8 @@ internal object KeyboardThemeRuntime {
 
     fun apply(view: View, artwork: KeyboardArtwork, dark: Boolean) {
         val previous = view.background as? Background
-        if (previous?.artwork == artwork && previous.dark == dark && previous.header == headerDp) return
-        val density = view.resources.displayMetrics.density
-        val next = Background(artwork, dark, headerDp, density)
+        if (previous?.artwork == artwork && previous.dark == dark) return
+        val next = Background(artwork, dark)
         view.background = next
         if (previous != null && previous.artwork.background.image == artwork.background.image && previous.bitmap != null) {
             next.bitmap = previous.bitmap
@@ -129,8 +128,7 @@ internal object KeyboardThemeRuntime {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    private class Background(val artwork: KeyboardArtwork, val dark: Boolean, val header: Int,
-                             private val density: Float) : Drawable() {
+    private class Background(val artwork: KeyboardArtwork, val dark: Boolean) : Drawable() {
         var bitmap: Bitmap? = null
         private val drawing = KeyboardArtworkDrawing()
         private val area = RectF()
@@ -138,8 +136,7 @@ internal object KeyboardThemeRuntime {
 
         override fun draw(canvas: Canvas) {
             area.set(bounds)
-            drawing.draw(canvas, area, artwork, bitmap, colors, header * density,
-                KeyboardArtworkDrawing.FOOTER_DP * density, KeyboardArtworkDrawing.FADE_DP * density)
+            drawing.draw(canvas, area, artwork, bitmap, colors)
         }
 
         override fun setAlpha(alpha: Int) = Unit

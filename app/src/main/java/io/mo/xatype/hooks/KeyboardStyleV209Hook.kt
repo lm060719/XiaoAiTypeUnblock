@@ -2004,8 +2004,8 @@ object KeyboardStyleV209Hook
             val window = service.window?.window ?: return
             val artwork = KeyboardThemeRuntime.artwork()
             val undocked = hasUndockedKeyboard(service)
-            val color = if (undocked) Color.TRANSPARENT
-            else if (artwork != null) KeyboardThemeRuntime.colors().base else when (ConfigManager.getBgType())
+            val color = if (undocked || artwork != null) Color.TRANSPARENT
+            else when (ConfigManager.getBgType())
             {
                 0 -> nativeBackgroundColor(service, ConfigManager.getOpacity())
                 1 -> ReadabilityScrim.apply(
@@ -2033,7 +2033,7 @@ object KeyboardStyleV209Hook
             }
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= 30 && usesKeyboardCompositorGlass()) {
+            if (Build.VERSION.SDK_INT >= 30 && (usesKeyboardCompositorGlass() || artwork != null)) {
                 window.clearNavigationBarBackgroundAppearance()
             }
         }

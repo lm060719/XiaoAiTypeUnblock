@@ -92,8 +92,7 @@ internal class KeyboardThemeTrialView(
             val artwork = theme.artwork
             if (artwork == null) canvas.drawColor(configuration.surface) else {
                 bounds.set(0f, 0f, width.toFloat(), height.toFloat())
-                artworkDrawing.draw(canvas, bounds, artwork, images.get(artwork.background.image), colors,
-                    header.toFloat(), footer.toFloat(), KeyboardArtworkDrawing.FADE_DP * density)
+                artworkDrawing.draw(canvas, bounds, artwork, images.get(artwork.background.image), colors)
             }
         }
     }
