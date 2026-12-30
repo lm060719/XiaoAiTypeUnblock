@@ -15,6 +15,8 @@ import io.mo.xatype.config.AppearanceProfiles
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.config.ConfigSchema
 import io.mo.xatype.config.ImeKeyboardCache
+import io.mo.xatype.config.ExtensionRuntime
+import io.mo.xatype.keyboard.ExtensionStore
 import io.mo.xatype.keyboard18.Keyboard18Store
 import io.mo.xatype.shape.ShapeStore
 import io.mo.xatype.keyboard.KeycapImages
@@ -70,9 +72,10 @@ class LogContentProvider : ContentProvider() {
         ProviderAccess.require(context, ProviderAccess.SCOPE)
         return when (method) {
             AdaptationStatus.METHOD_REPORT -> { saveAdaptationReport(extras); Bundle() }
-            TypingStats.RECORD -> {
+            TypingStats.RECORD, TypingStats.SYNC -> {
                 ProviderAccess.require(context, ProviderAccess.IME_ONLY)
-                TypingStats.record(checkNotNull(context), requireNotNull(arg), requireNotNull(extras).getLong("count"))
+                TypingStats.record(checkNotNull(context), requireNotNull(arg), requireNotNull(extras).getLong("count"),
+                    if (method == TypingStats.SYNC) requireNotNull(extras.getString("id")) else null)
                 Bundle()
             }
             METHOD_GET_CONFIG -> readConfig(extras)
@@ -106,6 +109,7 @@ class LogContentProvider : ContentProvider() {
                 remove(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES)
                 remove(ConfigManager.KEY_KEYCAP_STYLES)
             } else if (extras?.getBoolean(AppearanceProfiles.OTHER_PROFILE) == true) {
+                putString(ExtensionRuntime.REVISION, ExtensionStore.revision(ctx))
                 putBundle(ImeKeyboardCache.SHAPE, ShapeStore.pickerSnapshot(ctx).also {
                     io.mo.xatype.language.LanguageStore.snapshot(ctx, it)
                 })

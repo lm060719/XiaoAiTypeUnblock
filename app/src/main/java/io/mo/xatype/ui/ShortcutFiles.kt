@@ -101,6 +101,7 @@ internal class ShortcutFiles(
 
     private fun saveTable(rows: List<Entry>) {
         background({ ExtensionStore.save(activity, rows) }) {
+            activity.contentResolver.notifyChange(ConfigManager.CONFIG_URI, null)
             toast("扩展码表现有 ${rows.size} 条，重启输入法后生效")
         }
     }

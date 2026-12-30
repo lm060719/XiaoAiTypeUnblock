@@ -15,6 +15,7 @@ import io.mo.xatype.compat.AdaptationReporter
 import io.mo.xatype.compat.LoadedApkSource
 import io.mo.xatype.compat.PhraseSymbols
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.XiaoAiTypeModule
 import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
 import java.io.File
@@ -39,6 +40,28 @@ object ClipboardPermanentHook {
     private const val CLIPBOARD_URI = "content://com.miui.phrase.input.provider/getClipboardList"
     private const val CLIPBOARD_PROVIDER_URI = "content://com.miui.phrase.input.provider"
     private const val SAVE_CLIPBOARD_METHOD = "saveClipboardCipherText"
+    private const val SETTINGS_METHOD = "io.mo.xatype.clipboard.settings"
+    private val settingsWorker = HookLifetime.worker("xatype-phrase-settings")
+    private var delivered: Pair<Boolean, Boolean>? = null
+
+    // The standalone phrase process cannot always resolve the module authority. Send only
+    // its two switches over the provider connection already used by the keyboard.
+    fun syncSettings(context: Context, permanent: Boolean, verbose: Boolean) {
+        val flags = permanent to verbose
+        settingsWorker {
+            if (flags == delivered) return@settingsWorker
+            val extras = Bundle().apply {
+                putBoolean(ConfigManager.KEY_CLIPBOARD_PERMANENT, permanent)
+                putBoolean(ConfigManager.KEY_VERBOSE_LOG, verbose)
+            }
+            val accepted = runCatching {
+                context.contentResolver.call(CLIPBOARD_PROVIDER_URI.toUri(), SETTINGS_METHOD, null, extras)
+                    ?.getBoolean("accepted")
+            }.getOrNull()
+            if (accepted == true) delivered = flags
+        }
+    }
+
     private const val PERMANENT_REQUEST_KEY = "xatype_permanent"
     private const val PHRASE_PACKAGE = "com.miui.phrase"
     private const val IME_SERVICE_CLASS = "com.mi.ime.MiInputMethodService"
@@ -815,6 +838,14 @@ object ClipboardPermanentHook {
             .forEach { method ->
                 method.isAccessible = true
                 module.hook(method).intercept { chain ->
+                    if (chain.getArg(0) == SETTINGS_METHOD) {
+                        val provider = chain.thisObject as ContentProvider
+                        val context = provider.context ?: return@intercept null
+                        if (provider.callingPackage != XiaoAiTypeModule.TARGET_PACKAGE) return@intercept null
+                        val flags = chain.getArg(2) as? Bundle ?: return@intercept null
+                        val accepted = ConfigManager.acceptClipboardSettings(context, flags)
+                        return@intercept Bundle().apply { putBoolean("accepted", accepted) }
+                    }
                     if (chain.getArg(0) != SAVE_CLIPBOARD_METHOD) return@intercept chain.proceed()
                     val context = (chain.thisObject as? ContentProvider)?.context
                         ?: return@intercept chain.proceed()

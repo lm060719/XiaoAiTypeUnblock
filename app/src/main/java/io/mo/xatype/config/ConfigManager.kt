@@ -15,6 +15,7 @@ import io.mo.xatype.keyboard.ShortcutKeyboard
 import io.mo.xatype.keyboard.Sidebar
 import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.KeyboardHaptics
+import io.mo.xatype.provider.OnlineDictContentProvider
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 
@@ -154,7 +155,9 @@ object ConfigManager {
     @Volatile private var observerAttempted = false
     @Volatile private var failureLogged = false
     @Volatile private var decodedShortcutMaps: Map<ShortcutKeyboard, Pair<String?, Map<String, String>>> = emptyMap()
-    @Volatile private var decodedPersonalDictionary: Pair<String?, PersonalDictionary>? = null
+    private data class DictionarySnapshot(val stored: String, val pending: PersonalDictionary, val words: PersonalDictionary)
+    @Volatile private var decodedPersonalDictionary: DictionarySnapshot? = null
+    @Volatile private var additions: PendingDictionary? = null
     private var stopObserver: (() -> Unit)? = null
     private var editorPackage: String? = null
     @Volatile private var themes: ImeThemes? = null
@@ -175,7 +178,34 @@ object ConfigManager {
     @Volatile private var imeProcess = false
     @Volatile internal var systemUiProcess = false
         private set
-    private val systemUiRefresh by lazy { SystemUiRefresh(cacheWorker) }
+    @Volatile internal var onScreenshotSettings: (() -> Unit)? = null
+    @Volatile private var nextHostAttempt = 0L
+    @Volatile private var hostSettings: HostSettingsCache? = null
+
+    @Synchronized
+    private fun restoreHost(context: Context) {
+        if (hostSettings != null) return
+        runCatching {
+            val cache = HostSettingsCache.forHost(context, systemUiProcess)
+            val saved = cache.read()
+            if (values == null && saved != null) values = saved
+            hostSettings = cache
+            if (systemUiProcess && saved != null) onScreenshotSettings?.invoke()
+        }
+    }
+
+    internal fun acceptClipboardSettings(context: Context, flags: Bundle): Boolean {
+        if (imeProcess || systemUiProcess || !flags.containsKey(KEY_CLIPBOARD_PERMANENT) ||
+            !flags.containsKey(KEY_VERBOSE_LOG)) return false
+        restoreHost(context)
+        val cache = hostSettings ?: return false
+        val next = mapOf(KEY_CLIPBOARD_PERMANENT to flags.getBoolean(KEY_CLIPBOARD_PERMANENT),
+            KEY_VERBOSE_LOG to flags.getBoolean(KEY_VERBOSE_LOG))
+        values = next
+        return runCatching { cache.save(next) }.isSuccess
+    }
+
+    private val hostRefresh by lazy { SystemUiRefresh(cacheWorker) }
 
     @Synchronized
     private fun restoreCache(context: Context) {
@@ -184,7 +214,9 @@ object ConfigManager {
         if (!context.getSystemService(android.os.UserManager::class.java).isUserUnlocked) return
         val settings = cache.settings()
         pendingSide = cache.pendingSide()
+        additions = runCatching { PendingDictionary(cache.root) }.getOrNull()
         val base = current() + settings.orEmpty()
+        if (base[KEY_EXTENSION_TABLE] == true) ExtensionRuntime.restore(cache)
         values = pendingSide?.applyTo(base) ?: base
         themes = ImeThemeCache(cache.themeDirectory).restore()
         android.util.Log.i("XiaoAiTypeUnblock", "Private settings restored: ${settings != null}, theme: ${themes != null}")
@@ -210,12 +242,16 @@ object ConfigManager {
      */
     fun syncFromProvider(context: Context, force: Boolean = false) {
         if (HookLifetime.retired) return
-        // SystemUI must never wait for observer registration, fetchLock or a frozen provider.
-        // Only the screenshot worker needs a synchronous, forced read before seeding its baseline.
-        if (systemUiProcess && (!force || android.os.Looper.myLooper() == android.os.Looper.getMainLooper())) {
-            if (force || !isCurrent(isSystemDark(context))) {
-                val app = context.applicationContext ?: context
-                systemUiRefresh.request { syncNow(app, force) }
+        // The standalone phrase provider also services synchronous clipboard calls from the IME.
+        if (!imeProcess) {
+            val app = context.applicationContext ?: context
+            if (!systemUiProcess && hostSettings == null) restoreHost(app)
+            if (!force && !systemUiProcess && android.os.SystemClock.elapsedRealtime() < nextHostAttempt) return
+            if (force || !isCurrent(isSystemDark(app))) {
+                hostRefresh.request {
+                    if (hostSettings == null) restoreHost(app)
+                    syncNow(app, force)
+                }
             }
             return
         }
@@ -269,6 +305,14 @@ object ConfigManager {
         val generation = changeGeneration
         try {
             val ime = imeProcess
+            val sent = additions?.pending?.takeIf { ime && it.entries.isNotEmpty() }
+            if (sent != null) {
+                // Never hold the local writer's lock across a potentially frozen Binder call.
+                runCatching {
+                    context.contentResolver.call(OnlineDictContentProvider.CONTENT_URI,
+                        OnlineDictContentProvider.ADD_ENTRIES, sent.encode(), null)
+                }
+            }
             val side = if (ime) pendingSide else null
             if (side != null) {
                 val update = Bundle().apply {
@@ -287,7 +331,13 @@ object ConfigManager {
             check(bundle.containsKey(KEY_STYLE_ENABLED) && (!ime || bundle.containsKey(KEY_KEYCAP_STYLES)))
             val incoming = ConfigSchema.fromBundle(bundle) +
                 (AppearanceProfiles.ACTIVE_DARK to bundle.getBoolean(AppearanceProfiles.ACTIVE_DARK, dark))
+            var cached = false
             if (ime && !HookLifetime.retired) {
+                io.mo.xatype.hooks.ClipboardPermanentHook.syncSettings(context,
+                    incoming[KEY_CLIPBOARD_PERMANENT] == true, incoming[KEY_VERBOSE_LOG] == true)
+                bundle.getString(ExtensionRuntime.REVISION)?.let {
+                    ExtensionRuntime.sync(context, if (incoming[KEY_EXTENSION_TABLE] == true) it else "")
+                }
                 val shape = bundle.getBundle(ImeKeyboardCache.SHAPE)
                 val grouped = bundle.getBundle(ImeKeyboardCache.GROUPED)
                 if (shape != null && grouped != null) {
@@ -301,6 +351,7 @@ object ConfigManager {
                 runCatching {
                     val cache = ImeRuntimeCache.forIme(context)
                     cache.saveSettings(incoming)
+                    cached = true
                     if (side != null && incoming[KEY_ONE_HAND_SIDE] == side.side) synchronized(this) {
                         if (pendingSide === side) {
                             pendingSide = null
@@ -314,7 +365,17 @@ object ConfigManager {
                 values = pendingSide?.applyTo(active) ?: active
                 syncedDark = dark
                 syncedGeneration = generation
-                retryAfter = if (pendingSide != null) android.os.SystemClock.elapsedRealtime() + 5_000L else Long.MAX_VALUE
+                retryAfter = if (pendingSide != null || sent != null)
+                    android.os.SystemClock.elapsedRealtime() + 5_000L else Long.MAX_VALUE
+            }
+            if (!ime) {
+                nextHostAttempt = 0L
+                if (systemUiProcess) onScreenshotSettings?.invoke()
+                runCatching { hostSettings?.save(incoming) }
+                    .onFailure { android.util.Log.w("XiaoAiTypeUnblock", "Host settings cache write failed", it) }
+            }
+            if (cached && sent != null) {
+                additions?.acknowledge(sent, incoming[KEY_PERSONAL_DICTIONARY_ENTRIES] as? String)
             }
             if (ime && bundle.containsKey(KEY_KEYCAP_STYLES)) {
                 val active = ImeThemes.profile(incoming)
@@ -335,6 +396,7 @@ object ConfigManager {
             }
         } catch (t: Throwable) {
             if (imeProcess) retryAfter = android.os.SystemClock.elapsedRealtime() + 5_000L
+            else nextHostAttempt = android.os.SystemClock.elapsedRealtime() + 5_000L
             if (!failureLogged) {
                 failureLogged = true
                 val using = if (values == null) "defaults (all features off)" else "last synced values"
@@ -487,12 +549,25 @@ object ConfigManager {
     fun extensionEnabled(doublePinyin: Boolean) = bool(KEY_EXTENSION_TABLE) &&
         (!doublePinyin || bool(KEY_EXTENSION_SHUANGPIN))
 
+    internal fun addDictionaryEntry(context: Context, entry: PersonalDictionary.Entry) {
+        val app = context.applicationContext ?: context
+        if (!restored) restoreCache(app)
+        checkNotNull(additions).add(string(KEY_PERSONAL_DICTIONARY_ENTRIES), entry)
+        cacheWorker {
+            if (additions?.pending?.entries?.isNotEmpty() == true) fetch(app, isSystemDark(app))
+        }
+    }
+
     fun personalDictionary(): PersonalDictionary {
         if (!isPersonalDictionaryEnabled()) return PersonalDictionary.EMPTY
+        val pending = additions?.pending ?: PersonalDictionary.EMPTY
         val stored = string(KEY_PERSONAL_DICTIONARY_ENTRIES)
-        decodedPersonalDictionary?.takeIf { it.first == stored }?.let { return it.second }
-        return PersonalDictionary.decode(stored).also { decodedPersonalDictionary = stored to it }
+        decodedPersonalDictionary?.takeIf { it.stored == stored && it.pending === pending }?.let { return it.words }
+        return PersonalDictionary.decode(stored).including(pending).also {
+            decodedPersonalDictionary = DictionarySnapshot(stored, pending, it)
+        }
     }
+
     fun getPredictionMode(): PredictionMode = PredictionMode.resolve(string(KEY_PREDICTION_MODE))
     fun isBottomSpacingEnabled() = bool(KEY_BOTTOM_SPACING_ENABLED)
     fun getBottomSpacing() = int(KEY_BOTTOM_SPACING)

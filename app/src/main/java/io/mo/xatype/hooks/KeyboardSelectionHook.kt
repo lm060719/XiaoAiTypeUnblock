@@ -7,7 +7,6 @@ import androidx.core.content.edit
 import android.graphics.drawable.Drawable
 import android.inputmethodservice.InputMethodService
 import android.os.Bundle
-import android.os.Looper
 import android.util.TypedValue
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostCoroutines
@@ -26,8 +25,6 @@ import io.mo.xatype.shape.ShapeStore
 import io.mo.xatype.util.XposedUtils
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Add choices to the host's own picker. The host still owns rendering and switching. */
@@ -41,8 +38,6 @@ object KeyboardSelectionHook {
     private val languages get() = if (HostSymbols.has(HostSymbols.KEYBOARD_ENGINE) &&
         HostSymbols.KEYBOARD_ENGINE !in HostSymbols.missing) LanguageRuntime.available() else emptyMap()
     private val restored = AtomicBoolean()
-    private val firstRead = CountDownLatch(1)
-    private val waited = AtomicBoolean()
     @Volatile private var context: Context? = null
     @Volatile private var ready = false
     private var selectionRequest: Any? = null
@@ -59,11 +54,10 @@ object KeyboardSelectionHook {
             shape.getBoolean(ShapeStore.ENABLED), keyboard18.getBoolean(Keyboard18Store.ENABLED),
             keyboard18.getBoolean(Keyboard18Store.SHOW14_IN_PICKER) && engineReady && layoutReady,
             keyboard18)
-        firstRead.countDown()
     }
 
     // Do not hold a monitor across Binder calls. A frozen module must not block native pinyin.
-    private fun resolveVisibility(ctx: Context, saved: String?): Visibility? {
+    private fun resolveVisibility(ctx: Context): Visibility? {
         visibility?.let { return it }
         val app = ctx.applicationContext ?: ctx
         if (!restored.get() && app.getSystemService(android.os.UserManager::class.java).isUserUnlocked &&
@@ -75,12 +69,7 @@ object KeyboardSelectionHook {
                 }
         }
         ConfigManager.syncFromProvider(app)
-        visibility?.let { return it }
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            firstRead.await(2, TimeUnit.SECONDS)
-        } else if (saved != KeyboardChoice.PINYIN.id && waited.compareAndSet(false, true)) {
-            firstRead.await(60, TimeUnit.MILLISECONDS)
-        }
+        // A cold cache falls back to native pinyin without changing the saved selection.
         return visibility
     }
 
@@ -93,7 +82,7 @@ object KeyboardSelectionHook {
         return runCatching {
             val sp = ctx.createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val saved = sp.getString(SELECTED, null)
-            val visible = resolveVisibility(ctx, saved) ?: return KeyboardChoice.PINYIN
+            val visible = resolveVisibility(ctx) ?: return KeyboardChoice.PINYIN
             KeyboardChoice.resolve(saved, visible.shape, visible.keyboard18, visible.legacyShape, visible.legacy18,
                 visible.keyboard14, languages.keys).also {
                 // Store migration/fallback so a hidden choice cannot unexpectedly reactivate later.

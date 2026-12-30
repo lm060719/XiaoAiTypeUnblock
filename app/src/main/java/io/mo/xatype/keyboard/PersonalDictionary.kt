@@ -11,6 +11,10 @@ class PersonalDictionary private constructor(val entries: List<Entry>) {
 
     fun lookup(raw: String): List<String> = words[normalize(raw)].orEmpty()
 
+    // Local additions remain searchable even if the module separately reached its entry limit.
+    internal fun including(local: PersonalDictionary): PersonalDictionary =
+        if (local.entries.isEmpty()) this else PersonalDictionary((entries + local.entries).distinct())
+
     fun encode(): String = JSONArray().apply {
         entries.forEach { put(JSONArray().put(it.shortcut).put(it.phrase)) }
     }.toString()

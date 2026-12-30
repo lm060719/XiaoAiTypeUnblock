@@ -1,7 +1,6 @@
 package io.mo.xatype.provider
 
 import android.content.Context
-import androidx.core.content.edit
 import java.time.LocalDate
 
 internal object TypingStats {
@@ -9,11 +8,24 @@ internal object TypingStats {
 
     fun prefs(context: Context) = context.getSharedPreferences("typing_stats", Context.MODE_PRIVATE)
 
+    const val SYNC = "sync_typing_count"
+
+    internal fun increment(previous: String?, id: String, total: Long): Long {
+        require(total > 0 && id.length == 36)
+        val seen = if (previous?.substringBefore(':') == id) previous.substringAfter(':').toLong() else 0L
+        return (total - seen).coerceAtLeast(0)
+    }
+
     @Synchronized
-    fun record(context: Context, day: String, count: Long) {
+    fun record(context: Context, day: String, count: Long, id: String? = null) {
         require(LocalDate.parse(day).toString() == day && count > 0)
         val store = prefs(context)
-        store.edit { putLong(day, Math.addExact(store.getLong(day, 0), count)) }
+        val marker = "last:$day"
+        val delta = if (id == null) count else increment(store.getString(marker, null), id, count)
+        if (delta == 0L) return
+        val edit = store.edit().putLong(day, Math.addExact(store.getLong(day, 0), delta))
+        if (id != null) edit.putString(marker, "$id:$count")
+        check(edit.commit())
     }
 
     data class Counts(val day: Long, val week: Long, val month: Long, val total: Long)

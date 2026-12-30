@@ -7,7 +7,7 @@ import java.io.OutputStream
 
 object ShortcutText {
     const val MAX_ROWS = 100_000
-    private const val MAX_BYTES = 8 * 1024 * 1024
+    internal const val MAX_BYTES = 8 * 1024 * 1024
     private const val HEADER = "# XiaoAiType shortcuts v1"
     private val assignment = Regex("""([a-zA-Z]+)(?:,\d+)?=(.+)""")
     private val separator = Regex("""\s+""")

@@ -98,6 +98,15 @@ internal object ClipboardSplitHook {
                 val popup = XposedUtils.getObjectField(instance, "mItemClickListener") as? PopupWindow
                 val service = XposedUtils.getObjectField(instance, "mInputMethodService") as? InputMethodService
                 val entryType = entry?.let { type.invoke(it) as Int }
+                val canAdd = entry != null && entryType in textEntryTypes &&
+                    popup?.javaClass?.name == POPUP_CLASS && service != null
+                runCatching {
+                    val delete = XposedUtils.getObjectField(holderInstance, "deleteButton") as? View
+                    if (delete != null) ClipboardAddActions.bind(delete, canAdd) { dictionary ->
+                        val original = runCatching { text.invoke(null, entry) as? String }.getOrNull()
+                        ClipboardAddActions.open(checkNotNull(service), checkNotNull(popup), dictionary, original)
+                    }
+                }.onFailure { XposedUtils.logWarn(module, "[Clipboard] Swipe actions unavailable") }
                 if (!ConfigManager.isClipboardSplitEnabled() ||
                     entry == null || popup?.javaClass?.name != POPUP_CLASS || service == null ||
                     entryType !in textEntryTypes

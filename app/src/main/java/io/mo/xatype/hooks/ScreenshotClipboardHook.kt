@@ -83,7 +83,12 @@ object ScreenshotClipboardHook {
             }
         }
         val configObserver = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) { refreshConfig() }
+            override fun onChange(selfChange: Boolean) {
+                // Stop immediately on a toggle. Re-enable only after receiving the updated setting.
+                enabled = false
+                handler.removeCallbacks(scan)
+                ConfigManager.syncFromProvider(context, force = true)
+            }
         }
         val unlockReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) { refreshConfig() }
@@ -91,6 +96,9 @@ object ScreenshotClipboardHook {
 
         fun start() {
             try {
+                ConfigManager.onScreenshotSettings = {
+                    handler.post { if (!HookLifetime.retired && enabled != ConfigManager.isScreenshotClipboardEnabled()) seed() }
+                }
                 resolver.registerContentObserver(ConfigManager.SCREENSHOT_CONFIG_URI, false, configObserver)
                 resolver.registerContentObserver(collection, true, mediaObserver)
                 val filter = IntentFilter(Intent.ACTION_USER_UNLOCKED)
@@ -109,15 +117,19 @@ object ScreenshotClipboardHook {
         }
 
         fun unregister() {
+            ConfigManager.onScreenshotSettings = null
             resolver.unregisterContentObserver(mediaObserver)
             resolver.unregisterContentObserver(configObserver)
             runCatching { context.unregisterReceiver(unlockReceiver) }
         }
 
         fun refreshConfig() {
-            handler.removeCallbacks(scan)
-            // Triggered by its own URI or by unlock; read fresh rather than trust the shared cache.
             ConfigManager.syncFromProvider(context, force = true)
+            seed()
+        }
+
+        private fun seed() {
+            handler.removeCallbacks(scan)
             enabled = false
             baselineId = Long.MAX_VALUE
             startedAt = System.currentTimeMillis()

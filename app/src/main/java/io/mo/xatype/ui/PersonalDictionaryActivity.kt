@@ -1,5 +1,6 @@
 package io.mo.xatype.ui
 
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
@@ -114,6 +115,26 @@ class PersonalDictionaryActivity : SettingsActivity() {
         }
     }
 
+    private val dictionaryListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES) reloadDictionary()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        prefs.registerOnSharedPreferenceChangeListener(dictionaryListener)
+        reloadDictionary()
+    }
+
+    override fun onStop() {
+        prefs.unregisterOnSharedPreferenceChangeListener(dictionaryListener)
+        super.onStop()
+    }
+
+    private fun reloadDictionary() {
+        dictionary = PersonalDictionary.decode(prefs.getString(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES, null))
+        refresh()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("query", query)
         if (dialog?.isShowing == true) {
@@ -147,8 +168,15 @@ class PersonalDictionaryActivity : SettingsActivity() {
 
     private fun save(entries: List<PersonalDictionary.Entry>): Boolean = try {
         val next = PersonalDictionary.of(entries)
-        check(prefs.edit().putString(ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES, next.encode()).commit()) {
-            "保存失败，请重试"
+        synchronized(prefs) {
+            val key = ConfigManager.KEY_PERSONAL_DICTIONARY_ENTRIES
+            val latest = PersonalDictionary.decode(prefs.getString(key, null))
+            if (latest.entries != dictionary.entries) {
+                dictionary = latest
+                refresh()
+                error("个人字典已更新，请重试")
+            }
+            check(prefs.edit().putString(key, next.encode()).commit()) { "保存失败，请重试" }
         }
         dictionary = next
         refresh()

@@ -7,6 +7,9 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.config.ImeRuntimeCache
+import io.mo.xatype.config.PendingTypingCounts
+import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.provider.LogContentProvider
 import io.mo.xatype.provider.TypingStats
 import io.mo.xatype.util.XposedUtils
@@ -47,9 +50,17 @@ internal object TypingStatsHook {
     private val committing = ThreadLocal<Boolean>()
     @Volatile private var active = WeakReference<InputConnection>(null)
     private val worker = Executors.newSingleThreadScheduledExecutor()
+    private val uploads = HookLifetime.worker("xatype-count-upload")
+    private var counts: PendingTypingCounts? = null
+    private var uploading = false
+    private val retry = java.util.concurrent.atomic.AtomicBoolean(true)
     private val pending = mutableMapOf<String, Long>()
 
     fun install(module: XposedInterface, loader: ClassLoader) {
+        HookLifetime.onWorkerCleanup {
+            worker.shutdown()
+            check(worker.awaitTermination(4, TimeUnit.SECONDS))
+        }
         val service = loader.loadClass("com.mi.ime.MiInputMethodService")
         for (name in listOf("onStartInput", "onStartInputView")) {
             val start = service.getMethod(name, EditorInfo::class.java, Boolean::class.javaPrimitiveType)
@@ -57,6 +68,10 @@ internal object TypingStatsHook {
                 active.clear()
                 val result = chain.proceed()
                 val ime = chain.thisObject as InputMethodService
+                if (retry.compareAndSet(true, false)) {
+                    val app = ime.applicationContext
+                    worker.execute { persist(module, app) }
+                }
                 val info = chain.args[0] as? EditorInfo
                 if (info != null && TypingCount.allowed(info.inputType) &&
                     info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0) {
@@ -103,10 +118,36 @@ internal object TypingStatsHook {
         }
         worker.schedule({
             val amount = synchronized(pending) { pending.remove(day)!! }
-            runCatching {
-                context.contentResolver.call(LogContentProvider.CONTENT_URI, TypingStats.RECORD, day,
-                    Bundle().apply { putLong("count", amount) })
-            }.onFailure { XposedUtils.logError(module, "Typing statistics unavailable", it) }
+            persist(module, context, day, amount)
         }, 1, TimeUnit.SECONDS)
+    }
+
+    private fun persist(module: XposedInterface, context: Context, day: String? = null, amount: Long = 0) {
+        runCatching {
+            val local = counts ?: PendingTypingCounts(ImeRuntimeCache.forIme(context).root).also { counts = it }
+            if (day != null) local.add(day, amount)
+            if (uploading || HookLifetime.retired) return
+            val batch = local.first() ?: return
+            uploading = true
+            uploads {
+                val sent = runCatching {
+                    checkNotNull(context.contentResolver.call(LogContentProvider.CONTENT_URI, TypingStats.SYNC,
+                        batch.day, Bundle().apply {
+                            putString("id", batch.id)
+                            putLong("count", batch.count)
+                        }))
+                }.isSuccess
+                if (!HookLifetime.retired) worker.execute {
+                    uploading = false
+                    if (sent) {
+                        runCatching { local.acknowledge(batch) }.onFailure { retry.set(true) }
+                        persist(module, context)
+                    } else retry.set(true)
+                }
+            }
+        }.onFailure {
+            retry.set(true)
+            XposedUtils.logError(module, "Typing statistics unavailable", it)
+        }
     }
 }

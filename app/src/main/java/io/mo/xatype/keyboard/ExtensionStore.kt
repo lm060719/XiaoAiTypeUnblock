@@ -8,6 +8,11 @@ import java.io.File
 object ExtensionStore {
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "shortcuts.tsv"))
 
+    @Synchronized fun revision(context: Context): String {
+        val source = file(context).baseFile
+        return if (source.isFile) "${source.lastModified()}-${source.length()}" else ""
+    }
+
     @Synchronized fun open(context: Context): ParcelFileDescriptor =
         file(context).openRead().use { ParcelFileDescriptor.dup(it.fd) }
 

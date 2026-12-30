@@ -49,6 +49,7 @@ internal object LanguageStore {
 /** Host process. Settings never wait for Binder or the dictionary copy on the input thread. */
 internal object LanguageRuntime {
     private val worker = HookLifetime.worker("xatype-languages")
+    private val learningWriter = HookLifetime.worker("xatype-ja-learning")
     private val engines = java.util.concurrent.ConcurrentHashMap<KeyboardChoice, () -> CompositionEngine>()
     private val requested = mutableMapOf<String, String>()
     @Volatile var options = Bundle()
@@ -94,7 +95,7 @@ internal object LanguageRuntime {
                 val counts = linkedMapOf<String, Int>()
                 data?.keys()?.forEach { counts[it] = data.optInt(it) }
                 learned = JapaneseWords(counts) { snapshot ->
-                    worker {
+                    learningWriter {
                         runCatching {
                             synchronized(this) {
                                 if (epoch == generation) ImeRuntimeCache.saveJson(file, org.json.JSONObject()
