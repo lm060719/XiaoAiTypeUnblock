@@ -95,6 +95,8 @@ object ConfigSchema {
         add(Bool(ConfigManager.KEY_CLOUD_BLACKLIST, false))
         add(Bool(ConfigManager.KEY_CLIPBOARD_SENSITIVE, false))
         add(Bool(ConfigManager.KEY_CLIPBOARD_PERMANENT, false))
+        add(Bool(ConfigManager.KEY_CLIPBOARD_SOURCE, false))
+        add(Bool(ConfigManager.KEY_CLIPBOARD_REMOTE, false))
         add(Bool(ConfigManager.KEY_CLIPBOARD_SEARCH, false))
         add(Bool(ConfigManager.KEY_CLIPBOARD_SPLIT, false))
         add(Bool(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, false))

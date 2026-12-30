@@ -2,6 +2,10 @@ package io.mo.xatype.hooks
 
 internal fun normalizeClipboardQuery(query: String) = query.lowercase()
 
+internal fun clipboardRecordMatches(
+    selected: String?, origin: String?, text: String, query: String, readings: () -> Map<Int, String>
+): Boolean = (selected == null || selected == origin) && clipboardMatches(text, query, readings)
+
 /** Match across Chinese and ASCII runs without building a second copy of long clips. */
 internal fun clipboardMatches(text: String, query: String, readings: () -> Map<Int, String>): Boolean {
     if (text.contains(query, ignoreCase = true)) return true

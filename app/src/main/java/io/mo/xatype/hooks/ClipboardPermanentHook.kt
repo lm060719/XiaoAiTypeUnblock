@@ -349,6 +349,8 @@ object ClipboardPermanentHook {
             if (!firstInstall) return
             PhraseSymbols.clazz(PhraseSymbols.POPUP_INIT_TASK)?.let { popupInitTaskName = it.name }
 
+            runCatching { ClipboardSources.install(module, managerClass) }
+                .onFailure { XposedUtils.logError(module, "[Clipboard] Source tracking unavailable", it) }
             installTextLengthHooks(module, managerClass)
             installCleanupHooks(module, managerClass)
             installPublicReadHook(module, managerClass)

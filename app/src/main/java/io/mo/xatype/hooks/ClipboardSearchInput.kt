@@ -41,15 +41,21 @@ internal class ClipboardSearchInput(
         }
     }
 
-    fun finish(module: XposedInterface, result: String?) {
+    fun finish(module: XposedInterface, result: String?, media: (() -> Unit)? = null) {
         if (current !== this || closing) return
         closing = true
         fun complete(outcome: Result<*>) {
             if (current !== this) return
             outcome.exceptionOrNull()?.let { XposedUtils.logError(module, "Clipboard composition reset failed", it) }
             abort()
-            if (result != null && (service.currentInputEditorInfo !== editor ||
-                service.currentInputConnection !== original || !original.commitText(result, 1))) {
+            if (result == null && media == null) return
+            if (service.currentInputEditorInfo !== editor || service.currentInputConnection !== original ||
+                !runCatching {
+                    if (media == null) original.commitText(result, 1) else {
+                        media()
+                        true
+                    }
+                }.getOrDefault(false)) {
                 Toast.makeText(service, "请重新选中输入框", Toast.LENGTH_SHORT).show()
             }
         }

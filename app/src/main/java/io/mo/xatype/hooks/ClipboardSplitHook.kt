@@ -45,7 +45,9 @@ internal object ClipboardSplitHook {
             val popup = chain.thisObject as? PopupWindow
             if (popup?.javaClass?.name == POPUP_CLASS) {
                 runCatching {
-                    if (ConfigManager.isClipboardSearchEnabled()) ClipboardSearchPanel.attach(module, popup)
+                    if (ConfigManager.isClipboardSearchEnabled() || ConfigManager.isClipboardSourceEnabled()) {
+                        ClipboardSearchPanel.attach(module, popup)
+                    }
                 }.onFailure { XposedUtils.logError(module, "[Clipboard] Search unavailable", it) }
                 runCatching { removeUnusedBottomMargin(popup) }
                     .onFailure { XposedUtils.logError(module, "[Clipboard] Bottom margin adjustment failed", it) }
@@ -97,6 +99,9 @@ internal object ClipboardSplitHook {
                 val entry = (list.invoke(instance) as? List<*>)?.getOrNull(chain.getArg(1) as Int)
                 val popup = XposedUtils.getObjectField(instance, "mItemClickListener") as? PopupWindow
                 val service = XposedUtils.getObjectField(instance, "mInputMethodService") as? InputMethodService
+                if (entry != null && service != null) {
+                    runCatching { ClipboardSources.bind(module, service, holderInstance, entry) }
+                }
                 val entryType = entry?.let { type.invoke(it) as Int }
                 val canAdd = entry != null && entryType in textEntryTypes &&
                     popup?.javaClass?.name == POPUP_CLASS && service != null

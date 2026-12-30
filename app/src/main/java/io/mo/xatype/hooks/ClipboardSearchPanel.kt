@@ -234,6 +234,22 @@ internal class ClipboardSearchPanel private constructor(
         main.post { if (input == null) dispose() }
     }
 
+    private data class Record(val model: Any, val text: String?, val origin: ClipOrigin?, val preview: String)
+
+    private fun pasteMedia(model: Any) {
+        val manager = model.javaClass.classLoader!!.loadClass("com.miui.inputmethod.MiuiClipboardManager")
+        val type = model.javaClass.getMethod("getType").invoke(model) as Int
+        val commit = manager.getMethod("commitClipDataAndTrack", android.content.Context::class.java,
+            InputMethodService::class.java, model.javaClass, Int::class.javaPrimitiveType, Handler::class.java)
+        val handler = XposedUtils.getObjectField(popup, "mSubHandler") as Handler
+        val connection = service.currentInputConnection
+        check(handler.post {
+            if (service.currentInputConnection !== connection) return@post
+            runCatching { commit.invoke(null, context, service, model, type, main) }
+                .onFailure { main.post { Toast.makeText(context, "无法粘贴此条记录", Toast.LENGTH_SHORT).show() } }
+        })
+    }
+
     private fun open() {
         if (input != null || !popup.isShowing) return
         // MIUI hides the keyboard while its clipboard is open. The inputArea can
@@ -259,6 +275,17 @@ internal class ClipboardSearchPanel private constructor(
             gravity = Gravity.CENTER_VERTICAL
         }
         val field = searchField(active = true)
+        val showSources = ConfigManager.isClipboardSourceEnabled()
+        var selected: String? = null
+        val filter = cardLabel("全部来源 ▾").apply {
+            textSize = 12f
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            isEnabled = false
+        }
+        if (showSources) header.addView(filter, LinearLayout.LayoutParams(dp(92), MATCH_PARENT).apply {
+            marginEnd = dp(6)
+        })
         header.addView(field, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         header.addView(TextView(context).apply {
             text = "取消"
@@ -275,7 +302,9 @@ internal class ClipboardSearchPanel private constructor(
             this.adapter = adapter
             setOnItemClickListener { _, _, index, _ ->
                 val original = adapter.items.getOrNull(index) ?: return@setOnItemClickListener
-                if (isEnabled) input?.finish(module, original)
+                if (!isEnabled) return@setOnItemClickListener
+                if (original.text != null) input?.finish(module, original.text)
+                else input?.finish(module, null) { pasteMedia(original.model) }
             }
         }
         val empty = TextView(context).apply {
@@ -291,9 +320,29 @@ internal class ClipboardSearchPanel private constructor(
         }
         listView.emptyView = empty
 
-        val records = lazy { models.mapNotNull { runCatching { read(it) }.getOrNull() } }
+        val records = lazy {
+            models.mapNotNull { model ->
+                runCatching {
+                    val text = read(model)
+                    if (text == null && !showSources) return@runCatching null
+                    val source = if (showSources) ClipboardSources.origin(service, model) else null
+                    val preview = text?.take(256) ?: run {
+                        val content = model.javaClass.getMethod("getContent").invoke(model) as String
+                        val item = org.json.JSONArray(content).optJSONObject(0)
+                        item?.optString("uriFileName")?.takeIf { it.isNotBlank() } ?: "图片或文件"
+                    }
+                    Record(model, text, source, preview)
+                }.getOrNull()
+            }
+        }
+        val origins = lazy {
+            records.value.mapNotNull { it.origin }.distinctBy { it.key }.map {
+                it.key to (if (it.key == ClipboardSources.REMOTE) "跨设备" else it.label)
+            }
+        }
         fun search(key: String) {
             field.text = key
+            val source = selected
             val normalized = normalizeClipboardQuery(key)
             val request = ++generation
             listView.isEnabled = false
@@ -301,16 +350,31 @@ internal class ClipboardSearchPanel private constructor(
                 if (generation != request) return@worker
                 val matches = records.value.filter {
                     if (generation != request) return@worker
-                    clipboardMatches(it, normalized) { dictionary(module) }
+                    clipboardRecordMatches(source, it.origin?.key, it.text ?: it.preview, normalized) { dictionary(module) }
                 }
                 main.post {
                     if (generation != request) return@post
-                    empty.text = if (key.isEmpty()) "暂无文字记录" else "没有匹配的记录"
+                    filter.isEnabled = true
+                    empty.text = if (key.isEmpty() && !showSources) "暂无文字记录" else "没有匹配的记录"
                     adapter.items = matches
                     adapter.notifyDataSetChanged()
                     listView.isEnabled = true
                     listView.setSelection(0)
                 }
+            }
+        }
+        filter.setOnClickListener {
+            val choices = listOf(null to "全部来源") + origins.value
+            android.widget.PopupMenu(context, filter).apply {
+                choices.forEachIndexed { index, (_, label) -> menu.add(0, index, index, label) }
+                setOnMenuItemClickListener { item ->
+                    val choice = choices[item.itemId]
+                    selected = choice.first
+                    filter.text = choice.second + " ▾"
+                    search(field.text.toString())
+                    true
+                }
+                show()
             }
         }
         // A non-focusable subwindow leaves the native candidate bar and keyboard interactive.
@@ -362,7 +426,7 @@ internal class ClipboardSearchPanel private constructor(
     }
 
     private inner class Results : BaseAdapter() {
-        var items = emptyList<String>()
+        var items = emptyList<Record>()
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
         override fun getItemId(position: Int) = position.toLong()
@@ -373,7 +437,22 @@ internal class ClipboardSearchPanel private constructor(
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(dp(12), dp(9), dp(12), dp(9))
             }
-            row.text = items[position].take(256)
+            val record = items[position]
+            row.text = record.origin?.let { origin ->
+                android.text.SpannableStringBuilder().apply {
+                    if (origin.key == ClipboardSources.REMOTE) {
+                        ClipboardSources.continuityIcon(context, module)?.let { icon ->
+                            icon.setBounds(0, 0, dp(13), dp(13))
+                            append("\uFFFC ")
+                            setSpan(android.text.style.ImageSpan(icon), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    }
+                    append(origin.label)
+                    setSpan(android.text.style.RelativeSizeSpan(0.8f), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(android.text.style.ForegroundColorSpan(palette.secondaryText), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    append("\n").append(record.preview)
+                }
+            } ?: record.preview
             return row
         }
     }

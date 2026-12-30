@@ -33,6 +33,8 @@ object ConfigManager {
     const val KEY_CLOUD_BLACKLIST = "pref_cloud_blacklist"
     const val KEY_CLIPBOARD_SENSITIVE = "pref_clipboard_sensitive"
     const val KEY_CLIPBOARD_PERMANENT = "pref_clipboard_permanent"
+    const val KEY_CLIPBOARD_SOURCE = "pref_clipboard_source"
+    const val KEY_CLIPBOARD_REMOTE = "pref_clipboard_remote"
     const val KEY_CLIPBOARD_SEARCH = "pref_clipboard_search"
     const val KEY_CLIPBOARD_SPLIT = "pref_clipboard_split"
     const val KEY_SCREENSHOT_CLIPBOARD = "pref_screenshot_clipboard"
@@ -471,6 +473,8 @@ object ConfigManager {
     fun isCloudBlacklistEnabled() = bool(KEY_CLOUD_BLACKLIST)
     fun isClipboardSensitiveEnabled() = bool(KEY_CLIPBOARD_SENSITIVE)
     fun isClipboardPermanentEnabled() = bool(KEY_CLIPBOARD_PERMANENT)
+    fun isClipboardSourceEnabled() = bool(KEY_CLIPBOARD_SOURCE)
+    fun isClipboardRemoteEnabled() = bool(KEY_CLIPBOARD_REMOTE)
     fun isClipboardSearchEnabled() = bool(KEY_CLIPBOARD_SEARCH)
     fun isClipboardSplitEnabled() = bool(KEY_CLIPBOARD_SPLIT)
     fun isScreenshotClipboardEnabled() = bool(KEY_SCREENSHOT_CLIPBOARD)

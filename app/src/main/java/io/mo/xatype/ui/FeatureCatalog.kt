@@ -36,6 +36,16 @@ internal object FeatureCatalog {
             "剪贴板搜索",
             Detail("点「搜索剪贴板」，用原生键盘输入中文、拼音、首字母、英文或数字查找文字记录。点选结果输入原文。")
         ),
+        Feature(
+            ConfigManager.KEY_CLIPBOARD_SOURCE,
+            "剪贴板来源与筛选",
+            Detail("在输入法本地记录新复制条目的时间和来源应用。系统未提供来源时，显示复制时的前台应用，分屏或后台复制时可能不准确。点搜索栏，再点「全部来源」筛选。")
+        ),
+        Feature(
+            ConfigManager.KEY_CLIPBOARD_REMOTE,
+            "保存跨设备文字",
+            Detail("将小米互联送到本机剪贴板的跨设备文字保存到历史记录。图片和文件仍由系统同步。")
+        ),
         Feature(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, "自动复制截图"),
         Feature(
             ConfigManager.KEY_CLIPBOARD_SPLIT,
