@@ -17,6 +17,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.widget.NestedScrollView
 import io.mo.xatype.R
 import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.keyboard.ClipboardSourcePosition
 import io.mo.xatype.keyboard.KeyboardHaptics
 import io.mo.xatype.keyboard.KeyboardPositions
 import io.mo.xatype.keyboard.PredictionMode
@@ -93,7 +94,11 @@ class KeyboardCategoryActivity : SettingsActivity() {
             KeyboardCategory.LAYOUT -> buildLayout(body)
             KeyboardCategory.SHORTCUTS -> buildShortcuts(body)
             KeyboardCategory.CLIPBOARD -> kit.group(body, null,
-                FeatureCatalog.clipboardFeatures.map { featureSwitch(it).view })
+                FeatureCatalog.clipboardFeatures.map { feature ->
+                    if (feature.key == ConfigManager.KEY_CLIPBOARD_SOURCE) {
+                        featureControls(feature, clipboardSourcePositionRow())
+                    } else featureSwitch(feature).view
+                })
             KeyboardCategory.HEIGHT -> kit.group(body, null, listOf(
                 featureSwitch(FeatureCatalog.keyboardHeight).view, toolbarHeightRow(), bottomSpacingRow()
             ))
@@ -278,6 +283,14 @@ class KeyboardCategoryActivity : SettingsActivity() {
                 markRestartNeeded()
             }
         }
+    }
+
+    private fun clipboardSourcePositionRow(): View {
+        val key = ConfigManager.KEY_CLIPBOARD_SOURCE_POSITION
+        return kit.choiceRow("来源显示位置", R.drawable.ic_nav_keyboard, null,
+            ClipboardSourcePosition.entries.map { it.title },
+            { ClipboardSourcePosition.resolve(prefs.getInt(key, 0)).ordinal }
+        ) { index -> prefs.edit().putInt(key, index).apply() }
     }
 
     private fun predictionModeRow(): View {

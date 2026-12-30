@@ -1,10 +1,21 @@
 package io.mo.xatype.hooks
 
+import io.mo.xatype.keyboard.ClipboardSourcePosition
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClipboardSourcesTest {
+    @Test fun sourcePositionDefaultsToTopLeftAndSupportsAllFourCorners() {
+        assertEquals(ClipboardSourcePosition.TOP_LEFT, ClipboardSourcePosition.resolve(-1))
+        assertEquals(ClipboardSourcePosition.TOP_LEFT, ClipboardSourcePosition.resolve(4))
+        val positions = (0..3).map { ClipboardSourcePosition.resolve(it) }
+        assertEquals(listOf("左上", "右上", "右下", "左下"), positions.map { it.title })
+        assertEquals(listOf(false, true, true, false), positions.map { it.right })
+        assertEquals(listOf(false, false, true, true), positions.map { it.bottom })
+    }
+
     @Test fun sourceAndTextAreCombined() {
         val readings = mapOf('小'.code to "xiao", '米'.code to "mi")
         assertTrue(clipboardRecordMatches("a", "a", "小米", "xm") { readings })

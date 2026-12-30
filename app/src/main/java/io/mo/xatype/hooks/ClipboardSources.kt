@@ -8,13 +8,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.view.View
-import java.util.zip.ZipFile
+import android.widget.RelativeLayout
 import android.widget.ImageView
 import android.widget.TextView
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
 import org.json.JSONArray
+import java.util.zip.ZipFile
 
 internal data class ClipOrigin(val key: String, val label: String)
 
@@ -152,6 +153,42 @@ internal object ClipboardSources {
         ClipOrigin(pkg, label)
     }.getOrDefault(unknown)
 
+    private fun positionSource(holder: Any, label: View, top: View) {
+        val parent = label.parent as? RelativeLayout ?: return
+        val tail = XposedUtils.getObjectField(holder, "textItemBottom") as? View ?: return
+        if (top.parent !== parent || tail.parent !== parent || tail.id == View.NO_ID) return
+        val sourceParams = label.layoutParams as? RelativeLayout.LayoutParams ?: return
+        val textParams = top.layoutParams as? RelativeLayout.LayoutParams ?: return
+        val position = ConfigManager.clipboardSourcePosition()
+        val gap = maxOf(sourceParams.topMargin, sourceParams.bottomMargin)
+
+        // MIUI chains top text, image, and bottom text via BELOW. RelativeLayout
+        // follows GONE anchors back to the last visible item in that chain.
+        sourceParams.removeRule(RelativeLayout.BELOW)
+        textParams.removeRule(RelativeLayout.BELOW)
+        if (position.bottom) {
+            sourceParams.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
+            sourceParams.addRule(RelativeLayout.BELOW, tail.id)
+        } else {
+            sourceParams.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            textParams.addRule(RelativeLayout.BELOW, label.id)
+        }
+        sourceParams.topMargin = if (position.bottom) gap else 0
+        sourceParams.bottomMargin = if (position.bottom) 0 else gap
+        sourceParams.width = if (position.right) RelativeLayout.LayoutParams.WRAP_CONTENT
+            else RelativeLayout.LayoutParams.MATCH_PARENT
+        if (position.right) {
+            sourceParams.addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+            // Leave room for the action icon on link and shopping-code cards.
+            sourceParams.rightMargin = top.paddingRight
+        } else {
+            sourceParams.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+            sourceParams.rightMargin = 0
+        }
+        top.layoutParams = textParams
+        label.layoutParams = sourceParams
+    }
+
     fun bind(module: XposedInterface, context: Context, holder: Any, entry: Any) {
         if (!ConfigManager.isClipboardSourceEnabled()) {
             // The fallback has no device type, so MIUI leaves the recycled tip unchanged.
@@ -182,5 +219,6 @@ internal object ClipboardSources {
         icon.visibility = if (drawable == null) View.GONE else View.VISIBLE
         top.setPadding(top.paddingLeft, 0, top.paddingRight, 0)
         layout.visibility = View.VISIBLE
+        positionSource(holder, layout, top)
     }
 }

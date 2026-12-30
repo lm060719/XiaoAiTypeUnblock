@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewTreeObserver
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
@@ -133,16 +134,20 @@ internal class ClipboardSearchPanel private constructor(
     }
 
     private fun cardLabel(value: String) = TextView(context).apply {
-        val radius = dp(12).toFloat()
         text = value
         textSize = 14.5f
         setTextColor(palette.primaryText)
         gravity = Gravity.CENTER
+        background = cardBackground()
+    }
+
+    private fun cardBackground(): RippleDrawable {
+        val radius = dp(12).toFloat()
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = radius
         }
-        background = RippleDrawable(ColorStateList.valueOf(fieldStyle.ripple), GradientDrawable().apply {
+        return RippleDrawable(ColorStateList.valueOf(fieldStyle.ripple), GradientDrawable().apply {
             setColor(palette.card)
             cornerRadius = radius
         }, mask)
@@ -425,36 +430,51 @@ internal class ClipboardSearchPanel private constructor(
         search("")
     }
 
+    private inner class ResultCard : LinearLayout(this@ClipboardSearchPanel.context) {
+        private val source = TextView(context).apply {
+            textSize = 11.6f
+            setTextColor(palette.secondaryText)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            compoundDrawablePadding = dp(2)
+        }
+        private val preview = TextView(context).apply {
+            textSize = 14.5f
+            setTextColor(palette.primaryText)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        init {
+            orientation = VERTICAL
+            background = cardBackground()
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            val position = ConfigManager.clipboardSourcePosition()
+            addView(preview, MATCH_PARENT, WRAP_CONTENT)
+            addView(source, if (position.bottom) 1 else 0, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                gravity = if (position.right) Gravity.RIGHT else Gravity.LEFT
+            })
+        }
+
+        fun bind(record: Record) {
+            val origin = record.origin
+            preview.maxLines = if (origin == null) 2 else 1
+            preview.text = record.preview
+            source.visibility = if (origin == null) GONE else VISIBLE
+            source.text = origin?.label
+            val icon = if (origin?.key == ClipboardSources.REMOTE) {
+                ClipboardSources.continuityIcon(context, module)?.apply { setBounds(0, 0, dp(13), dp(13)) }
+            } else null
+            source.setCompoundDrawables(icon, null, null, null)
+        }
+    }
+
     private inner class Results : BaseAdapter() {
         var items = emptyList<Record>()
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
         override fun getItemId(position: Int) = position.toLong()
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = convertView as? TextView ?: cardLabel("").apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(12), dp(9), dp(12), dp(9))
-            }
-            val record = items[position]
-            row.text = record.origin?.let { origin ->
-                android.text.SpannableStringBuilder().apply {
-                    if (origin.key == ClipboardSources.REMOTE) {
-                        ClipboardSources.continuityIcon(context, module)?.let { icon ->
-                            icon.setBounds(0, 0, dp(13), dp(13))
-                            append("\uFFFC ")
-                            setSpan(android.text.style.ImageSpan(icon), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                    }
-                    append(origin.label)
-                    setSpan(android.text.style.RelativeSizeSpan(0.8f), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(android.text.style.ForegroundColorSpan(palette.secondaryText), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    append("\n").append(record.preview)
-                }
-            } ?: record.preview
-            return row
-        }
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+            (convertView as? ResultCard ?: ResultCard()).apply { bind(items[position]) }
     }
 
     private class SearchIconDrawable(

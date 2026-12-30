@@ -33,6 +33,7 @@ object ConfigManager {
     const val KEY_CLOUD_BLACKLIST = "pref_cloud_blacklist"
     const val KEY_CLIPBOARD_SENSITIVE = "pref_clipboard_sensitive"
     const val KEY_CLIPBOARD_PERMANENT = "pref_clipboard_permanent"
+    const val KEY_CLIPBOARD_SOURCE_POSITION = "pref_clipboard_source_position"
     const val KEY_CLIPBOARD_SOURCE = "pref_clipboard_source"
     const val KEY_CLIPBOARD_REMOTE = "pref_clipboard_remote"
     const val KEY_CLIPBOARD_SEARCH = "pref_clipboard_search"
@@ -473,6 +474,8 @@ object ConfigManager {
     fun isCloudBlacklistEnabled() = bool(KEY_CLOUD_BLACKLIST)
     fun isClipboardSensitiveEnabled() = bool(KEY_CLIPBOARD_SENSITIVE)
     fun isClipboardPermanentEnabled() = bool(KEY_CLIPBOARD_PERMANENT)
+    internal fun clipboardSourcePosition() =
+        io.mo.xatype.keyboard.ClipboardSourcePosition.resolve(int(KEY_CLIPBOARD_SOURCE_POSITION))
     fun isClipboardSourceEnabled() = bool(KEY_CLIPBOARD_SOURCE)
     fun isClipboardRemoteEnabled() = bool(KEY_CLIPBOARD_REMOTE)
     fun isClipboardSearchEnabled() = bool(KEY_CLIPBOARD_SEARCH)
