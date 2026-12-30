@@ -1,10 +1,16 @@
 package io.mo.xatype.hooks
 
 import android.annotation.SuppressLint
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.content.res.ColorStateList
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.text.TextUtils
@@ -12,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewTreeObserver
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -19,6 +26,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingPinyin
 import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
@@ -29,14 +37,22 @@ import kotlin.math.roundToInt
 internal class ClipboardSearchPanel private constructor(
     private val popup: PopupWindow,
     private val host: LinearLayout,
+    private val list: View,
     private val service: InputMethodService,
     private val read: (Any) -> String?,
     private val module: XposedInterface
 ) : View.OnAttachStateChangeListener {
     private val context = host.context
+    private val density = context.resources.displayMetrics.density
     private val main = Handler(context.mainLooper)
-    private val palette = KeyboardStyleV209Hook.clipboardPalette(host)
-    private val entry = label("搜索剪贴板").apply {
+    private val palette = resolvePalette()
+    private val fieldStyle = clipboardSearchFieldColors(
+        card = palette.card,
+        primaryText = palette.primaryText,
+        darkText = KeyboardContrast.isDark(palette.primaryText)
+    )
+    private val entry = searchField(active = false).apply {
+        text = SEARCH_HINT
         setOnClickListener {
             runCatching { open() }.onFailure {
                 XposedUtils.logError(module, "Clipboard search failed", it)
@@ -45,21 +61,150 @@ internal class ClipboardSearchPanel private constructor(
             }
         }
     }
+    private val layoutObserver = ViewTreeObserver.OnGlobalLayoutListener { syncHorizontalMargins() }
+    private var attachedVto: ViewTreeObserver? = null
     private var input: ClipboardSearchInput? = null
     private var window: PopupWindow? = null
     @Volatile private var generation = 0
 
-    private fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
+    private fun dp(n: Int) = (n * density).roundToInt()
 
-    private fun label(value: String) = TextView(context).apply {
+    private fun resolvePalette(): KeyboardStyleV209Hook.ClipboardPalette {
+        if (!ConfigManager.isStyleEnabled() || ConfigManager.isOfficialAppearance()) {
+            val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+            return if (night) {
+                KeyboardStyleV209Hook.ClipboardPalette(
+                    card = Color.argb(72, 255, 255, 255),
+                    cardPressed = Color.argb(108, 255, 255, 255),
+                    tabTrack = Color.argb(46, 255, 255, 255),
+                    tabSelected = Color.argb(96, 255, 255, 255),
+                    primaryText = Color.rgb(245, 247, 252),
+                    secondaryText = Color.argb(178, 245, 247, 252)
+                )
+            } else {
+                KeyboardStyleV209Hook.ClipboardPalette(
+                    card = Color.WHITE,
+                    cardPressed = Color.argb(230, 240, 242, 246),
+                    tabTrack = Color.argb(16, 0, 0, 0),
+                    tabSelected = Color.WHITE,
+                    primaryText = Color.rgb(20, 22, 27),
+                    secondaryText = Color.argb(150, 20, 22, 27)
+                )
+            }
+        }
+        return KeyboardStyleV209Hook.clipboardPalette(host)
+    }
+
+    private fun searchField(active: Boolean) = TextView(context).apply {
+        val radius = dp(ENTRY_HEIGHT_DP / 2).toFloat()
+        val strokePx = maxOf(1, (0.85f * density).roundToInt())
+        textSize = if (active) 14f else 13.5f
+        setTextColor(if (active) palette.primaryText else fieldStyle.hint)
+        if (active) {
+            hint = SEARCH_HINT
+            setHintTextColor(fieldStyle.hint)
+        }
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        isSingleLine = true
+        ellipsize = if (active) TextUtils.TruncateAt.START else TextUtils.TruncateAt.END
+        setPadding(dp(14), 0, dp(14), 0)
+        compoundDrawablePadding = dp(8)
+        setCompoundDrawablesWithIntrinsicBounds(
+            SearchIconDrawable(dp(15), 1.6f * density, fieldStyle.hint),
+            null,
+            null,
+            null
+        )
+        val box = GradientDrawable().apply {
+            setColor(fieldStyle.fill)
+            cornerRadius = radius
+            setStroke(strokePx, fieldStyle.stroke)
+        }
+        background = if (active) {
+            box
+        } else {
+            val mask = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = radius
+            }
+            RippleDrawable(ColorStateList.valueOf(fieldStyle.ripple), box, mask)
+        }
+    }
+
+    private fun cardLabel(value: String) = TextView(context).apply {
+        val radius = dp(12).toFloat()
         text = value
-        textSize = 15f
+        textSize = 14.5f
         setTextColor(palette.primaryText)
         gravity = Gravity.CENTER
-        background = RippleDrawable(ColorStateList.valueOf(0x22888888), GradientDrawable().apply {
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = radius
+        }
+        background = RippleDrawable(ColorStateList.valueOf(fieldStyle.ripple), GradientDrawable().apply {
             setColor(palette.card)
-            cornerRadius = dp(10).toFloat()
-        }, null)
+            cornerRadius = radius
+        }, mask)
+    }
+
+    private fun observeLayout() {
+        if (attachedVto?.isAlive == true) return
+        val vto = host.viewTreeObserver
+        if (vto.isAlive) {
+            vto.addOnGlobalLayoutListener(layoutObserver)
+            attachedVto = vto
+        }
+    }
+
+    private fun unobserveLayout() {
+        attachedVto?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(layoutObserver)
+        attachedVto = null
+    }
+
+    private fun syncHorizontalMargins() {
+        val card = findFirstCard(list) ?: return
+        if (host.width <= 0 || card.width <= 0) return
+        var cardLeft = card.left
+        var parent = card.parent
+        while (parent is View && parent !== host) {
+            cardLeft += parent.left - parent.scrollX
+            parent = parent.parent
+        }
+        if (parent !== host) return
+        val (leftMargin, rightMargin) = clipboardSearchHorizontalMargins(
+            hostWidth = host.width,
+            hostPaddingLeft = host.paddingLeft,
+            hostPaddingRight = host.paddingRight,
+            cardLeftInHost = cardLeft,
+            cardWidth = card.width,
+            maxMargin = dp(48),
+            maxAsymmetry = dp(8)
+        ) ?: return
+        val lp = entry.layoutParams as? LinearLayout.LayoutParams ?: return
+        if (lp.leftMargin != leftMargin || lp.rightMargin != rightMargin) {
+            lp.leftMargin = leftMargin
+            lp.rightMargin = rightMargin
+            entry.layoutParams = lp
+        }
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun findFirstCard(view: View): View? {
+        if (!view.isShown) return null
+        val id = view.id
+        if (id != View.NO_ID) {
+            val name = runCatching { view.resources.getResourceEntryName(id) }.getOrNull()
+            if ((name == "clipboard_item_layout" || name == "phrase_item_layout") && view.width > 0) {
+                return view
+            }
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findFirstCard(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun stopSearch() {
@@ -72,15 +217,20 @@ internal class ClipboardSearchPanel private constructor(
     }
 
     private fun dispose() {
+        unobserveLayout()
         host.removeOnAttachStateChangeListener(this)
         host.removeView(entry)
         stopSearch()
         if (active === this) active = null
     }
 
-    override fun onViewAttachedToWindow(v: View) = Unit
+    override fun onViewAttachedToWindow(v: View) {
+        observeLayout()
+        syncHorizontalMargins()
+    }
 
     override fun onViewDetachedFromWindow(v: View) {
+        unobserveLayout()
         main.post { if (input == null) dispose() }
     }
 
@@ -98,50 +248,55 @@ internal class ClipboardSearchPanel private constructor(
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            setPadding(dp(10), dp(10), dp(10), dp(4))
+            setPadding(dp(12), dp(10), dp(12), dp(6))
             background = GradientDrawable().apply {
                 setColor(if (KeyboardContrast.isDark(palette.primaryText)) 0xffeef0f4.toInt() else 0xff1e222a.toInt())
-                cornerRadius = dp(16).toFloat()
+                cornerRadius = dp(18).toFloat()
             }
             clipToOutline = true
         }
-        val header = LinearLayout(context)
-        val field = label("").apply {
-            hint = "搜索剪贴板"
-            setHintTextColor(palette.secondaryText)
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.START
+        val header = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
         }
+        val field = searchField(active = true)
         header.addView(field, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-        header.addView(label("取消").apply {
-            background = null
+        header.addView(TextView(context).apply {
+            text = "取消"
+            textSize = 14f
+            setTextColor(palette.secondaryText)
+            gravity = Gravity.CENTER
             setOnClickListener { input?.finish(module, null) }
-        }, dp(56), MATCH_PARENT)
-        panel.addView(header, MATCH_PARENT, dp(36))
+        }, dp(52), MATCH_PARENT)
+        panel.addView(header, MATCH_PARENT, dp(ENTRY_HEIGHT_DP))
         val adapter = Results()
-        val list = ListView(context).apply {
+        val listView = ListView(context).apply {
             divider = null
-            dividerHeight = dp(4)
+            dividerHeight = dp(6)
             this.adapter = adapter
             setOnItemClickListener { _, _, index, _ ->
                 val original = adapter.items.getOrNull(index) ?: return@setOnItemClickListener
                 if (isEnabled) input?.finish(module, original)
             }
         }
-        val empty = label("正在读取…").apply { background = null }
-        panel.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        panel.addView(empty, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        for (view in listOf(list, empty)) {
-            (view.layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(6), 0, dp(6))
+        val empty = TextView(context).apply {
+            text = "正在读取…"
+            textSize = 13.5f
+            setTextColor(palette.secondaryText)
+            gravity = Gravity.CENTER
         }
-        list.emptyView = empty
+        panel.addView(listView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        panel.addView(empty, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        for (view in listOf(listView, empty)) {
+            (view.layoutParams as LinearLayout.LayoutParams).setMargins(0, dp(8), 0, dp(4))
+        }
+        listView.emptyView = empty
 
         val records = lazy { models.mapNotNull { runCatching { read(it) }.getOrNull() } }
         fun search(key: String) {
             field.text = key
             val normalized = normalizeClipboardQuery(key)
             val request = ++generation
-            list.isEnabled = false
+            listView.isEnabled = false
             worker {
                 if (generation != request) return@worker
                 val matches = records.value.filter {
@@ -153,8 +308,8 @@ internal class ClipboardSearchPanel private constructor(
                     empty.text = if (key.isEmpty()) "暂无文字记录" else "没有匹配的记录"
                     adapter.items = matches
                     adapter.notifyDataSetChanged()
-                    list.isEnabled = true
-                    list.setSelection(0)
+                    listView.isEnabled = true
+                    listView.setSelection(0)
                 }
             }
         }
@@ -169,9 +324,9 @@ internal class ClipboardSearchPanel private constructor(
             decor.getLocationOnScreen(origin)
             val top = clipboardSearchTop(
                 clipboard[1] - origin[1], KeyboardStyleHook.resolveKeyboardContentTop(service, decor),
-                decor.height, dp(36) + dp(88) - origin[1]
+                decor.height, dp(ENTRY_HEIGHT_DP) + dp(88) - origin[1]
             ) ?: return false
-            val height = minOf(dp(200), origin[1] + top - dp(36))
+            val height = minOf(dp(200), origin[1] + top - dp(ENTRY_HEIGHT_DP))
             val left = clipboard[0] - origin[0]
             val y = top - height
             if (results.isShowing) results.update(left, y, width, height)
@@ -199,6 +354,7 @@ internal class ClipboardSearchPanel private constructor(
         session.start()
         check(align()) { "No space above the clipboard for search results" }
         popup.dismiss()
+        unobserveLayout()
         host.removeOnAttachStateChangeListener(this)
         decor.addOnLayoutChangeListener(layout)
         decor.postOnAnimation { realign() }
@@ -211,7 +367,7 @@ internal class ClipboardSearchPanel private constructor(
         override fun getItem(position: Int) = items[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = convertView as? TextView ?: label("").apply {
+            val row = convertView as? TextView ?: cardLabel("").apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -222,7 +378,51 @@ internal class ClipboardSearchPanel private constructor(
         }
     }
 
+    private class SearchIconDrawable(
+        private val size: Int,
+        strokeWidth: Float,
+        color: Int
+    ) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            this.strokeWidth = strokeWidth
+            strokeCap = Paint.Cap.ROUND
+            this.color = color
+        }
+
+        override fun getIntrinsicWidth(): Int = size
+        override fun getIntrinsicHeight(): Int = size
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val s = minOf(b.width(), b.height()).toFloat()
+            if (s <= 0f) return
+            val ox = b.left.toFloat()
+            val oy = b.top.toFloat()
+            canvas.drawCircle(ox + s * 0.43f, oy + s * 0.43f, s * 0.27f, paint)
+            canvas.drawLine(ox + s * 0.63f, oy + s * 0.63f, ox + s * 0.86f, oy + s * 0.86f, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
     companion object {
+        private const val SEARCH_HINT = "搜索剪贴板"
+        private const val ENTRY_HEIGHT_DP = 36
+        private const val DEFAULT_SIDE_MARGIN_DP = 18
+        private const val ENTRY_TOP_MARGIN_DP = 4
+        private const val ENTRY_BOTTOM_MARGIN_DP = 12
         private val textTypes = setOf(2, 3, 10)
         private var active: ClipboardSearchPanel? = null
         private val worker = HookLifetime.worker("ClipboardSearch")
@@ -251,20 +451,35 @@ internal class ClipboardSearchPanel private constructor(
             val host = list.parent as? LinearLayout ?: return
             if (host.orientation != LinearLayout.VERTICAL) return
             val service = XposedUtils.getObjectField(popup, "mInputMethodService") as? InputMethodService ?: return
+            ConfigManager.syncFromProvider(service)
             val loader = popup.javaClass.classLoader ?: return
             val model = loader.loadClass("com.miui.inputmethod.ClipboardContentModel")
             val type = model.getMethod("getType")
             val text = loader.loadClass("com.miui.inputmethod.MiuiClipboardManager")
                 .getMethod("getFirstTextInClipData", model)
-            val panel = ClipboardSearchPanel(popup, host, service, { item ->
+            val panel = ClipboardSearchPanel(popup, host, list, service, { item ->
                 if ((type.invoke(item) as Int) in textTypes) (text.invoke(null, item) as? String)
                     ?.takeIf { it.isNotBlank() } else null
             }, module)
             with(panel) {
-                host.addView(entry, host.indexOfChild(list), LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply {
-                    setMargins(dp(14), dp(2), dp(14), dp(2))
-                })
+                host.addView(
+                    entry,
+                    host.indexOfChild(list),
+                    LinearLayout.LayoutParams(MATCH_PARENT, dp(ENTRY_HEIGHT_DP)).apply {
+                        setMargins(
+                            dp(DEFAULT_SIDE_MARGIN_DP),
+                            dp(ENTRY_TOP_MARGIN_DP),
+                            dp(DEFAULT_SIDE_MARGIN_DP),
+                            dp(ENTRY_BOTTOM_MARGIN_DP)
+                        )
+                    }
+                )
                 host.addOnAttachStateChangeListener(panel)
+                if (host.isAttachedToWindow) {
+                    observeLayout()
+                    syncHorizontalMargins()
+                }
+                entry.post { syncHorizontalMargins() }
                 active = panel
             }
         }

@@ -42,4 +42,44 @@ class ClipboardSearchTest {
         assertTrue(clipboardMatches("小米ABC", "abc") { error("unexpected lookup") })
         assertFalse(clipboardMatches("小米", "123") { error("unexpected lookup") })
     }
+
+    @Test fun horizontalMarginsMatchSettledCardsOnly() {
+        assertEquals(65 to 65, clipboardSearchHorizontalMargins(
+            hostWidth = 1440, hostPaddingLeft = 0, hostPaddingRight = 0,
+            cardLeftInHost = 65, cardWidth = 1310, maxMargin = 176, maxAsymmetry = 29
+        ))
+        // Reject off-screen or mid-swipe ViewPager cards.
+        assertEquals(null, clipboardSearchHorizontalMargins(
+            hostWidth = 1440, hostPaddingLeft = 0, hostPaddingRight = 0,
+            cardLeftInHost = 1505, cardWidth = 1310, maxMargin = 176, maxAsymmetry = 29
+        ))
+        assertEquals(null, clipboardSearchHorizontalMargins(
+            hostWidth = 1440, hostPaddingLeft = 0, hostPaddingRight = 0,
+            cardLeftInHost = 20, cardWidth = 1310, maxMargin = 176, maxAsymmetry = 29
+        ))
+    }
+
+    @Test fun searchFieldColorsStayRecessedFromCards() {
+        val darkCard = (92 shl 24) or 0xFFFFFF
+        val darkStyle = clipboardSearchFieldColors(
+            card = darkCard, primaryText = 0xFFF5F7FC.toInt(), darkText = false
+        )
+        assertTrue((darkStyle.fill ushr 24) < (darkCard ushr 24))
+        assertTrue((darkStyle.hint ushr 24) < 0xFF)
+        assertTrue((darkStyle.stroke ushr 24) in 1..64)
+
+        val opaqueCustom = 0xFF9FA9B3.toInt()
+        val customStyle = clipboardSearchFieldColors(
+            card = opaqueCustom, primaryText = 0xFFF5F7FC.toInt(), darkText = false
+        )
+        assertTrue(((customStyle.fill ushr 16) and 0xFF) < ((opaqueCustom ushr 16) and 0xFF))
+
+        val lightWhite = 0xFFFFFFFF.toInt()
+        val lightStyle = clipboardSearchFieldColors(
+            card = lightWhite, primaryText = 0xFF14161B.toInt(), darkText = true
+        )
+        // White cards on a light surface get a subtle dark inset tint rather than invisible white-on-white.
+        assertEquals(0, lightStyle.fill and 0x00FFFFFF)
+        assertTrue((lightStyle.fill ushr 24) in 12..20)
+    }
 }
