@@ -58,6 +58,24 @@ class SlideDeletionTest {
         assertEquals("你好", text)
     }
 
+    @Test fun inlineDragKeepsRightSideAndStopsAfterPanelChange() {
+        val original = text + "右侧"
+        val writes = mutableListOf<Pair<String, Int>>()
+        var active = true
+        val drag = SlideDeletion.inline(original, text.length, listOf(text.length, 2, 1, 0)) { next, cursor ->
+            if (active) writes.add(next to cursor)
+            active
+        }
+        drag.move(1)
+        drag.move(3)
+        drag.move(0)
+        active = false
+        drag.move(2)
+        active = true
+        drag.move(1)
+        assertEquals(listOf("你好右侧" to 2, "右侧" to 0, original to text.length), writes)
+    }
+
     @Test fun slideLeftThenBack() {
         assertEquals(listOf(0, 1, 4, 2, 0), listOf(-7f, -18f, -48f, -28f, 2f).map { slideDeleteCount(it, 0f) })
     }

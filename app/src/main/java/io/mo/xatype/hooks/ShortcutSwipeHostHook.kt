@@ -106,6 +106,10 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
 
     fun install(module: XposedInterface, loader: ClassLoader) {
         val abi = KeyboardAbi.require(loader, HostSymbols.KEYBOARD_SWIPE)
+        val aiEditor by lazy {
+            runCatching { AiSlideEditor(loader, abi.type("com.mi.ime.MiInputMethodService")) }
+                .onFailure { XposedUtils.logError(module, "AI slide deletion unavailable", it) }.getOrNull()
+        }
         val bridge = ShortcutSwipeHostBridge(loader, abi, ConfigManager::getShortcutMapping)
         val renderer = abi.namedMethods(abi.type("z9.w5"), "a").single {
             it.parameterCount >= 30 && it.parameterTypes.first() == bridge.key
@@ -384,7 +388,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                         bs.key.blockNative = true
                         try { chain.proceed(arrayOf(cancel)) } finally { cancel.recycle() }
                         view.parent?.requestDisallowInterceptTouchEvent(true)
-                        if (bs.gesture.dragging && !bs.composing && !hasPendingInput()) bs.deletion = SlideDeletion.start(editor)
+                        if (bs.gesture.dragging && !bs.composing && !hasPendingInput()) bs.deletion = SlideDeletion.start(editor) { aiEditor }
                     }
                     if (bs.composing) bs.showHint(view, bs.gesture.armed)
                     else if (moving) bs.deletion?.move(slideDeleteCount(dx, dy))
