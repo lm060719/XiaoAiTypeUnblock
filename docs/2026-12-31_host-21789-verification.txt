@@ -1,0 +1,35 @@
+# 0.2.1789.5b481819 (21789) keyboard ABI replay
+
+APK sha256 AFA286A0FED78B18FBDEFCB723394EC5751A186A8D23DB0F32BDB9758E8E40DA
+dex: classes.dex, classes2.dex (androguard 4.1.4 index)
+resource: app/src/main/resources/xatype/keyboard-abi-21788.json
+targets: 250/250 descriptors unchanged from 21788 after remapping the 21789 index
+
+```
+keyboard.actions 15
+keyboard.engine 83
+keyboard.handwriting 4
+keyboard.inlineEditor 17
+keyboard.keycap 10
+keyboard.layout 50
+keyboard.letterAppearance 15
+keyboard.picker 13
+keyboard.settings 22
+keyboard.surfaceText 14
+keyboard.swipe 43
+keyboard.symbolCells 6
+PASS: 253 profile rules, 180 unique witnesses
+keyboard.actions 15
+keyboard.engine 83
+keyboard.handwriting 4
+keyboard.inlineEditor 17
+keyboard.keycap 10
+keyboard.layout 50
+keyboard.letterAppearance 15
+keyboard.picker 13
+keyboard.settings 22
+keyboard.surfaceText 14
+keyboard.swipe 43
+keyboard.symbolCells 6
+PASS: 253 profile rules, 180 unique witnesses
+```
