@@ -54,6 +54,7 @@ internal class ClipboardSearchPanel private constructor(
         darkText = KeyboardContrast.isDark(palette.primaryText)
     )
     private val showSources = ConfigManager.isClipboardSourceEnabled()
+    private val compact = ConfigManager.isClipboardCompactEnabled()
     private var selected: String? = null
     private var sourceMenu: SourceMenu? = null
     private val icons = android.util.LruCache<String, Drawable.ConstantState>(32)
@@ -514,7 +515,7 @@ internal class ClipboardSearchPanel private constructor(
         params.width = MATCH_PARENT
         params.leftMargin = aligned.leftMargin
         params.rightMargin = aligned.rightMargin
-        filtered.dividerHeight = dp(8)
+        filtered.dividerHeight = dp(if (compact) 4 else 8)
         filtered.isVerticalScrollBarEnabled = false
         host.addView(filtered, host.indexOfChild(list), params)
         list.visibility = View.GONE
@@ -660,7 +661,12 @@ internal class ClipboardSearchPanel private constructor(
         init {
             orientation = VERTICAL
             background = cardBackground()
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            val inset = dp(if (compact) 3 else 9)
+            setPadding(dp(12), inset, dp(12), inset)
+            if (compact) {
+                minimumHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+            }
             val position = ConfigManager.clipboardSourcePosition()
             addView(preview, MATCH_PARENT, WRAP_CONTENT)
             addView(source, if (position.bottom) 1 else 0, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -670,7 +676,7 @@ internal class ClipboardSearchPanel private constructor(
 
         fun bind(record: Record) {
             val origin = record.origin
-            preview.maxLines = if (origin == null) 2 else 1
+            preview.maxLines = if (compact || origin != null) 1 else 2
             preview.text = record.preview
             source.visibility = if (origin == null) GONE else VISIBLE
             source.text = origin?.label

@@ -37,6 +37,7 @@ object ConfigManager {
     const val KEY_CLIPBOARD_SOURCE = "pref_clipboard_source"
     const val KEY_CLIPBOARD_REMOTE = "pref_clipboard_remote"
     const val KEY_CLIPBOARD_SEARCH = "pref_clipboard_search"
+    const val KEY_CLIPBOARD_COMPACT = "pref_clipboard_compact"
     const val KEY_CLIPBOARD_SPLIT = "pref_clipboard_split"
     const val KEY_SCREENSHOT_CLIPBOARD = "pref_screenshot_clipboard"
     val SCREENSHOT_CONFIG_URI: Uri = Uri.parse("content://io.mo.xatype.logprovider/screenshot_config")
@@ -479,6 +480,7 @@ object ConfigManager {
     fun isClipboardSourceEnabled() = bool(KEY_CLIPBOARD_SOURCE)
     fun isClipboardRemoteEnabled() = bool(KEY_CLIPBOARD_REMOTE)
     fun isClipboardSearchEnabled() = bool(KEY_CLIPBOARD_SEARCH)
+    fun isClipboardCompactEnabled() = bool(KEY_CLIPBOARD_COMPACT)
     fun isClipboardSplitEnabled() = bool(KEY_CLIPBOARD_SPLIT)
     fun isScreenshotClipboardEnabled() = bool(KEY_SCREENSHOT_CLIPBOARD)
     fun isOsVersionUnblockEnabled() = bool(KEY_OS_VERSION_UNBLOCK)

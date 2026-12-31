@@ -22,10 +22,9 @@ import kotlin.math.roundToInt
 
 /** Extend the native reveal pane so its measured width still controls the swipe distance. */
 internal object ClipboardAddActions {
-    private class Actions(context: Context, val originalMargin: Int) : LinearLayout(context) {
+    private class Actions(context: Context, val originalMargin: Int, val size: Int) : LinearLayout(context) {
         private val density = resources.displayMetrics.density
         val gap = (8 * density).roundToInt()
-        val size = (58 * density).roundToInt()
         var launch: ((Boolean) -> Unit)? = null
 
         init {
@@ -92,7 +91,8 @@ internal object ClipboardAddActions {
         }
         val actions = existing ?: run {
             if (pane.childCount != 1 || pane.getChildAt(0) !== delete) return
-            val row = Actions(pane.context, params.marginStart)
+            val size = params.width.takeIf { it > 0 } ?: (58 * pane.resources.displayMetrics.density).roundToInt()
+            val row = Actions(pane.context, params.marginStart, size)
             pane.addView(row, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL).apply {
                 marginStart = row.originalMargin
             })

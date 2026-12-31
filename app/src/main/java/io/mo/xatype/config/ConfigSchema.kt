@@ -99,6 +99,7 @@ object ConfigSchema {
         add(Int32(ConfigManager.KEY_CLIPBOARD_SOURCE_POSITION, 0, 0..3))
         add(Bool(ConfigManager.KEY_CLIPBOARD_REMOTE, false))
         add(Bool(ConfigManager.KEY_CLIPBOARD_SEARCH, false))
+        add(Bool(ConfigManager.KEY_CLIPBOARD_COMPACT, false))
         add(Bool(ConfigManager.KEY_CLIPBOARD_SPLIT, false))
         add(Bool(ConfigManager.KEY_SCREENSHOT_CLIPBOARD, false))
         add(Bool(ConfigManager.KEY_OS_VERSION_UNBLOCK, false))

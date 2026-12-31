@@ -32,6 +32,11 @@ internal object FeatureCatalog {
         Feature(ConfigManager.KEY_CLIPBOARD_SENSITIVE, "保存剪贴板敏感内容"),
         Feature(ConfigManager.KEY_CLIPBOARD_PERMANENT, "剪贴板永久保存"),
         Feature(
+            ConfigManager.KEY_CLIPBOARD_COMPACT,
+            "紧凑剪贴板",
+            Detail("缩小卡片留白和图片缩略图，文字只预览一行，让一屏显示更多记录。点按仍会粘贴完整内容。")
+        ),
+        Feature(
             ConfigManager.KEY_CLIPBOARD_SEARCH,
             "剪贴板搜索",
             Detail("点「搜索剪贴板」，用原生键盘输入中文、拼音、首字母、英文或数字查找文字记录。点选结果输入原文。")

@@ -7,6 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConfigSchemaTest {
+    @Test fun compactClipboardIsOptInAndIndependentOfSourcesAndSearch() {
+        val key = ConfigManager.KEY_CLIPBOARD_COMPACT
+        assertEquals(false, ConfigSchema.defaults[key])
+        val values = ConfigSchema.normalize(mapOf(key to true))
+        assertEquals(true, values[key])
+        assertEquals(false, values[ConfigManager.KEY_CLIPBOARD_SOURCE])
+        assertEquals(false, values[ConfigManager.KEY_CLIPBOARD_SEARCH])
+    }
+
     @Test fun oneHandSettingsDefaultOffAndNormalizeIndependentOfAppearance() {
         val defaults = ConfigSchema.normalize(emptyMap())
         assertEquals(0, defaults[ConfigManager.KEY_ONE_HAND_SIDE])

@@ -11,6 +11,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.PopupWindow
+import android.widget.TextView
 import android.widget.Toast
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.config.ConfigManager
@@ -18,6 +19,7 @@ import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 internal object ClipboardSplitHook {
     private const val POPUP_CLASS = "com.miui.inputmethod.InputMethodClipboardPhrasePopupView"
@@ -116,6 +118,29 @@ internal object ClipboardSplitHook {
         list.layoutParams = params
     }
 
+    private fun compactCard(card: View, holder: Any) {
+        fun dp(value: Int) = (value * card.resources.displayMetrics.density).roundToInt()
+        fun resizeSquare(field: String, size: Int) {
+            val view = XposedUtils.getObjectField(holder, field) as? View ?: return
+            val params = view.layoutParams ?: return
+            if (params.width == size && params.height == size) return
+            params.width = size
+            params.height = size
+            view.layoutParams = params
+        }
+
+        // Keep the touch target and let mixed content or larger fonts grow the row.
+        card.minimumHeight = dp(48)
+        card.setPadding(card.paddingLeft, dp(3), card.paddingRight, dp(3))
+        val top = XposedUtils.getObjectField(holder, "textItemTop") as? TextView
+        top?.apply {
+            setPadding(paddingLeft, 0, paddingRight, 0)
+            maxLines = 1
+        }
+        resizeSquare("deleteButton", dp(48))
+        resizeSquare("imgItem", dp(26))
+    }
+
     // Resolve against the actual plugin loader, including when the framework loads the APK.
     private fun installAdapter(module: XposedInterface, loader: ClassLoader) {
         val adapter = XposedUtils.findClass(ADAPTER_CLASS, loader) ?: return
@@ -127,6 +152,8 @@ internal object ClipboardSplitHook {
         val list = adapter.getMethod("getAdapterList")
         val type = model.getMethod("getType")
         val text = manager.getMethod("getFirstTextInClipData", model)
+        // Recycled holders and their swipe buttons share the adapter's initial density.
+        val compactAdapters = WeakHashMap<Any, Boolean>()
         module.hook(bind).intercept { chain ->
             val result = chain.proceed()
             runCatching {
@@ -139,6 +166,10 @@ internal object ClipboardSplitHook {
                 val service = XposedUtils.getObjectField(instance, "mInputMethodService") as? InputMethodService
                 if (entry != null && service != null) {
                     runCatching { ClipboardSources.bind(module, service, holderInstance, entry) }
+                }
+                if (compactAdapters.getOrPut(instance) { ConfigManager.isClipboardCompactEnabled() }) {
+                    runCatching { compactCard(card, holderInstance) }
+                        .onFailure { XposedUtils.logWarn(module, "[Clipboard] Compact layout unavailable") }
                 }
                 val entryType = entry?.let { type.invoke(it) as Int }
                 val canAdd = entry != null && entryType in textEntryTypes &&
