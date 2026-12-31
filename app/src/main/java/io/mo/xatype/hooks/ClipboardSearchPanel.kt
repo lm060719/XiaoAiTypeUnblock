@@ -15,12 +15,14 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.ViewTreeObserver
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupWindow
@@ -320,6 +322,10 @@ internal class ClipboardSearchPanel private constructor(
         }
 
     private fun chooseSource(filter: TextView) {
+        sourceMenu?.let {
+            it.dismiss()
+            return
+        }
         val models = currentModels()
         val request = ++generation
         filter.isEnabled = false
@@ -330,7 +336,7 @@ internal class ClipboardSearchPanel private constructor(
             }
             main.post {
                 filter.isEnabled = true
-                if (generation != request || !popup.isShowing || !filter.isAttachedToWindow) return@post
+                if (generation != request || !popup.isShowing || !filter.isAttachedToWindow || !filter.isShown) return@post
                 val choices = listOf(null to "全部来源") + origins
                 showSourceMenu(filter, choices) { key, label ->
                     if (generation != request || !popup.isShowing) return@showSourceMenu
@@ -355,21 +361,22 @@ internal class ClipboardSearchPanel private constructor(
         val colors = if (night) DARK_MENU else LIGHT_MENU
         val inset = dp(8)
         val rowHeight = maxOf(dp(48), TextView(context).apply { textSize = 15f }.lineHeight + dp(16))
-        val menu = SourceMenu().apply {
-            isFocusable = true
-            isOutsideTouchable = true
-            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+        // The clipboard is already a popup. A second window can be stacked behind it.
+        val root = anchor.rootView as? FrameLayout ?: return
+        val location = IntArray(2)
+        anchor.getLocationInWindow(location)
+        val top = location[1] + anchor.height + dp(4)
+        val width = minOf(dp(248), entry.width)
+        val height = minOf(rowHeight * minOf(choices.size, 6) + 2 * inset, root.height - top - inset)
+        if (height <= 0 || width <= 0) return
+        val menu = SourceMenu(top)
+        val options = ListView(context).apply {
             elevation = dp(10).toFloat()
-            setBackgroundDrawable(GradientDrawable().apply {
+            background = GradientDrawable().apply {
                 cornerRadius = dp(20).toFloat()
                 setColor(colors.surface)
-            })
-            width = minOf(dp(248), entry.width)
-            height = minOf(rowHeight * minOf(choices.size, 6) + 2 * inset, getMaxAvailableHeight(anchor))
-            setOnDismissListener { if (sourceMenu === this) sourceMenu = null }
-        }
-        if (menu.height <= 0 || menu.width <= 0) return
-        val options = ListView(context).apply {
+            }
+            clipToOutline = true
             divider = null
             setPadding(inset, inset, inset, inset)
             adapter = object : BaseAdapter() {
@@ -391,12 +398,16 @@ internal class ClipboardSearchPanel private constructor(
             }
             setSelection((choices.indexOfFirst { it.first == selected } - 2).coerceAtLeast(0))
         }
-        menu.contentView = options
-        menu.openFrom(anchor)
+        menu.addView(options, FrameLayout.LayoutParams(width, height, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = location[0].coerceIn(0, (root.width - width).coerceAtLeast(0))
+            topMargin = top
+        })
         sourceMenu = menu
+        root.addView(menu, MATCH_PARENT, MATCH_PARENT)
+        menu.open()
     }
 
-    private inner class SourceMenu : PopupWindow(this@ClipboardSearchPanel.context) {
+    private inner class SourceMenu(private val menuTop: Int) : FrameLayout(this@ClipboardSearchPanel.context) {
         private var progress = 0f
         private var closing = false
         private val spring = SpringAnimator(
@@ -404,38 +415,43 @@ internal class ClipboardSearchPanel private constructor(
             precision = 0.01f, onUpdate = ::render
         )
 
-        fun openFrom(anchor: View) {
-            animationStyle = 0
-            enterTransition = null
-            exitTransition = null
-            showAsDropDown(anchor, 0, dp(4))
+        fun open() {
+            setOnClickListener { dismiss() }
             render(0f)
             spring.start(0f, 1f)
         }
 
         private fun render(value: Float) {
             progress = value
-            // Animate the rounded popup background and the list as one surface.
-            val surface = contentView.parent as? View ?: contentView
+            val surface = getChildAt(0)
             surface.pivotX = 0f
-            surface.pivotY = if (isAboveAnchor) height.toFloat() else 0f
+            surface.pivotY = 0f
             surface.alpha = value
             surface.scaleX = 0.92f + 0.08f * value
             surface.scaleY = 0.78f + 0.22f * value
         }
 
-        // Item taps, outside touches and Back all come through PopupWindow.dismiss.
-        override fun dismiss() {
-            if (!isShowing || closing) return
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            // Keep the header interactive, including a direct tap into search.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && event.y < menuTop) {
+                if (event.y < menuTop - entry.height - dp(4)) dismiss()
+                return false
+            }
+            return super.dispatchTouchEvent(event)
+        }
+
+        fun dismiss() {
+            if (closing) return
             closing = true
-            contentView.isEnabled = false
+            getChildAt(0).isEnabled = false
             spring.onEnd = ::dismissNow
             spring.start(progress, 0f)
         }
 
         fun dismissNow() {
             spring.stop()
-            super.dismiss()
+            (parent as? ViewGroup)?.removeView(this)
+            if (sourceMenu === this) sourceMenu = null
         }
     }
 
@@ -524,6 +540,7 @@ internal class ClipboardSearchPanel private constructor(
 
     private fun open() {
         if (input != null || !popup.isShowing) return
+        sourceMenu?.dismissNow()
         // MIUI hides the keyboard while its clipboard is open. The inputArea can
         // also span the entire screen, so its first child is not a keyboard anchor.
         val decor = checkNotNull(service.window.window?.decorView)
