@@ -2,8 +2,13 @@ package io.mo.xatype.hooks
 
 import android.annotation.SuppressLint
 import android.inputmethodservice.InputMethodService
+import android.os.Build
+import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.Toast
@@ -55,12 +60,45 @@ internal object ClipboardSplitHook {
                     popup.javaClass.classLoader?.let { installAdapter(module, it) }
                 }.onFailure { XposedUtils.logError(module, "[Clipboard Split] Adapter unavailable", it) }
             }
-            chain.proceed()
+            val result = chain.proceed()
+            if (popup?.javaClass?.name == POPUP_CLASS && popup.isShowing) {
+                runCatching { extendIntoGestureBar(popup, chain.getArg(0) as View) }
+                    .onFailure { XposedUtils.logError(module, "[Clipboard] Gesture layout failed", it) }
+            }
+            result
         }
     }
 
+    // The host subtracts the gesture inset from the popup height. Restore it on
+    // the attached window before its first layout, keeping the panel top fixed.
+    private fun extendIntoGestureBar(popup: PopupWindow, parent: View) {
+        if (Build.VERSION.SDK_INT < 30 ||
+            XposedUtils.getObjectField(popup, "mIsBottomAreaShowing") != false) return
+        val decor = popup.contentView?.rootView ?: return
+        val params = decor.layoutParams as? WindowManager.LayoutParams ?: return
+        val ime = parent.rootView
+        val bottom = ime.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: return
+        if (bottom <= 0 || params.height <= 0 ||
+            (params.width != ViewGroup.LayoutParams.MATCH_PARENT && params.width != ime.width)) return
+        if (Settings.Global.getInt(parent.context.contentResolver, "force_fsg_nav_bar", 0) != 1) return
+        // Only expand a docked panel ending exactly at the navigation bar.
+        when (params.gravity and Gravity.VERTICAL_GRAVITY_MASK) {
+            Gravity.TOP -> if (params.y + params.height != ime.height - bottom) return
+            Gravity.BOTTOM -> if (params.y != bottom) return else params.y = 0
+            else -> return
+        }
+        params.fitInsetsSides = params.fitInsetsSides and WindowInsets.Side.BOTTOM.inv()
+        params.height += bottom
+        decor.context.getSystemService(WindowManager::class.java).updateViewLayout(decor, params)
+
+        // Scroll beneath the handle, but let the final card clear it at rest.
+        val list = XposedUtils.getObjectField(popup, "mRecyclerView") as? ViewGroup ?: return
+        list.clipToPadding = false
+        list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, maxOf(list.paddingBottom, bottom))
+    }
+
     // MIUIFrequentPhrase 5.7.8 reserves space even without the keyboard bottom bar.
-    // Adjust the shared clipboard/phrase list before first layout, leaving window insets intact.
+    // Adjust the shared clipboard/phrase list before first layout.
     @SuppressLint("DiscouragedApi")
     private fun removeUnusedBottomMargin(popup: PopupWindow) {
         if (XposedUtils.getObjectField(popup, "mIsBottomAreaShowing") != false) return
