@@ -15,6 +15,7 @@ internal object KeyboardPaletteState {
     private class Binding(val states: HostComposeState) {
         var palette = ConfigManager.paletteState()
         val snapshot = states.create(palette)
+        val minimal = states.create(KeyboardPositionsHook.minimalDark)
     }
 
     private var binding: Binding? = null
@@ -38,6 +39,20 @@ internal object KeyboardPaletteState {
     // Read even for the default mode so entering an overridden app invalidates these scopes.
     fun observe() {
         binding?.let { it.states.read(it.snapshot) }
+    }
+
+    var onMinimalChanged: (() -> Unit)? = null
+
+    fun observeMinimal() {
+        binding?.let { it.states.read(it.minimal) }
+    }
+
+    fun syncMinimal() {
+        val current = binding ?: return
+        val dark = KeyboardPositionsHook.minimalDark
+        if (current.states.read(current.minimal) == dark) return
+        current.states.write(current.minimal, dark)
+        onMinimalChanged?.invoke()
     }
 
     fun sync() {

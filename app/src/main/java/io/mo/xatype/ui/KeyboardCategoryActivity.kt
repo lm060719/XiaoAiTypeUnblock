@@ -163,9 +163,31 @@ class KeyboardCategoryActivity : SettingsActivity() {
     }
 
     private fun buildLayout(root: LinearLayout) {
+        val minimal = FeatureCatalog.minimalQwerty
+        val wechat = FeatureCatalog.wechatQwerty
+        if (prefs.getBoolean(minimal.key, false) && prefs.getBoolean(wechat.key, false)) {
+            prefs.edit().putBoolean(wechat.key, false).apply()
+            markRestartNeeded()
+        }
+
+        fun styleRow(feature: Feature, other: Feature, otherRow: () -> SettingsKit.SwitchRow) =
+            kit.switchRow(feature.title, prefs.getBoolean(feature.key, false), detail = feature.detail) { checked ->
+                // Updating the other switch also invokes its listener. Persist both flags in one edit.
+                if (prefs.getBoolean(feature.key, false) == checked) return@switchRow
+                val edit = prefs.edit().putBoolean(feature.key, checked)
+                if (checked) edit.putBoolean(other.key, false)
+                edit.apply()
+                if (checked) otherRow().switch.isChecked = false
+                markRestartNeeded()
+            }
+
+        lateinit var wechatRow: SettingsKit.SwitchRow
+        val minimalRow = styleRow(minimal, wechat) { wechatRow }
+        wechatRow = styleRow(wechat, minimal) { minimalRow }
         kit.group(root, "键位与样式", listOf(
             kit.positionsRow(),
-            featureSwitch(FeatureCatalog.wechatQwerty).view,
+            minimalRow.view,
+            wechatRow.view,
             featureControls(FeatureCatalog.qwertyNumberRow, featureSwitch(FeatureCatalog.numberRowCornerHints).view)
         ), first = true)
 

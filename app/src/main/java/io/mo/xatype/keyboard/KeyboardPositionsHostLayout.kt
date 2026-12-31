@@ -42,15 +42,22 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
 
     @Synchronized
     fun reorder(incoming: Any, wechat: Boolean = false, splitGap: Float? = null, tablet: Boolean = false,
-                numberRow: Boolean = false, settings: (KeyboardPositions) -> String?): Any {
+                numberRow: Boolean = false, minimal: Boolean = false, settings: (KeyboardPositions) -> String?): Any {
         applied.removeAll { it.layout.get() == null }
         // The host can restore a previous layout after leaving a temporary number/symbol panel.
         val original = applied.firstOrNull { it.layout.get() === incoming }?.original ?: incoming
         val slots = IdentityHashMap<Any, Any>()
-        val updated = rebuild(original, wechat, splitGap, tablet, numberRow, settings, slots)
+        val updated = rebuild(original, wechat, splitGap, tablet, numberRow, minimal, settings, slots)
         if (updated == incoming) return incoming
         if (updated !== original) applied += AppliedLayout(WeakReference(updated), original, slots)
         return updated
+    }
+
+    fun isMinimal(layout: Any): Boolean {
+        val last = (layoutFields[2].get(layout) as List<*>).lastOrNull() ?: return false
+        val bottom = rowKeys.get(last) as List<*>
+        return bottom.size == 5 && bottom[1]?.let(keys::code) == WechatQwerty.EMOJI &&
+            bottom[2]?.let(keys::kind) == "SPACE" && bottom[3]?.let(keys::code) == PositionKeyCode.LANGUAGE
     }
 
     fun isKana(layout: Any): Boolean {
@@ -127,7 +134,7 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
 
     @Suppress("UNCHECKED_CAST")
     private fun rebuild(original: Any, wechat: Boolean, splitGap: Float?, tablet: Boolean, numberRow: Boolean,
-                        settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
+                        minimal: Boolean, settings: (KeyboardPositions) -> String?, slots: MutableMap<Any, Any>): Any {
         val id = layoutId(original) ?: return original
         if (id != "qwerty" && id != "t9" && id != "stroke" && id != "number") return original
         val rows = layoutFields[2].get(original) as List<Any>
@@ -159,8 +166,8 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
             keyRows.take(3).map { items -> items.filterNot(::isSpacer).map { identity(it, profile) } } ==
                 profile.rows.take(3).map { items -> items.map { it?.id } }
         ) allKeys.firstOrNull(::isSpacer) else null
-        val bottom = if ((wechat || spacer != null) && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
-            wechatBottom(keyRows.last(), layoutFields[5].get(original) as? Float, spacer != null) else null
+        val bottom = if ((minimal || wechat || spacer != null) && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
+            styledBottom(keyRows.last(), layoutFields[5].get(original) as? Float, spacer != null, minimal) else null
         val numberTemplate = if (numberRow && profile == KeyboardPositions.QWERTY && keyRows.isNotEmpty())
             keyRows.first().firstOrNull { !isSpacer(it) }?.takeIf { keys.code(it) != '1'.code } else null
         val addNumberRow = numberTemplate != null
@@ -278,21 +285,24 @@ internal class KeyboardPositionsHostLayout(loader: ClassLoader, abi: KeyboardAbi
         }
     }
 
-    private fun wechatBottom(row: List<Any>, spacing: Float?, split: Boolean): List<Any>? {
+    private fun styledBottom(row: List<Any>, spacing: Float?, split: Boolean, minimal: Boolean): List<Any>? {
         val codes = row.map { identity(it, KeyboardPositions.QWERTY) }
         if (codes != KeyboardPositions.QWERTY.rows.last().map { it?.id }) return null
         // Split rows are weighted separately. Keep the actual period key and its native actions.
         if (split) return listOf(row[1], keys.emojiKey(row[2])) + row.drop(2)
         val widths = row.map(keys::width)
         if (widths.any { it != null } && widths.any { it == null }) return null
-        // One fewer separator. Preserve fixed-width rows and the host’s weighted sizing.
-        val available = if (widths.first() == null) null else widths.filterNotNull().sum() + (spacing ?: 0f)
-        val weights = listOf(1.5f, 1f, 1f, 3.4f, 1.1f, 2f)
-        val sources = listOf(row[1], keys.emojiKey(row[2]), row[2], row[3], row[5], row[6])
+        // The right end of the wide space bar retains the native language action.
+        val weights = if (minimal) listOf(1.15f, 1.15f, 4.05f, 1.15f, 2.5f)
+            else listOf(1.5f, 1f, 1f, 3.4f, 1.1f, 2f)
+        val sources = if (minimal) listOf(row[1], keys.emojiKey(row[2]), row[3], row[5], row[6])
+            else listOf(row[1], keys.emojiKey(row[2]), row[2], row[3], row[5], row[6])
+        val available = if (widths.first() == null) null
+            else widths.filterNotNull().sum() + (spacing ?: 0f) * (row.size - sources.size)
         return sources.mapIndexed { index, key ->
             val weight = weights[index]
             keys.bottomKey(key, weight, available?.let { it * weight / weights.sum() },
-                if (index == 2) keys.label(row[4]) else null)
+                if (!minimal && index == 2) keys.label(row[4]) else null)
         }
     }
 

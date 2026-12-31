@@ -114,6 +114,7 @@ object ConfigSchema {
             io.mo.xatype.hooks.OneHandPolicy.WIDTH_RANGE))
         add(Bool(ConfigManager.KEY_LANDSCAPE_SPLIT, false))
         add(Bool(ConfigManager.KEY_TABLET_QWERTY, false))
+        add(Bool(ConfigManager.KEY_MINIMAL_QWERTY, false))
         add(Bool(ConfigManager.KEY_WECHAT_QWERTY, false))
         add(Bool(ConfigManager.KEY_HIDE_KEY_HINTS, false))
         add(Bool(ConfigManager.KEY_QWERTY_NUMBER_ROW, false))

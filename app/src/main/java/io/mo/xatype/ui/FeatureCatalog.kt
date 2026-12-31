@@ -96,7 +96,10 @@ internal object FeatureCatalog {
 
     val landscapeSplit = Feature(ConfigManager.KEY_LANDSCAPE_SPLIT, "横屏 26 键分离布局")
 
-    val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式")
+    val minimalQwerty = Feature(ConfigManager.KEY_MINIMAL_QWERTY, "26键极简圆角样式",
+        Detail("隐藏字母角标和快捷提示，保留滑动操作。点空格右端的「拼／英」切换语言。开启后自动关闭微信输入法样式。横屏分离布局不使用极简样式。"))
+    val wechatQwerty = Feature(ConfigManager.KEY_WECHAT_QWERTY, "26键微信输入法样式",
+        Detail("开启后自动关闭极简圆角样式。"))
 
     val hideKeyHints = Feature(ConfigManager.KEY_HIDE_KEY_HINTS, "隐藏副字标")
 
@@ -149,7 +152,7 @@ internal object FeatureCatalog {
         disableEnglishAutoSpace, disableEnglishPrediction
     )
 
-    val keyboardLayoutFeatures = listOf(wechatQwerty, qwertyNumberRow, numberRowCornerHints, tabletQwerty, landscapeSplit)
+    val keyboardLayoutFeatures = listOf(minimalQwerty, wechatQwerty, qwertyNumberRow, numberRowCornerHints, tabletQwerty, landscapeSplit)
     val heightFeatures = listOf(keyboardHeight, toolbarHeight, bottomSpacing)
 
     val keyboardSwitchFeatures = keyboardShortcutFeatures + keyboardBehaviorFeatures +

@@ -46,6 +46,7 @@ object ConfigManager {
     const val KEY_TELEMETRY_BLOCK = "pref_telemetry_block"
     const val KEY_LANDSCAPE_SPLIT = "pref_landscape_split"
     const val KEY_TABLET_QWERTY = "pref_tablet_qwerty"
+    const val KEY_MINIMAL_QWERTY = "pref_minimal_qwerty"
     const val KEY_WECHAT_QWERTY = "pref_wechat_qwerty"
     const val KEY_HIDE_KEY_HINTS = "pref_hide_key_hints"
     const val KEY_NUMBER_ROW_CORNER_HINTS = "pref_number_row_corner_hints"
@@ -490,7 +491,9 @@ object ConfigManager {
 
     fun isLandscapeSplitEnabled() = bool(KEY_LANDSCAPE_SPLIT)
     fun isTabletQwertyEnabled() = bool(KEY_TABLET_QWERTY)
-    fun isWechatQwertyEnabled() = bool(KEY_WECHAT_QWERTY)
+    fun isMinimalQwertyEnabled() = bool(KEY_MINIMAL_QWERTY)
+    // Older backups could enable both styles. Keep the layout that previously took precedence.
+    fun isWechatQwertyEnabled() = bool(KEY_WECHAT_QWERTY) && !isMinimalQwertyEnabled()
     fun hideKeyHints() = bool(KEY_HIDE_KEY_HINTS)
     fun numberRowCornerHints() = bool(KEY_NUMBER_ROW_CORNER_HINTS)
     fun isQwertyNumberRowEnabled() = bool(KEY_QWERTY_NUMBER_ROW)

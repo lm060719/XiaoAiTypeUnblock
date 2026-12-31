@@ -61,6 +61,27 @@ object KeyboardStyleV209Hook
 
     @Volatile
     private var activePalette: Any? = null
+    private var minimalMaterial = java.lang.ref.WeakReference<View>(null)
+    private val minimalBackdrop = ColorDrawable(0xff212121.toInt())
+    private val resizeBackdrop = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+        minimalBackdrop.setBounds(0, 0, view.width, view.height)
+    }
+
+    private fun updateMinimalBackdrop(view: View?) {
+        val previous = minimalMaterial.get()
+        if (previous !== view) {
+            previous?.removeOnLayoutChangeListener(resizeBackdrop)
+            previous?.overlay?.remove(minimalBackdrop)
+            minimalMaterial = java.lang.ref.WeakReference(view)
+        }
+        if (view == null) return
+        view.removeOnLayoutChangeListener(resizeBackdrop)
+        if (KeyboardPositionsHook.minimalDark) {
+            view.addOnLayoutChangeListener(resizeBackdrop)
+            minimalBackdrop.setBounds(0, 0, view.width, view.height)
+            view.overlay.add(minimalBackdrop)
+        } else view.overlay.remove(minimalBackdrop)
+    }
 
     /** The palette's text color and its optional replacement on the collapsed candidate bar. */
     private class SurfaceText(val keyText: Long, val surfaceText: Long)
@@ -102,6 +123,8 @@ object KeyboardStyleV209Hook
                 view.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
             }
             pendingMaterialSize.clear()
+            KeyboardPaletteState.onMinimalChanged = null
+            updateMinimalBackdrop(null)
             clipboardAppliedBackgrounds.keys.toList().forEach(::clearClipboardBackground)
         }
         installLifecycleHooks(module, serviceClass)
@@ -331,6 +354,7 @@ object KeyboardStyleV209Hook
                         OfficialAppearance.apply(material, isPopupMaterial(service, material))
                     }
                     if (service != null) useCompositorGlass(module, service, helper, material)
+                    updateMinimalBackdrop(material)
                     if (ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0) {
                         if (service != null) applyGlassOverlay(service, material)
                     }
@@ -493,12 +517,15 @@ object KeyboardStyleV209Hook
             .onFailure { XposedUtils.logWarn(module, "Symbol panel unavailable: $it") }.getOrNull()
 
         KeyboardPaletteState.install(module, classLoader, modern = true)
+        KeyboardPaletteState.onMinimalChanged = { updateMinimalBackdrop(minimalMaterial.get()) }
         val lightPalette by lazy { staticNativePalette(classLoader, false) }
         val darkPalette by lazy { staticNativePalette(classLoader, true) }
         module.hook(method).intercept { chain ->
             KeyboardPaletteState.observe()
             val native = chain.proceed()
-            val palette = ConfigManager.appDarkOverride()?.let { dark ->
+            KeyboardPaletteState.observeMinimal()
+            val minimal = KeyboardPositionsHook.minimalDark
+            val palette = (if (minimal) true else ConfigManager.appDarkOverride())?.let { dark ->
                 (if (dark) darkPalette else lightPalette)?.takeIf { method.returnType.isInstance(it) }
             } ?: native
 
@@ -510,7 +537,10 @@ object KeyboardStyleV209Hook
                     restorePalette(palette)
                     surfaceTexts.remove(palette)
 
-                    if (ConfigManager.isStyleEnabled())
+                    if (minimal) {
+                        for (name in listOf("keyboardBackground", "keyboardBackgroundTop", "toolbarBackground"))
+                            writeLongField(palette, profile.palette(name), composeColor(Color.TRANSPARENT))
+                    } else if (ConfigManager.isStyleEnabled())
                     {
                         patchPalette(palette)
                     }
@@ -2079,6 +2109,7 @@ object KeyboardStyleV209Hook
     )
     {
         if (HookLifetime.retired) return
+        updateMinimalBackdrop(material)
         if (ConfigManager.isAppearanceEnabled() &&
             XposedUtils.getObjectField(helper, profile.helperMaterialField) === material) {
             service.window?.window?.decorView?.let { ImeWindowCornerGuard.track(it, material) }

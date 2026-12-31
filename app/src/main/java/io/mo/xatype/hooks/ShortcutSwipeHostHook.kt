@@ -180,7 +180,7 @@ class ShortcutSwipeHostHook(private val enabled: () -> Boolean, private val layo
                 key.labelModifier = null
             }
             // Every key that carries a swipe action (nine-key, 18-key, Chinese/English 26-key) can show its label.
-            args[MODIFIER_INDEX] = if (action != null && ConfigManager.isShortcutLabelsEnabled()) {
+            args[MODIFIER_INDEX] = if (action != null && !KeyboardPositionsHook.minimalActive && ConfigManager.isShortcutLabelsEnabled()) {
                 if (key.labelModifier == null) key.labelModifier = bridge.drawing(key.decoratedModifier!!) { scope ->
                     try {
                         val resources = key.owner.get()?.resources

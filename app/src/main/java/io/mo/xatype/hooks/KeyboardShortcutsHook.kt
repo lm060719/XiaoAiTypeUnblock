@@ -4,6 +4,7 @@ import io.mo.xatype.compat.imeMethod
 
 import android.graphics.RectF
 import android.inputmethodservice.InputMethodService
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.compat.HostCoroutines
@@ -52,6 +53,12 @@ object KeyboardShortcutsHook {
     @Volatile private var nativeLayoutId = ""
 
     @Volatile private var swipeInstalled = false
+    internal fun searchAction(): Boolean {
+        val options = service?.currentInputEditorInfo?.imeOptions ?: return false
+        return options and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEARCH &&
+            options and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0
+    }
+
     internal fun languageMode() = layoutMode
     internal fun pinyinLayout() = swipeInstalled && layoutMode == "PINYIN"
 
@@ -151,6 +158,9 @@ object KeyboardShortcutsHook {
                 handwriting?.reset()
                 captureManager(chain.thisObject!!)
                 (chain.getArg(index) as? Enum<*>)?.let { layoutMode = it.name }
+                service?.currentInputEditorInfo?.let {
+                    KeycapStyleHook.updateSearch?.invoke(it.initialSelStart, it.initialSelEnd)
+                }
                 KeycapStyleHook.refreshLanguageLabel(service)
                 chain.proceed()
             }

@@ -53,6 +53,9 @@ internal object TextEditHook {
         selectionMethod?.let { method ->
             module.hook(method).intercept { chain ->
                 val result = chain.proceed()
+                if (KeyboardPositionsHook.minimalDark && serviceClass.isInstance(chain.thisObject)) {
+                    KeycapStyleHook.updateSearch?.invoke(chain.getArg(2) as Int, chain.getArg(3) as Int)
+                }
                 if (openPanel != null && chain.thisObject === panelService.get()) {
                     val start = chain.getArg(2) as Int
                     val end = chain.getArg(3) as Int

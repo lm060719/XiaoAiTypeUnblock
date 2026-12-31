@@ -10,6 +10,8 @@ import ka.e
 import ka.f
 import ka.g
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -180,6 +182,16 @@ class KeyboardPositionsTest {
             assertSame(original, layouts.reorder(updated) { null })
             val t9 = layout("t9", original.c)
             assertSame(t9, layouts.reorder(t9, true) { null })
+
+            val minimal = layouts.reorder(updated, wechat = true, minimal = true) { null } as g
+            val tiles = minimal.c.last().a
+            assertTrue(layouts.isMinimal(minimal))
+            assertFalse(layouts.isMinimal(updated))
+            assertEquals(listOf(-15, WechatQwerty.EMOJI, 32, -10, -6), tiles.map { it.a })
+            assertEquals(232f, tiles.sumOf { it.d!!.toDouble() }.toFloat(), .01f)
+            assertEquals(4, tiles.last().r)
+            assertSame(original, layouts.reorder(minimal) { null })
+            assertSame(t9, layouts.reorder(t9, minimal = true) { null })
         }
     }
 

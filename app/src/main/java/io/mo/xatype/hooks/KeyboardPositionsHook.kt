@@ -15,6 +15,10 @@ import io.mo.xatype.util.XposedUtils
 
 internal object KeyboardPositionsHook {
     @Volatile private var layoutAdapter: KeyboardPositionsHostLayout? = null
+    @Volatile var minimalActive = false
+        private set
+    @Volatile var minimalDark = false
+        private set
     @Volatile var numberRowActive = false
         private set
     @Volatile private var currentLayoutId: String? = null
@@ -101,6 +105,8 @@ internal object KeyboardPositionsHook {
         module.hook(setLayout).intercept { chain ->
             JapaneseLayout.visible = false
             JapaneseLayout.kana = false
+            minimalActive = false
+            minimalDark = false
             numberRowActive = false
             splitActive = false
             val incoming = chain.getArg(0) ?: return@intercept chain.proceed()
@@ -130,8 +136,11 @@ internal object KeyboardPositionsHook {
                 }
                 else layouts.reorder(incoming, ConfigManager.isWechatQwertyEnabled(), gap,
                     ConfigManager.isTabletQwertyEnabled(), ConfigManager.isQwertyNumberRowEnabled(),
-                    ConfigManager::getKeyboardPositions)
+                    ConfigManager.isMinimalQwertyEnabled() && !japanese, ConfigManager::getKeyboardPositions)
                     .also {
+                        minimalActive = layouts.isMinimal(it)
+                        minimalDark = minimalActive && (ConfigManager.appDarkOverride() ?:
+                            (config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES))
                         splitActive = gap != null && layouts.isSplit(it)
                         numberRowActive = layouts.hasNumberRow(it)
                     }
@@ -140,9 +149,13 @@ internal object KeyboardPositionsHook {
             try {
                 if (layout === incoming) chain.proceed() else chain.proceed(arrayOf(layout))
             } catch (failure: Throwable) {
+                minimalActive = false
+                minimalDark = false
                 numberRowActive = false
                 splitActive = false
                 throw failure
+            } finally {
+                KeyboardPaletteState.syncMinimal()
             }
         }
         module.deoptimize(setLayout)

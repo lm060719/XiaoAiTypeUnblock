@@ -35,15 +35,19 @@ import io.mo.xatype.keyboard.KeycapLabel
 import io.mo.xatype.keyboard.ShortcutSwipeHostBridge
 import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
+import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.WeakHashMap
 
 /** Work inside the native keycap's padded Compose layer. The outer key node still handles input. */
 internal object KeycapStyleHook {
     var languageSurface: Int? = null
         private set
 
+    var updateSearch: ((Int, Int) -> Unit)? = null
+        private set
     private var updateLanguage: ((InputMethodService) -> Unit)? = null
 
     fun refreshLanguageLabel(ime: InputMethodService?) {
@@ -118,6 +122,7 @@ internal object KeycapStyleHook {
         val style: KeycapStyle, val owner: View, val normal: Any?, val pressed: Any?,
         val surface: Int, var nativeColor: Int, val nativeGradient: Int?, val nativeText: Int, val caption: String, val icon: Any?
     ) {
+        var minimal: MinimalKey? = null
         var displayCaption = caption
         val nativeScale = style.label?.nativeTextScale?.takeIf { caption.isNotBlank() }
         var hasText = false
@@ -140,6 +145,19 @@ internal object KeycapStyleHook {
 
     private class Progress(private val from: Field, private val read: Method) {
         fun amount(callback: Any): Float = (read.invoke(from.get(callback)) as Float).coerceIn(0f, 1f)
+    }
+
+    // Both draw nodes read both host animations, so Compose invalidates them together.
+    // Keep only weak references here: a host callback can retain the keyboard view.
+    private class SpacePress {
+        private val sources = mutableMapOf<MinimalKey.SpaceHalf, WeakReference<() -> Float>>()
+
+        fun bind(half: MinimalKey.SpaceHalf, source: () -> Float): () -> Float {
+            sources[half] = WeakReference(source)
+            val other = if (half == MinimalKey.SpaceHalf.SPACE) MinimalKey.SpaceHalf.LANGUAGE
+                else MinimalKey.SpaceHalf.SPACE
+            return { maxOf(source(), sources[other]?.get()?.invoke() ?: 0f) }
+        }
     }
 
     private class SidebarRender(val style: KeycapStyle, val bitmap: Any?, val surface: Int, val text: Int,
@@ -218,6 +236,7 @@ internal object KeycapStyleHook {
         val nativeStyles = KeycapStyles()
         val sidebar = ThreadLocal<SidebarRender?>()
         val progress = mutableMapOf<Class<*>, Progress?>()
+        val spacePresses = WeakHashMap<View, SpacePress>()
         var images: Images? = null
         var drawFailureReported = false
         var pressUnavailableReported = false
@@ -256,7 +275,13 @@ internal object KeycapStyleHook {
             runCatching { bridge.stateValue(languageState, KeyboardSelectionHook.languageCycle(ime)?.keyLabel) }
                 .onFailure { XposedUtils.logError(module, "Could not update language key", it) }
         }
-        HookLifetime.onMainCleanup { updateLanguage = null }
+        // Invalidate just the search glyph without reading editor contents on the draw thread.
+        val atStart = bridge.mutableState(true)
+        updateSearch = { start, end -> bridge.stateValue(atStart, start == 0 && end == 0) }
+        HookLifetime.onMainCleanup {
+            updateLanguage = null
+            updateSearch = null
+        }
         module.hook(renderer).intercept { chain ->
             val themed = ConfigManager.isStyleEnabled()
             val wechat = ConfigManager.isWechatQwertyEnabled() || KeyboardPositionsHook.splitActive
@@ -271,7 +296,7 @@ internal object KeycapStyleHook {
             // Official presets also switch palettes per app, while the native 中/英
             // drawable follows the system theme. Use the selected palette's text color.
             val tintLanguageIcon = rawCode == PositionKeyCode.LANGUAGE && ConfigManager.isAppearanceEnabled()
-            val styleKey = themed || languageKey || tintLanguageIcon
+            val styleKey = KeyboardPositionsHook.minimalActive || themed || languageKey || tintLanguageIcon
             if (drawFailureReported || (!styleKey && !wechat && !labels && !numberRow && !hideHints)) return@intercept chain.proceed()
             val styles = if (themed) KeyboardThemeRuntime.styles() else nativeStyles
             val keyKind = (kind.get(source) as Enum<*>).name
@@ -314,7 +339,12 @@ internal object KeycapStyleHook {
                 WechatQwerty.arrange(base, shortcutLabels, numberRow, corner, stack) else base
             // Extra languages change the legend at draw time. Chinese and English
             // keep the same skin and palette as when no language packs are installed.
-            val style = arranged.withoutHints(hideHints, hiddenHint)
+            val minimal = if (KeyboardPositionsHook.minimalActive && currentLayout == KeycapLayout.QWERTY)
+                MinimalKey(keyKind, rawCode, qwertyLetter, dark = KeyboardPositionsHook.minimalDark) {
+                    bridge.stateValue(atStart) == true
+                }
+            else null
+            val style = minimal?.style ?: arranged.withoutHints(hideHints, hiddenHint)
             val letterY = WechatQwerty.letterY(shortcutLabels, numberRow || hideHints)
             val legend = if (hiddenHint != null) Legend(null, if (shortcutLabels) letterY else 0, hiddenHint)
             else if ((stack || shortcutLabels || corner) && (style.label == null || style.label.nativeTextScale != null)) {
@@ -345,7 +375,8 @@ internal object KeycapStyleHook {
             if (languageKey) languageSurface = render.surface
             render.nativeShift = keyKind == "SHIFT"
             render.compactShift = blank != null
-            render.legend = legend
+            render.minimal = minimal
+            render.legend = legend.takeIf { minimal == null }
             if (currentLayout == KeycapLayout.QWERTY) {
                 render.portraitAspect = io.mo.xatype.keyboard.KeycapCollage.portraitAspect(keyCode)
             }
@@ -449,6 +480,11 @@ internal object KeycapStyleHook {
             val original = chain.getArg(1)!!
             val pressed = render.style.pressed?.takeUnless { it.fill == KeycapFill.NATIVE }
             val pressedProgress = if (render.replacesBackground) progress.getOrPutNullable(original) else null
+            val spacePress = render.minimal?.spaceHalf?.let { half ->
+                spacePresses.getOrPut(render.owner) { SpacePress() }.bind(half) {
+                    pressedProgress?.amount(original) ?: 0f
+                }
+            }
             if (render.replacesBackground && pressedProgress == null && !pressUnavailableReported) {
                 pressUnavailableReported = true
                 XposedUtils.logWarn(module, "Per-key press progress unavailable for this key renderer")
@@ -468,7 +504,7 @@ internal object KeycapStyleHook {
                             render.owner.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                         }
                         drawing.geometry(bounds, render.style.shape, 0f)
-                        val amount = pressedProgress?.amount(original) ?: 0f
+                        val amount = spacePress?.invoke() ?: pressedProgress?.amount(original) ?: 0f
                         val normalBitmap = render.normal?.let(bridge::stateValue) as? Bitmap
                         val pressedBitmap = render.pressed?.let(bridge::stateValue) as? Bitmap
                         val showingPress = pressed != null && amount > .5f
@@ -499,7 +535,9 @@ internal object KeycapStyleHook {
                         val tintContent = (tint || render.tintLanguageIcon) && !render.hasText
                         drawing.feedback(canvas, render.style.background, amount, color)
                         val languageLabel = if (render.languageKey) bridge.stateValue(languageState) as? String else null
-                        if (languageLabel != null) {
+                        if (render.minimal?.draw(canvas, bounds, paint, render.displayCaption, languageLabel) == true) {
+                            tinted = true
+                        } else if (languageLabel != null) {
                             drawLanguageLabel(canvas, bounds, paint, mainColor ?: color, languageLabel)
                             tinted = true
                         } else if (!render.nativeShift && render.nativeScale == null && drawKeyLegend(canvas, bounds, label, render.displayCaption, color,
