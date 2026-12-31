@@ -39,7 +39,7 @@ internal object FeatureCatalog {
         Feature(
             ConfigManager.KEY_CLIPBOARD_SOURCE,
             "剪贴板来源与筛选",
-            Detail("在输入法本地记录新复制条目的时间和来源应用。系统未提供来源时，显示复制时的前台应用，分屏或后台复制时可能不准确。点搜索栏，再点「全部来源」筛选。")
+            Detail("在输入法本地记录新复制条目的时间和来源应用。系统未提供来源时，显示复制时的前台应用，分屏或后台复制时可能不准确。在剪贴板顶部点「全部来源」即可筛选，无需开启搜索。")
         ),
         Feature(
             ConfigManager.KEY_CLIPBOARD_REMOTE,

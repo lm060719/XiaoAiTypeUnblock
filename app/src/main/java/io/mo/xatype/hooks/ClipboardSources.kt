@@ -40,6 +40,12 @@ internal object ClipboardSources {
         return BitmapDrawable(context.resources, bitmap)
     }
 
+    fun sourceIcon(context: Context, module: XposedInterface, key: String) = when (key) {
+        REMOTE -> continuityIcon(context, module)
+        "" -> null
+        else -> runCatching { context.packageManager.getApplicationIcon(key) }.getOrNull()
+    }
+
     private val unknown = ClipOrigin("", "来源未知")
     private val labels = android.util.LruCache<String, String>(128)
     private val sourceMethod by lazy {
@@ -210,11 +216,7 @@ internal object ClipboardSources {
         tip.isSingleLine = true
         tip.ellipsize = android.text.TextUtils.TruncateAt.END
         tip.maxWidth = (180 * context.resources.displayMetrics.density).toInt()
-        val drawable = when (origin.key) {
-            REMOTE -> continuityIcon(context, module)
-            "" -> null
-            else -> runCatching { context.packageManager.getApplicationIcon(origin.key) }.getOrNull()
-        }
+        val drawable = sourceIcon(context, module, origin.key)
         icon.setImageDrawable(drawable)
         icon.visibility = if (drawable == null) View.GONE else View.VISIBLE
         top.setPadding(top.paddingLeft, 0, top.paddingRight, 0)

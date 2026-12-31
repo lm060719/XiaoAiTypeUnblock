@@ -29,6 +29,7 @@ import android.widget.Toast
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.keyboard.HandwritingPinyin
+import io.mo.xatype.ui.SpringAnimator
 import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
 import java.util.zip.GZIPInputStream
@@ -52,7 +53,38 @@ internal class ClipboardSearchPanel private constructor(
         primaryText = palette.primaryText,
         darkText = KeyboardContrast.isDark(palette.primaryText)
     )
-    private val entry = searchField(active = false).apply {
+    private val showSources = ConfigManager.isClipboardSourceEnabled()
+    private var selected: String? = null
+    private var sourceMenu: SourceMenu? = null
+    private val icons = android.util.LruCache<String, Drawable.ConstantState>(32)
+
+    private fun sourceIcon(key: String?, size: Int): Drawable? {
+        if (key.isNullOrEmpty()) return null
+        val icon = icons.get(key)?.newDrawable() ?: ClipboardSources.sourceIcon(context, module, key)
+            ?.also { drawable -> drawable.constantState?.let { icons.put(key, it) } }
+        return icon?.mutate()?.apply { setBounds(0, 0, size, size) }
+    }
+
+    private var filteredList: ListView? = null
+    private val entry = LinearLayout(context).apply {
+        val showSearch = ConfigManager.isClipboardSearchEnabled()
+        if (showSources) {
+            val filter = cardLabel("全部来源 ▾").apply {
+                textSize = 12f
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+                compoundDrawablePadding = dp(4)
+                setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener { chooseSource(this) }
+            }
+            addView(filter, LinearLayout.LayoutParams(if (showSearch) dp(100) else MATCH_PARENT, MATCH_PARENT).apply {
+                if (showSearch) marginEnd = dp(6)
+            })
+        }
+        if (showSearch) addView(searchEntry(), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+    }
+
+    private fun searchEntry() = searchField(active = false).apply {
         text = SEARCH_HINT
         setOnClickListener {
             runCatching { open() }.onFailure {
@@ -142,7 +174,7 @@ internal class ClipboardSearchPanel private constructor(
     }
 
     private fun cardBackground(): RippleDrawable {
-        val radius = dp(12).toFloat()
+        val radius = dp(18).toFloat()
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = radius
@@ -224,6 +256,8 @@ internal class ClipboardSearchPanel private constructor(
     private fun dispose() {
         unobserveLayout()
         host.removeOnAttachStateChangeListener(this)
+        clearFilter()
+        sourceMenu?.dismissNow()
         host.removeView(entry)
         stopSearch()
         if (active === this) active = null
@@ -255,6 +289,238 @@ internal class ClipboardSearchPanel private constructor(
         })
     }
 
+    private fun currentModels() =
+        (XposedUtils.getObjectField(popup, "mCurrentImeClipboardList") as? List<*>)
+            ?.filterNotNull().orEmpty()
+
+    private fun readRecords(models: List<Any>) =
+        models.mapNotNull { model ->
+            runCatching {
+                val text = read(model)
+                if (text == null && !showSources) return@runCatching null
+                val source = if (showSources) ClipboardSources.origin(service, model) else null
+                val preview = text?.take(256) ?: run {
+                    val content = model.javaClass.getMethod("getContent").invoke(model) as String
+                    val item = org.json.JSONArray(content).optJSONObject(0)
+                    item?.optString("uriFileName")?.takeIf { it.isNotBlank() } ?: "图片或文件"
+                }
+                Record(model, text, source, preview)
+            }.getOrNull()
+        }
+
+    private fun resultList(adapter: Results, onClick: (Record) -> Unit) =
+        ListView(context).apply {
+            divider = null
+            dividerHeight = dp(6)
+            this.adapter = adapter
+            setOnItemClickListener { _, _, index, _ ->
+                if (isEnabled) adapter.items.getOrNull(index)?.let(onClick)
+            }
+        }
+
+    private fun chooseSource(filter: TextView) {
+        val models = currentModels()
+        val request = ++generation
+        filter.isEnabled = false
+        worker {
+            val records = readRecords(models)
+            val origins = records.mapNotNull { it.origin }.distinctBy { it.key }.map {
+                it.key to (if (it.key == ClipboardSources.REMOTE) "跨设备" else it.label)
+            }
+            main.post {
+                filter.isEnabled = true
+                if (generation != request || !popup.isShowing || !filter.isAttachedToWindow) return@post
+                val choices = listOf(null to "全部来源") + origins
+                showSourceMenu(filter, choices) { key, label ->
+                    if (generation != request || !popup.isShowing) return@showSourceMenu
+                    filter.text = "$label ▾"
+                    filter.setCompoundDrawablesRelative(sourceIcon(key, dp(16)), null, null, null)
+                    selected = key
+                    clearFilter()
+                    if (key != null) showFiltered(records.filter { it.origin?.key == key })
+                }
+            }
+        }
+    }
+
+    private fun showSourceMenu(
+        anchor: View,
+        choices: List<Pair<String?, String>>,
+        onSelect: (String?, String) -> Unit
+    ) {
+        sourceMenu?.dismissNow()
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val colors = if (night) DARK_MENU else LIGHT_MENU
+        val inset = dp(8)
+        val rowHeight = maxOf(dp(48), TextView(context).apply { textSize = 15f }.lineHeight + dp(16))
+        val menu = SourceMenu().apply {
+            isFocusable = true
+            isOutsideTouchable = true
+            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+            elevation = dp(10).toFloat()
+            setBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(colors.surface)
+            })
+            width = minOf(dp(248), entry.width)
+            height = minOf(rowHeight * minOf(choices.size, 6) + 2 * inset, getMaxAvailableHeight(anchor))
+            setOnDismissListener { if (sourceMenu === this) sourceMenu = null }
+        }
+        if (menu.height <= 0 || menu.width <= 0) return
+        val options = ListView(context).apply {
+            divider = null
+            setPadding(inset, inset, inset, inset)
+            adapter = object : BaseAdapter() {
+                override fun getCount() = choices.size
+                override fun getItem(position: Int) = choices[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val (key, label) = getItem(position)
+                    val row = convertView as? SourceRow ?: SourceRow(colors, rowHeight)
+                    row.bind(key, label, selected == key)
+                    return row
+                }
+            }
+            setOnItemClickListener { _, _, index, _ ->
+                if (!isEnabled) return@setOnItemClickListener
+                val (key, label) = choices[index]
+                menu.dismiss()
+                onSelect(key, label)
+            }
+            setSelection((choices.indexOfFirst { it.first == selected } - 2).coerceAtLeast(0))
+        }
+        menu.contentView = options
+        menu.openFrom(anchor)
+        sourceMenu = menu
+    }
+
+    private inner class SourceMenu : PopupWindow(this@ClipboardSearchPanel.context) {
+        private var progress = 0f
+        private var closing = false
+        private val spring = SpringAnimator(
+            SpringAnimator.MICRO_STIFFNESS, SpringAnimator.STANDARD_DAMPING,
+            precision = 0.01f, onUpdate = ::render
+        )
+
+        fun openFrom(anchor: View) {
+            animationStyle = 0
+            enterTransition = null
+            exitTransition = null
+            showAsDropDown(anchor, 0, dp(4))
+            render(0f)
+            spring.start(0f, 1f)
+        }
+
+        private fun render(value: Float) {
+            progress = value
+            // Animate the rounded popup background and the list as one surface.
+            val surface = contentView.parent as? View ?: contentView
+            surface.pivotX = 0f
+            surface.pivotY = if (isAboveAnchor) height.toFloat() else 0f
+            surface.alpha = value
+            surface.scaleX = 0.92f + 0.08f * value
+            surface.scaleY = 0.78f + 0.22f * value
+        }
+
+        // Item taps, outside touches and Back all come through PopupWindow.dismiss.
+        override fun dismiss() {
+            if (!isShowing || closing) return
+            closing = true
+            contentView.isEnabled = false
+            spring.onEnd = ::dismissNow
+            spring.start(progress, 0f)
+        }
+
+        fun dismissNow() {
+            spring.stop()
+            super.dismiss()
+        }
+    }
+
+    private data class MenuColors(val surface: Int, val text: Int, val highlight: Int, val accent: Int)
+
+    private inner class SourceRow(private val colors: MenuColors, heightPx: Int) :
+        LinearLayout(this@ClipboardSearchPanel.context) {
+        private val badge = TextView(context).apply {
+            gravity = Gravity.CENTER
+            setTextColor(colors.accent)
+            textSize = 17f
+        }
+        private val name = TextView(context).apply {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 15f
+        }
+        private val check = TextView(context).apply {
+            text = "✓"
+            textSize = 17f
+            setTextColor(colors.accent)
+            gravity = Gravity.CENTER
+        }
+
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = android.widget.AbsListView.LayoutParams(MATCH_PARENT, heightPx)
+            setPadding(dp(10), 0, dp(10), 0)
+            addView(badge, dp(26), dp(26))
+            addView(name, LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+            addView(check, dp(24), WRAP_CONTENT)
+        }
+
+        fun bind(key: String?, label: String, checked: Boolean) {
+            badge.background = sourceIcon(key, dp(26))
+            badge.text = when {
+                badge.background != null -> ""
+                key == null -> "▦"
+                key.isEmpty() -> "?"
+                else -> label.take(1)
+            }
+            name.text = label
+            name.setTextColor(if (checked) colors.accent else colors.text)
+            name.paint.isFakeBoldText = checked
+            check.visibility = if (checked) VISIBLE else INVISIBLE
+            contentDescription = if (checked) "$label，已选中" else label
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (checked) this@SourceRow.colors.highlight else Color.TRANSPARENT)
+            }
+        }
+    }
+
+    private fun clearFilter() {
+        filteredList?.let {
+            host.removeView(it)
+            list.visibility = View.VISIBLE
+            filteredList = null
+        }
+    }
+
+    private fun showFiltered(records: List<Record>) {
+        // Keep the host's clipboard data intact so clearing the filter restores its list.
+        val adapter = Results().apply { items = records }
+        val filtered = resultList(adapter) { record ->
+            runCatching {
+                if (record.text != null) check(service.currentInputConnection?.commitText(record.text, 1) == true)
+                else pasteMedia(record.model)
+                popup.dismiss()
+            }.onFailure {
+                Toast.makeText(context, "无法粘贴此条记录", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val params = LinearLayout.LayoutParams(list.layoutParams as LinearLayout.LayoutParams)
+        // The native card insets live inside the recycler, not on its outer container.
+        val aligned = entry.layoutParams as LinearLayout.LayoutParams
+        params.width = MATCH_PARENT
+        params.leftMargin = aligned.leftMargin
+        params.rightMargin = aligned.rightMargin
+        filtered.dividerHeight = dp(8)
+        filtered.isVerticalScrollBarEnabled = false
+        host.addView(filtered, host.indexOfChild(list), params)
+        list.visibility = View.GONE
+        filteredList = filtered
+    }
+
     private fun open() {
         if (input != null || !popup.isShowing) return
         // MIUI hides the keyboard while its clipboard is open. The inputArea can
@@ -264,8 +530,7 @@ internal class ClipboardSearchPanel private constructor(
         host.getLocationOnScreen(clipboard)
         val width = host.width
         check(decor.isAttachedToWindow && width > 0) { "Clipboard window is detached" }
-        val models = (XposedUtils.getObjectField(popup, "mCurrentImeClipboardList") as? List<*>)
-            ?.filterNotNull().orEmpty()
+        val models = currentModels()
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
@@ -280,17 +545,6 @@ internal class ClipboardSearchPanel private constructor(
             gravity = Gravity.CENTER_VERTICAL
         }
         val field = searchField(active = true)
-        val showSources = ConfigManager.isClipboardSourceEnabled()
-        var selected: String? = null
-        val filter = cardLabel("全部来源 ▾").apply {
-            textSize = 12f
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            isEnabled = false
-        }
-        if (showSources) header.addView(filter, LinearLayout.LayoutParams(dp(92), MATCH_PARENT).apply {
-            marginEnd = dp(6)
-        })
         header.addView(field, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         header.addView(TextView(context).apply {
             text = "取消"
@@ -301,16 +555,9 @@ internal class ClipboardSearchPanel private constructor(
         }, dp(52), MATCH_PARENT)
         panel.addView(header, MATCH_PARENT, dp(ENTRY_HEIGHT_DP))
         val adapter = Results()
-        val listView = ListView(context).apply {
-            divider = null
-            dividerHeight = dp(6)
-            this.adapter = adapter
-            setOnItemClickListener { _, _, index, _ ->
-                val original = adapter.items.getOrNull(index) ?: return@setOnItemClickListener
-                if (!isEnabled) return@setOnItemClickListener
-                if (original.text != null) input?.finish(module, original.text)
-                else input?.finish(module, null) { pasteMedia(original.model) }
-            }
+        val listView = resultList(adapter) { original ->
+            if (original.text != null) input?.finish(module, original.text)
+            else input?.finish(module, null) { pasteMedia(original.model) }
         }
         val empty = TextView(context).apply {
             text = "正在读取…"
@@ -325,26 +572,7 @@ internal class ClipboardSearchPanel private constructor(
         }
         listView.emptyView = empty
 
-        val records = lazy {
-            models.mapNotNull { model ->
-                runCatching {
-                    val text = read(model)
-                    if (text == null && !showSources) return@runCatching null
-                    val source = if (showSources) ClipboardSources.origin(service, model) else null
-                    val preview = text?.take(256) ?: run {
-                        val content = model.javaClass.getMethod("getContent").invoke(model) as String
-                        val item = org.json.JSONArray(content).optJSONObject(0)
-                        item?.optString("uriFileName")?.takeIf { it.isNotBlank() } ?: "图片或文件"
-                    }
-                    Record(model, text, source, preview)
-                }.getOrNull()
-            }
-        }
-        val origins = lazy {
-            records.value.mapNotNull { it.origin }.distinctBy { it.key }.map {
-                it.key to (if (it.key == ClipboardSources.REMOTE) "跨设备" else it.label)
-            }
-        }
+        val records = lazy { readRecords(models) }
         fun search(key: String) {
             field.text = key
             val source = selected
@@ -359,27 +587,12 @@ internal class ClipboardSearchPanel private constructor(
                 }
                 main.post {
                     if (generation != request) return@post
-                    filter.isEnabled = true
                     empty.text = if (key.isEmpty() && !showSources) "暂无文字记录" else "没有匹配的记录"
                     adapter.items = matches
                     adapter.notifyDataSetChanged()
                     listView.isEnabled = true
                     listView.setSelection(0)
                 }
-            }
-        }
-        filter.setOnClickListener {
-            val choices = listOf(null to "全部来源") + origins.value
-            android.widget.PopupMenu(context, filter).apply {
-                choices.forEachIndexed { index, (_, label) -> menu.add(0, index, index, label) }
-                setOnMenuItemClickListener { item ->
-                    val choice = choices[item.itemId]
-                    selected = choice.first
-                    filter.text = choice.second + " ▾"
-                    search(field.text.toString())
-                    true
-                }
-                show()
             }
         }
         // A non-focusable subwindow leaves the native candidate bar and keyboard interactive.
@@ -461,9 +674,7 @@ internal class ClipboardSearchPanel private constructor(
             preview.text = record.preview
             source.visibility = if (origin == null) GONE else VISIBLE
             source.text = origin?.label
-            val icon = if (origin?.key == ClipboardSources.REMOTE) {
-                ClipboardSources.continuityIcon(context, module)?.apply { setBounds(0, 0, dp(13), dp(13)) }
-            } else null
+            val icon = sourceIcon(origin?.key, dp(13))
             source.setCompoundDrawables(icon, null, null, null)
         }
     }
@@ -517,6 +728,8 @@ internal class ClipboardSearchPanel private constructor(
     }
 
     companion object {
+        private val LIGHT_MENU = MenuColors(0xfffafbff.toInt(), 0xff191c24.toInt(), 0xffe5edff.toInt(), 0xff214fae.toInt())
+        private val DARK_MENU = MenuColors(0xff20232b.toInt(), 0xfff1f3fa.toInt(), 0xff303f5b.toInt(), 0xffb5ceff.toInt())
         private const val SEARCH_HINT = "搜索剪贴板"
         private const val ENTRY_HEIGHT_DP = 36
         private const val DEFAULT_SIDE_MARGIN_DP = 18
@@ -551,6 +764,7 @@ internal class ClipboardSearchPanel private constructor(
             if (host.orientation != LinearLayout.VERTICAL) return
             val service = XposedUtils.getObjectField(popup, "mInputMethodService") as? InputMethodService ?: return
             ConfigManager.syncFromProvider(service)
+            if (!ConfigManager.isClipboardSearchEnabled() && !ConfigManager.isClipboardSourceEnabled()) return
             val loader = popup.javaClass.classLoader ?: return
             val model = loader.loadClass("com.miui.inputmethod.ClipboardContentModel")
             val type = model.getMethod("getType")
