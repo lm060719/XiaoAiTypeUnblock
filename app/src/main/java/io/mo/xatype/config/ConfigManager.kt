@@ -47,6 +47,8 @@ object ConfigManager {
     @Volatile private var module: XposedInterface? = null
     /** Latest local snapshot, overlaid with settings received from the provider. */
     @Volatile private var values: Map<String, Boolean>? = null
+    /** Context retained so a first switch read can lazily fetch the provider when nothing synced yet. */
+    @Volatile private var attachedContext: Context? = null
     @Volatile internal var systemUiProcess = false
     @Volatile private var observing = false
     @Volatile private var observerAttempted = false
@@ -68,8 +70,24 @@ object ConfigManager {
     fun syncFromProvider(context: Context, force: Boolean = false) {
         if (HookLifetime.retired) return
         val app = context.applicationContext ?: context
+        attachedContext = app
         if (!observerAttempted) registerObserver(app)
         if (!force && values != null && observing) return
+        if (syncing.compareAndSet(false, true)) {
+            try { fetch(app) } finally { syncing.set(false) }
+        }
+    }
+
+    /**
+     * Ensures a snapshot is loaded before a switch is read. The previous build relied on a
+     * non-purification hook to trigger the first provider sync; after those hooks were removed,
+     * the cache could stay empty and every switch would fall back to its default (off).
+     */
+    @Synchronized
+    private fun ensureLoaded() {
+        if (HookLifetime.retired || values != null) return
+        val app = attachedContext ?: XposedUtils.currentApplication() ?: return
+        attachedContext = app
         if (syncing.compareAndSet(false, true)) {
             try { fetch(app) } finally { syncing.set(false) }
         }
@@ -95,7 +113,10 @@ object ConfigManager {
         }
     }
 
-    private fun bool(key: String): Boolean = current()[key] ?: false
+    private fun bool(key: String): Boolean {
+        ensureLoaded()
+        return current()[key] ?: false
+    }
     private fun current(): Map<String, Boolean> = values ?: defaults
 
     fun isAiSafetyEnabled() = bool(KEY_AI_SAFETY)

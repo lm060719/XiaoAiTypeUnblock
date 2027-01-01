@@ -98,6 +98,14 @@ class XiaoAiTypeModule : XposedModule() {
 
     private fun install(loaded: LoadedPackage, application: Application? = null) {
         ConfigManager.init(this, loaded.first && loaded.name == TARGET_PACKAGE, systemUi = false)
+        val app = application ?: XposedUtils.currentApplication()
+        if (app != null) {
+            try {
+                ConfigManager.syncFromProvider(app, force = true)
+            } catch (t: Throwable) {
+                XposedUtils.logError(this, "Initial settings sync failed", t)
+            }
+        }
         AdaptationReporter.install(this, application)
         if (loaded.first) {
             processCacheDir = File(loaded.dataDir, "cache")
