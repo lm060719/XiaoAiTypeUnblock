@@ -168,10 +168,10 @@ internal object ClipboardSplitHook {
                     runCatching { compactCard(card, holderInstance) }
                         .onFailure { XposedUtils.logWarn(module, "[Clipboard] Compact layout unavailable") }
                 }
-                if (entry != null && service != null) {
-                    runCatching { ClipboardSources.bind(module, service, holderInstance, entry) }
-                }
                 val entryType = entry?.let { type.invoke(it) as Int }
+                if (entry != null && service != null) {
+                    runCatching { ClipboardSources.bind(module, service, holderInstance, entry, isLink = entryType == 3) }
+                }
                 val canAdd = entry != null && entryType in textEntryTypes &&
                     popup?.javaClass?.name == POPUP_CLASS && service != null
                 runCatching {

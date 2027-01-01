@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.RelativeLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.doOnNextLayout
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.util.XposedUtils
@@ -19,6 +21,10 @@ import org.json.JSONArray
 import java.util.zip.ZipFile
 
 internal data class ClipOrigin(val key: String, val label: String)
+
+// Optical adjustment after layout, shared by clipboard and search cards.
+internal fun clipboardContentOffset(bottomSource: Boolean, density: Float): Float =
+    (if (bottomSource) 4 else 3) * density
 
 // Older versions prefixed foreground-app package names with a tilde.
 internal fun clipboardSourcePackage(raw: String) = raw.removePrefix("~")
@@ -160,17 +166,20 @@ internal object ClipboardSources {
         ClipOrigin(pkg, label)
     }.getOrDefault(unknown)
 
-    private fun positionSource(holder: Any, label: View, top: View) {
+    private fun positionSource(holder: Any, label: View, top: TextView, isLink: Boolean) {
         val parent = label.parent as? RelativeLayout ?: return
         val tail = XposedUtils.getObjectField(holder, "textItemBottom") as? View ?: return
         if (top.parent !== parent || tail.parent !== parent || tail.id == View.NO_ID) return
         val sourceParams = label.layoutParams as? RelativeLayout.LayoutParams ?: return
         val textParams = top.layoutParams as? RelativeLayout.LayoutParams ?: return
+        val button = if (isLink) XposedUtils.getObjectField(holder, "typeLayout") as? View else null
+        val action = button?.takeIf { it.visibility == View.VISIBLE && it.parent === parent.parent }
         val position = ConfigManager.clipboardSourcePosition()
         val gap = maxOf(sourceParams.topMargin, sourceParams.bottomMargin)
 
         // Center the entire BELOW chain, preserving the source's horizontal alignment.
         parent.setVerticalGravity(Gravity.CENTER_VERTICAL)
+        parent.translationY = clipboardContentOffset(position.bottom, parent.resources.displayMetrics.density)
         // The wrap-content card can measure its MATCH_PARENT child at content height.
         (parent.parent as? View)?.let { card ->
             parent.minimumHeight = (card.minimumHeight - card.paddingTop - card.paddingBottom)
@@ -202,9 +211,28 @@ internal object ClipboardSources {
         }
         top.layoutParams = textParams
         label.layoutParams = sourceParams
+        if (action != null) {
+            val card = parent.parent as View
+            card.doOnNextLayout {
+                // The source can be above or below the URL, so the shift must be signed.
+                val center = (action.top + action.bottom) / 2f
+                // Use a stable URL sample so font padding and different suffixes
+                // don't change the visual baseline from one link to the next.
+                val bounds = Rect()
+                top.paint.getTextBounds("https", 0, 5, bounds)
+                val textCenter = top.top + top.baseline + bounds.exactCenterY()
+                parent.translationY = center - parent.top - textCenter
+                // Mirror the lower badge around the visible URL, not the padded TextView.
+                label.translationY = if (position.bottom) 0f else {
+                    val mirroredTop = 2 * textCenter - top.bottom - gap - label.height
+                    // Give the upper badge an extra 3dp of space above the URL.
+                    mirroredTop - label.top - 3 * card.resources.displayMetrics.density
+                }
+            }
+        }
     }
 
-    fun bind(module: XposedInterface, context: Context, holder: Any, entry: Any) {
+    fun bind(module: XposedInterface, context: Context, holder: Any, entry: Any, isLink: Boolean) {
         if (!ConfigManager.isClipboardSourceEnabled()) {
             // The fallback has no device type, so MIUI leaves the recycled tip unchanged.
             if (entry.javaClass.getMethod("isAcrossDevices").invoke(entry) != true) return
@@ -230,6 +258,6 @@ internal object ClipboardSources {
         icon.visibility = if (drawable == null) View.GONE else View.VISIBLE
         top.setPadding(top.paddingLeft, 0, top.paddingRight, 0)
         layout.visibility = View.VISIBLE
-        positionSource(holder, layout, top)
+        positionSource(holder, layout, top, isLink)
     }
 }

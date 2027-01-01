@@ -662,6 +662,7 @@ internal class ClipboardSearchPanel private constructor(
     }
 
     private inner class ResultCard : LinearLayout(this@ClipboardSearchPanel.context) {
+        private val position = ConfigManager.clipboardSourcePosition()
         private val source = TextView(context).apply {
             textSize = 11.6f
             setTextColor(palette.secondaryText)
@@ -678,11 +679,11 @@ internal class ClipboardSearchPanel private constructor(
         init {
             orientation = VERTICAL
             background = cardBackground()
+            clipToPadding = false
             val inset = dp(if (compact) 3 else 9)
             setPadding(dp(12), inset, dp(12), inset)
             gravity = Gravity.CENTER_VERTICAL
             if (compact) minimumHeight = dp(48)
-            val position = ConfigManager.clipboardSourcePosition()
             addView(preview, MATCH_PARENT, WRAP_CONTENT)
             addView(source, if (position.bottom) 1 else 0, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                 gravity = if (position.right) Gravity.RIGHT else Gravity.LEFT
@@ -691,6 +692,9 @@ internal class ClipboardSearchPanel private constructor(
 
         fun bind(record: Record) {
             val origin = record.origin
+            val offset = if (origin == null) 0f else clipboardContentOffset(position.bottom, density)
+            preview.translationY = offset
+            source.translationY = offset
             preview.maxLines = if (compact || origin != null) 1 else 2
             preview.text = record.preview
             source.visibility = if (origin == null) GONE else VISIBLE
