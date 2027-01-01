@@ -52,8 +52,8 @@
         </activity-alias>
 
         <provider
-            android:name=".provider.LogContentProvider"
-            android:authorities="io.mo.xatype.logprovider"
+            android:name=".provider.ConfigProvider"
+            android:authorities="${applicationId}.configprovider"
             android:exported="true" />
 
     </application>
