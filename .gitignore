@@ -60,7 +60,7 @@ app/proguard/
 ._*
 .Spotlight-V100
 .Trashes
-ethumbs.db
+ehthumbs.db
 Thumbs.db
 
 # Native build artifacts
