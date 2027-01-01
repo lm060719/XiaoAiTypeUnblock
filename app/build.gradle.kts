@@ -64,6 +64,12 @@ android {
 }
 
 dependencies {
+    // Vendored on purpose. libxposed publishes only io.github.libxposed.service.* in its
+    // service and interface aars, and its :interface dependency is runtime-scoped (the
+    // service module metadata lists it under the runtime variant only), so the
+    // io.github.libxposed.api.* classes that XposedModule and XposedInterface come from
+    // exist in no Maven artifact. This jar is the compile-time provider; the framework
+    // supplies the same classes at runtime. Removing it breaks the build.
     compileOnly(files("libs/libxposed-api-102.0.0.jar"))
     implementation("io.github.libxposed:service:102.0.0")
     implementation("org.luckypray:dexkit:2.3.0")
