@@ -13,6 +13,24 @@ import java.lang.reflect.Modifier
 
 object HyperOsVersionHook {
 
+    /** The one place the faked HyperOS 4 identity lives; every overload answers from here. */
+    private const val PROP_OS_VERSION_CODE = "ro.mi.os.version.code"
+    private const val PROP_OS_VERSION_NAME = "ro.mi.os.version.name"
+    private const val PROP_OS_VERSION_INCREMENTAL = "ro.mi.os.version.incremental"
+    private const val PROP_MIUI_VERSION_CODE = "ro.miui.ui.version.code"
+    private const val PROP_MIUI_VERSION_NAME = "ro.miui.ui.version.name"
+
+    private const val MOCK_OS_VERSION_CODE = "4"
+    private const val MOCK_OS_VERSION_NAME = "OS4.0"
+    private const val MOCK_OS_VERSION_INCREMENTAL = "OS4.0.1.0"
+    private const val MOCK_MIUI_VERSION_CODE = "15"
+    private const val MOCK_MIUI_VERSION_NAME = "V15"
+
+    /** [MOCK_OS_VERSION_CODE] / [MOCK_MIUI_VERSION_CODE] seen through the numeric overloads. */
+    private val MOCK_OS_VERSION_CODE_INT = MOCK_OS_VERSION_CODE.toInt()
+    private val MOCK_OS_VERSION_CODE_LONG = MOCK_OS_VERSION_CODE.toLong()
+    private val MOCK_MIUI_VERSION_CODE_INT = MOCK_MIUI_VERSION_CODE.toInt()
+
     fun install(module: XposedInterface, classLoader: ClassLoader) {
         val generation = TargetCompatibility.detect(classLoader)
 
@@ -93,13 +111,14 @@ object HyperOsVersionHook {
             if (methodGetInt != null) {
                 module.hook(methodGetInt).intercept { chain ->
                     val key = mockKey(chain) ?: return@intercept chain.proceed()
-                    val def = (chain.getArg(1) as? Number)?.toInt() ?: 0
 
                     when (key) {
-                        "ro.mi.os.version.code" -> 4
-                        "ro.miui.ui.version.code" -> {
-                            val orig = (chain.proceed() as? Number)?.toInt() ?: def
-                            if (orig <= 0) 15 else orig
+                        PROP_OS_VERSION_CODE -> MOCK_OS_VERSION_CODE_INT
+                        // getInt returns a primitive, so the caller's default argument never has
+                        // to stand in for a null result; reading it was dead work on every call.
+                        PROP_MIUI_VERSION_CODE -> {
+                            val orig = (chain.proceed() as? Number)?.toInt() ?: 0
+                            if (orig <= 0) MOCK_MIUI_VERSION_CODE_INT else orig
                         }
                         else -> chain.proceed()
                     }
@@ -117,8 +136,8 @@ object HyperOsVersionHook {
             if (methodGetLong != null) {
                 module.hook(methodGetLong).intercept { chain ->
                     val key = mockKey(chain) ?: return@intercept chain.proceed()
-                    if (key == "ro.mi.os.version.code") {
-                        4L
+                    if (key == PROP_OS_VERSION_CODE) {
+                        MOCK_OS_VERSION_CODE_LONG
                     } else {
                         chain.proceed()
                     }
@@ -144,9 +163,9 @@ object HyperOsVersionHook {
 
     /** Fixed overrides for the three `ro.mi.os.*` properties; null keeps the host value. */
     private fun mockedString(key: String): String? = when (key) {
-        "ro.mi.os.version.code" -> "4"
-        "ro.mi.os.version.name" -> "OS4.0"
-        "ro.mi.os.version.incremental" -> "OS4.0.1.0"
+        PROP_OS_VERSION_CODE -> MOCK_OS_VERSION_CODE
+        PROP_OS_VERSION_NAME -> MOCK_OS_VERSION_NAME
+        PROP_OS_VERSION_INCREMENTAL -> MOCK_OS_VERSION_INCREMENTAL
         else -> null
     }
 
@@ -155,10 +174,10 @@ object HyperOsVersionHook {
      * reports nothing usable. [original] is `chain.proceed()`, called at most once.
      */
     private fun mockedMiuiString(key: String, original: () -> String?): String? = when (key) {
-        "ro.miui.ui.version.code" ->
-            original()?.takeUnless { it.isEmpty() || it == "0" } ?: "15"
-        "ro.miui.ui.version.name" ->
-            original()?.takeUnless { it.isEmpty() || it == "unknown" } ?: "V15"
+        PROP_MIUI_VERSION_CODE ->
+            original()?.takeUnless { it.isEmpty() || it == "0" } ?: MOCK_MIUI_VERSION_CODE
+        PROP_MIUI_VERSION_NAME ->
+            original()?.takeUnless { it.isEmpty() || it == "unknown" } ?: MOCK_MIUI_VERSION_NAME
         else -> null
     }
 

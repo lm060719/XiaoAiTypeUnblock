@@ -174,20 +174,14 @@ object VoiceModerationHook {
 
     /** Verified per host generation; used only when the fingerprint is unavailable. */
     private fun legacyCallbackMethod(classLoader: ClassLoader): Method? {
-        val generation = TargetCompatibility.detect(classLoader)
         val clazz = XposedUtils.findClass(
             TargetCompatibility.asrCallbackClassName(classLoader),
             classLoader
         ) ?: return null
-        return when (generation) {
-            TargetGeneration.V21571, TargetGeneration.V21788 -> {
-                val errorClass = XposedUtils.findClass(
-                    if (generation == TargetGeneration.V21788) "lp" else "oc.c",
-                    classLoader
-                ) ?: return null
-                XposedUtils.findMethodExact(clazz, "c", errorClass)
-            }
-            else -> XposedUtils.findMethodExact(clazz, "e", Bundle::class.java)
-        }
+        val methodName = TargetCompatibility.asrCallbackMethodName(classLoader)
+        val errorClassName = TargetCompatibility.asrErrorClassName(classLoader)
+            ?: return XposedUtils.findMethodExact(clazz, methodName, Bundle::class.java)
+        val errorClass = XposedUtils.findClass(errorClassName, classLoader) ?: return null
+        return XposedUtils.findMethodExact(clazz, methodName, errorClass)
     }
 }

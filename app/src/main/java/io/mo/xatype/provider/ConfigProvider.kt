@@ -2,7 +2,6 @@ package io.mo.xatype.provider
 
 import android.content.ContentProvider
 import android.content.ContentValues
-import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -22,7 +21,7 @@ class ConfigProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        ProviderAccess.require(context, ProviderAccess.SCOPE)
+        ProviderAccess.require(context)
         return when (method) {
             METHOD_GET_CONFIG -> readConfig()
             else -> super.call(method, arg, extras)
@@ -31,7 +30,7 @@ class ConfigProvider : ContentProvider() {
 
     private fun readConfig(): Bundle {
         val ctx = context ?: return Bundle()
-        val local = ctx.getSharedPreferences(ConfigManager.PREFS_NAME, Context.MODE_PRIVATE)
+        val local = ConfigManager.getLocalPrefs(ctx)
         return Bundle().apply {
             ConfigManager.ALL_KEYS.forEach { key -> putBoolean(key, local.getBoolean(key, false)) }
         }
