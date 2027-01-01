@@ -71,14 +71,9 @@ Thumbs.db
 *.hprof
 captures/
 
-# Temporary / Extracted dirs
-app/libs/extracted_aar/
-
 # Agent / Workspace rules
 AGENTS.md
 HANDOVER_DOCUMENT.md
 work/
 .codebase-memory/
 /.agents-anywhere/
-docs/2026-11-10_项目改进与扩展方向.md
-docs/更新日志-2.2.2至2.2.2.4.md

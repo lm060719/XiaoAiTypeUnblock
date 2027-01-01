@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -92,13 +91,11 @@ class MainActivity : Activity() {
                 card.addView(divider())
             }
         }
-        val margin = ViewGroup.MarginLayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = if (first) 0 else dp(16)
-        }
-        return LinearLayout(this).apply {
-            addView(card, margin)
-        }
+        card.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = if (first) 0 else dp(16) }
+        return card
     }
 
     private fun switchRow(feature: Feature): View {
