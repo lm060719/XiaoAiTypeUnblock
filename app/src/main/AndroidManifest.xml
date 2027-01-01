@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Added by androidx.core but unused; no other permission is requested. -->
     <permission
         android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         tools:node="remove" />
@@ -10,10 +11,6 @@
         tools:node="remove" />
 
     <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
         <package android:name="com.xiaomi.type" />
     </queries>
 
@@ -55,7 +52,7 @@
             </intent-filter>
         </activity>
 
-        <!-- The launcher icon; the "hide launcher icon" switch disables it. -->
+        <!-- The launcher icon. -->
         <activity-alias
             android:name=".ui.LauncherAlias"
             android:enabled="true"

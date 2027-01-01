@@ -40,9 +40,6 @@ android {
     }
 
     buildTypes {
-        configureEach {
-            buildConfigField("boolean", "INPUT_DIAGNOSTICS", "false")
-        }
         release {
             if (!releaseKeystorePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -70,6 +67,5 @@ dependencies {
     compileOnly(files("libs/libxposed-api-102.0.0.jar"))
     implementation("io.github.libxposed:service:102.0.0")
     implementation("org.luckypray:dexkit:2.3.0")
-    implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
 }
