@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.provider.LogContentProvider
-import io.mo.xatype.util.HookLifetime
 import io.mo.xatype.util.XposedUtils
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -77,7 +76,6 @@ object ConfigManager {
 
     /** 宿主进程启动时读一次；之后重复调用不会重复跨进程。 */
     fun syncFromProvider(context: Context) {
-        if (HookLifetime.retired) return
         val app = context.applicationContext ?: context
         attachedContext = app
         load(app)
@@ -88,7 +86,7 @@ object ConfigManager {
      * 精简后若安装阶段拿不到 Application，缓存会一直为空、开关全部退回默认 off。
      */
     private fun ensureLoaded() {
-        if (HookLifetime.retired || values != null) return
+        if (values != null) return
         val app = attachedContext ?: XposedUtils.currentApplication() ?: return
         attachedContext = app
         load(app)
