@@ -5,13 +5,6 @@ import android.view.View
 import android.widget.FrameLayout
 import java.util.WeakHashMap
 
-/** Kotlin internal service methods use the shorter module name from 0.2.1788. */
-internal fun Class<*>.imeMethod(name: String): java.lang.reflect.Method = try {
-    getMethod("$name\$app_iflytekFullRelease")
-} catch (_: NoSuchMethodException) {
-    getMethod("$name\$app")
-}
-
 enum class TargetGeneration {
     LEGACY,
     V209,

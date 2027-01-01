@@ -2,7 +2,6 @@ package io.mo.xatype.compat
 
 import java.io.File
 import java.lang.reflect.AccessibleObject
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -61,18 +60,12 @@ abstract class SymbolTable(
     private val schema: Int,
     private val scan: (DexKitBridge, ClassLoader) -> FingerprintResult
 ) {
-    /** How the current symbols were obtained, for the status shown to users. */
-    enum class Source { CACHE, SCAN, UNAVAILABLE }
-
     /** Every key the fingerprints produce. */
     abstract val keys: List<String>
 
     @Volatile private var classLoader: ClassLoader? = null
     @Volatile private var symbols: Map<String, List<String>> = emptyMap()
     @Volatile private var activeCache: File? = null
-
-    @Volatile var source: Source = Source.UNAVAILABLE
-        private set
 
     /** Unresolved keys with the reason each fingerprint missed. */
     @Volatile var missing: Map<String, String> = emptyMap()
@@ -106,7 +99,6 @@ abstract class SymbolTable(
             readCache(cacheFile, cacheKey)?.let {
                 symbols = it.resolved
                 missing = it.missing
-                source = Source.CACHE
                 return "fingerprints from cache: ${it.resolved.size} resolved" + describeMissing()
             }
         }
@@ -123,13 +115,11 @@ abstract class SymbolTable(
             // Not cached: a transient failure (e.g. native load) retries next launch.
             symbols = emptyMap()
             missing = keys.associateWith { t.toString() }
-            source = Source.UNAVAILABLE
             cacheFile?.delete()
             return "fingerprint scan unavailable: $t"
         }
         symbols = result.resolved
         missing = result.missing
-        source = Source.SCAN
         // A class-loader/JNI/resource failure is not a stable negative result.
         // Leave no cache behind so the next launch retries it.
         if (cacheKey != null && result.retryable.isEmpty()) writeCache(cacheFile, cacheKey, result)
@@ -147,13 +137,6 @@ abstract class SymbolTable(
     private fun describeMissing(): String =
         if (missing.isEmpty()) "" else "; missing: " + missing.entries.joinToString { "${it.key} (${it.value})" }
 
-    fun has(key: String): Boolean = symbols.containsKey(key)
-
-    fun describe(): Map<String, List<String>> = symbols
-
-    /** Raw entries of a key that stores values other than descriptors. */
-    fun strings(key: String): List<String>? = symbols[key]
-
     fun clazz(key: String): Class<*>? = symbols[key]?.singleOrNull()?.takeIf { "->" !in it && it.startsWith('L') }?.let {
         runCatching { DexClass(it).getInstance(loader()) }.getOrElse { failure ->
             invalidate(key, failure)
@@ -170,11 +153,7 @@ abstract class SymbolTable(
                 .getOrElse { failure -> invalidate(key, failure); null }
         }
 
-    fun field(key: String): Field? = if (symbols[key]?.singleOrNull()?.let { it.startsWith('L') && "->" in it && '(' !in it } == true)
-        first(key) { DexField(it).getFieldInstance(loader()) } else null
-
     private fun loader() = checkNotNull(classLoader)
-    protected fun currentLoader(): ClassLoader? = classLoader
 
     private fun <T : AccessibleObject> first(key: String, block: (String) -> T): T? =
         symbols[key]?.singleOrNull()?.let { descriptor ->

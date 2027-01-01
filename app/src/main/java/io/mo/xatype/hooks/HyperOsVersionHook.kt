@@ -21,11 +21,15 @@ object HyperOsVersionHook {
         hookSystemProperties(module)
 
         val versionGate = HostSymbols.clazz(HostSymbols.OS_VERSION_GATE)
+            ?: if (generation == TargetGeneration.LEGACY) {
+                XposedUtils.findClass("z7.s0", classLoader)
+            } else {
+                null
+            }
         if (versionGate != null) {
-            patchVersionGate(module, versionGate)
-        } else if (generation == TargetGeneration.LEGACY) {
-            XposedUtils.findClass("z7.s0", classLoader)?.let { patchVersionGate(module, it) }
-                ?: XposedUtils.logWarn(module, "[HyperOS Unblock] Class z7.s0 not found")
+            // 这里的静态标志在进程内只读一次，所以复位必须等配置真正加载完成之后再执行：
+            // 安装在 Application 创建之前，此刻读开关只会拿到默认的 off，之后也不会再跑一次。
+            ConfigManager.onLoaded { patchVersionGate(module, versionGate) }
         } else {
             XposedUtils.log(
                 module,

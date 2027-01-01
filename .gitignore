@@ -10,10 +10,6 @@
 # Java class files
 *.class
 
-# Python verification-tool caches
-__pycache__/
-*.pyc
-
 # Generated files
 bin/
 gen/
