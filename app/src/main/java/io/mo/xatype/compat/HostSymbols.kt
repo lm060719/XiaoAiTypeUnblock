@@ -4,9 +4,9 @@ package io.mo.xatype.compat
  * Members of the input method (com.xiaomi.type) that the six retained purify
  * hooks need, located by [HostFingerprints].
  *
- * The schema number is bumped past the keyboard-era value (27) so a symbol
- * cache written by an earlier build is discarded instead of being validated
- * against keys that no longer exist.
+ * The schema number must be bumped whenever a fingerprint changes, so a cache
+ * written by an earlier build is rescanned instead of being validated against
+ * keys that no longer exist.
  */
 object HostSymbols : SymbolTable(28, HostFingerprints::resolve) {
     const val AI_SAFETY_PARSERS = "aiSafety.parsers"

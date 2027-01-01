@@ -86,6 +86,9 @@ object ConfigManager {
      */
     private fun ensureLoaded() {
         if (values != null) return
+        // 这行会从每一次 SystemProperties 读取上走到。读不到设置时提前返回，
+        // 避免在失败窗口内反复做 ActivityThread 反射。
+        if (SystemClock.elapsedRealtime() < retryAfter) return
         val app = attachedContext ?: XposedUtils.currentApplication() ?: return
         attachedContext = app
         load(app)
