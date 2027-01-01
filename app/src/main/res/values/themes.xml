@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Platform.Theme.XiaoAiTypeUnblock" parent="Theme.AppCompat.DayNight.NoActionBar" />
+    <!-- Platform theme only: the settings screen uses plain Activity and platform widgets,
+         and every colour comes from res/values/colors.xml, so nothing here needs AppCompat. -->
+    <style name="Platform.Theme.XiaoAiTypeUnblock" parent="android:Theme.Material.Light.NoActionBar" />
 
     <style name="Theme.XiaoAiTypeUnblock" parent="Platform.Theme.XiaoAiTypeUnblock">
-        <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryDark">@color/primary_variant</item>
-        <item name="colorAccent">@color/primary</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
