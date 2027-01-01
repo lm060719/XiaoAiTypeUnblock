@@ -11,15 +11,4 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
-    <style name="Theme.XiaoAiTypeUnblock.Sheet" parent="Theme.AppCompat.DayNight.Dialog">
-        <item name="android:windowIsFloating">false</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">true</item>
-    </style>
-
-    <!-- The window and its dim only fade; the sheet itself slides on a spring. -->
-    <style name="Animation.XiaoAiTypeUnblock.Sheet" parent="">
-        <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
-        <item name="android:windowExitAnimation">@android:anim/fade_out</item>
-    </style>
 </resources>
