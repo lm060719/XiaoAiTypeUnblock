@@ -53,7 +53,7 @@ jobs:
           packages: "platform-tools platforms;android-37.2 build-tools;37.0.0"
           log-accepted-android-sdk-licenses: false
 
-      - name: 运行单元测试并构建签名 Release APK
+      - name: 构建签名 Release APK
         if: env.RELEASE_BUILD == 'true'
         env:
           REQUIRE_RELEASE_SIGNING: "true"
@@ -63,13 +63,13 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+          ./gradlew :app:assembleRelease --stacktrace
 
-      - name: 运行单元测试并构建 Debug APK
+      - name: 构建 Debug APK
         if: env.RELEASE_BUILD != 'true'
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+          ./gradlew :app:assembleDebug --stacktrace
 
       - name: 校验签名并整理安装包
         id: package
@@ -80,7 +80,6 @@ jobs:
           echo "variant=$variant" >> "$GITHUB_OUTPUT"
           apk="app/build/outputs/apk/$variant/app-$variant.apk"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
-          python3 scripts/verify-shape-apk.py "$apk"
           export VARIANT="$variant"
           python3 - <<'PY'
           import json

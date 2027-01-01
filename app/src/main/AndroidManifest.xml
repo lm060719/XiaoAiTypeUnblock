@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Miuix skips its RuntimeShader backdrop below API 33. -->
-    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 
-    <!-- Added by androidx.core but unused. Without requested permissions,
-         Android 10+ adds no app-info icon once the launcher alias is hidden. -->
     <permission
         android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         tools:node="remove" />
@@ -13,28 +9,13 @@
         android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         tools:node="remove" />
 
-    <!-- Downloads the online word list and module updates from GitHub Releases. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Hands a downloaded module update to the system installer, only when the user asks. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.xiaomi.type" />
-        <package android:name="com.tencent.wetype" />
-        <package android:name="com.sohu.inputmethod.sogou" />
-        <package android:name="com.sohu.inputmethod.sogou.xiaomi" />
-        <package android:name="com.bytedance.android.doubaoime" />
-        <package android:name="com.baidu.input" />
-        <package android:name="com.baidu.input_mi" />
-        <package android:name="com.iflytek.inputmethod.miui" />
-        <package android:name="com.xinshuru.inputmethod" />
         <package android:name="com.miui.phrase" />
-        <!-- Provider callers are checked by package; SystemUI reads settings too. -->
         <package android:name="com.android.systemui" />
     </queries>
 
@@ -76,40 +57,6 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.KeyboardCategoryActivity" android:exported="false" />
-        <activity android:name=".ui.ManagerThemeActivity" android:exported="false" />
-        <activity android:name=".ui.LanguageActivity" android:exported="false" />
-        <activity android:name=".ui.ShapeInputActivity" android:exported="false" />
-        <activity android:name=".ui.Keyboard18Activity" android:exported="false" />
-        <activity android:name=".ui.OnlineDictActivity" android:exported="false" />
-        <activity android:name=".ui.DictionaryMigrationActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ui.PersonalDictionaryActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ui.ShortcutKeysActivity" android:exported="false" />
-        <activity android:name=".ui.KeyboardPositionsActivity" android:exported="false" />
-        <activity android:name=".ui.KeycapEditorActivity" android:exported="false" />
-        <activity android:name=".ui.ThemeStoreActivity" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="xiaoai-theme" android:host="install" />
-            </intent-filter>
-        </activity>
-        <!-- Root runs the capture, so no foreground service or permission is needed. -->
-        <activity android:name=".diagnostics.DiagnosticsActivity" android:exported="false" />
-
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.diagnostics.files"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/diagnostic_paths" />
-        </provider>
-
         <!-- The launcher icon; the "hide launcher icon" switch disables it. -->
         <activity-alias
             android:name=".ui.LauncherAlias"
@@ -126,24 +73,6 @@
         <provider
             android:name=".provider.LogContentProvider"
             android:authorities="io.mo.xatype.logprovider"
-            android:exported="true" />
-
-        <provider
-            android:name=".provider.ShapeContentProvider"
-            android:authorities="io.mo.xatype.shapeprovider"
-            android:directBootAware="true"
-            android:exported="true" />
-
-        <provider
-            android:name=".provider.OnlineDictContentProvider"
-            android:authorities="io.mo.xatype.dictprovider"
-            android:directBootAware="true"
-            android:exported="true" />
-
-        <provider
-            android:name=".provider.Keyboard18ContentProvider"
-            android:authorities="io.mo.xatype.keyboard18provider"
-            android:directBootAware="true"
             android:exported="true" />
 
     </application>

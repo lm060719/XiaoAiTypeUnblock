@@ -1,42 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="settings_row_padding">16dp</dimen>
-    <dimen name="settings_touch_height">48dp</dimen>
-    <dimen name="migration_source_column_min_width">156dp</dimen>
-    <dimen name="migration_target_column_min_width">104dp</dimen>
-    <dimen name="settings_trailing_width">56dp</dimen>
-    <dimen name="settings_chevron_width">24dp</dimen>
-    <dimen name="settings_value_width">120dp</dimen>
-    <dimen name="appearance_swatch_size">18dp</dimen>
-    <dimen name="settings_title_size">15sp</dimen>
-    <dimen name="settings_description_size">13sp</dimen>
-    <dimen name="settings_chord_preview_size">18sp</dimen>
-    <dimen name="settings_divider_height">1dp</dimen>
-    <dimen name="key_positions_selected_stroke">2dp</dimen>
-    <dimen name="key_positions_hinted_height">64dp</dimen>
-    <dimen name="keycap_edit_preview_height">112dp</dimen>
-    <dimen name="keycap_edit_preview_width">192dp</dimen>
-    <dimen name="keycap_edit_handle_radius">5dp</dimen>
-    <dimen name="keycap_color_wheel_size">172dp</dimen>
-
-    <!-- Spacing on a 4dp grid -->
-    <dimen name="space_xs">4dp</dimen>
-    <dimen name="space_sm">8dp</dimen>
-    <dimen name="space_md">12dp</dimen>
-    <dimen name="space_lg">16dp</dimen>
-    <dimen name="space_xl">24dp</dimen>
-
-    <dimen name="radius_sm">8dp</dimen>
-    <dimen name="radius_md">16dp</dimen>
     <dimen name="radius_card">20dp</dimen>
-    <dimen name="radius_lg">28dp</dimen>
-
-    <dimen name="nav_min_height">60dp</dimen>
-    <dimen name="nav_icon_size">22dp</dimen>
-    <dimen name="nav_label_size">12sp</dimen>
-    <dimen name="nav_indicator_width">20dp</dimen>
-    <dimen name="nav_indicator_height">3dp</dimen>
-    <dimen name="icon_tile">40dp</dimen>
-    <dimen name="floating_margin">12dp</dimen>
-    <dimen name="editor_dialog_width">520dp</dimen>
 </resources>
