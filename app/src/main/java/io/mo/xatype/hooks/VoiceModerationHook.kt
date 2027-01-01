@@ -42,9 +42,6 @@ object VoiceModerationHook {
 
                 val code = chain.getArg(if (resourceLookup) 0 else 2) as? String
                 if ("CONTENT_MODERATION" == code) {
-                    XposedUtils.logDebug(module) {
-                        "[Voice Moderation] Suppressed CONTENT_MODERATION notice"
-                    }
                     null
                 } else {
                     chain.proceed()
@@ -104,10 +101,6 @@ object VoiceModerationHook {
                     (chain.getArg(0) as? Number)?.toInt() ?: 0
 
                 if (errorCode == 30002) {
-                    XposedUtils.logDebug(module) {
-                        "[Voice Moderation] Intercepted error 30002 " +
-                            "in $label()"
-                    }
                     chain.proceed(chain.args.toTypedArray().apply { this[0] = -1 })
                 } else {
                     chain.proceed()
@@ -160,10 +153,6 @@ object VoiceModerationHook {
                 val code = if (argument is Bundle) argument.getInt("code", -1)
                     else argument?.let { intField?.getInt(it) }
                 if (code == 30002) {
-                    XposedUtils.logDebug(module) {
-                        "[Voice Moderation] Suppressed ASR error " +
-                            "30002 callback in $label()"
-                    }
                     return@intercept null
                 }
 

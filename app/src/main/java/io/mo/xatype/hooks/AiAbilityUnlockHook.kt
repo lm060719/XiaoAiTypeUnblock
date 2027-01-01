@@ -25,9 +25,9 @@ import io.mo.xatype.util.XposedUtils
  * forcing them true lifts the keyboard-side gate for abilities the service reported as
  * unsupported/unavailable on this device.
  *
- * Caveat (surfaced in the verbose log): this only makes the keyboard *attempt* execution.
- * The actual run is another IPC to aiservice; abilities that genuinely need a model the
- * service will not provision on this hardware can still fail downstream with an error code.
+ * Caveat: this only makes the keyboard *attempt* execution. The actual run is another IPC to
+ * aiservice; abilities that genuinely need a model the service will not provision on this
+ * hardware can still fail downstream with an error code.
  */
 object AiAbilityUnlockHook {
 
@@ -54,10 +54,6 @@ object AiAbilityUnlockHook {
                     val original = chain.proceed()
                     if (original == true) return@intercept true
 
-                    XposedUtils.logDebug(module) {
-                        "[AI Ability] AIDetail.$methodName() ${describe(chain.thisObject)} " +
-                            "false -> true (keyboard gate lifted; execution still depends on AI service)"
-                    }
                     true
                 }
                 installed++
@@ -70,13 +66,5 @@ object AiAbilityUnlockHook {
         if (installed == 0) {
             XposedUtils.logWarn(module, "[AI Ability] No AIDetail gate methods hooked")
         }
-    }
-
-    /** Best-effort label (ability api + response code) for diagnostics; never throws. */
-    private fun describe(detail: Any?): String {
-        if (detail == null) return "[api=?]"
-        val api = runCatching { XposedUtils.getObjectField(detail, "api") }.getOrNull()
-        val code = runCatching { XposedUtils.getObjectField(detail, "code") }.getOrNull()
-        return "[api=$api code=$code]"
     }
 }

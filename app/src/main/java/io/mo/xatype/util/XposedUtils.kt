@@ -4,7 +4,6 @@ import android.app.Application
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.BuildConfig
-import io.mo.xatype.config.ConfigManager
 import java.io.File
 import java.lang.reflect.Method
 
@@ -18,16 +17,6 @@ object XposedUtils {
     fun log(module: XposedInterface, msg: String) {
         module.log(Log.INFO, TAG, msg)
         Log.i(TAG, msg)
-    }
-
-    /** Only with the verbose-log switch on; [msg] is not built otherwise, so hot paths stay cheap. */
-    inline fun logDebug(module: XposedInterface, msg: () -> String) {
-        if (ConfigManager.isVerboseLogEnabled()) logDebug(module, msg())
-    }
-
-    @PublishedApi internal fun logDebug(module: XposedInterface, msg: String) {
-        module.log(Log.DEBUG, TAG, msg)
-        Log.d(TAG, msg)
     }
 
     fun logWarn(module: XposedInterface, msg: String) {
@@ -67,21 +56,5 @@ object XposedUtils {
         } catch (t: Throwable) {
             null
         }
-    }
-
-    fun getObjectField(obj: Any, fieldName: String): Any? {
-        var currentClass: Class<*>? = obj.javaClass
-        while (currentClass != null && currentClass != Any::class.java) {
-            try {
-                val field = currentClass.getDeclaredField(fieldName)
-                field.isAccessible = true
-                return field.get(obj)
-            } catch (_: NoSuchFieldException) {
-                currentClass = currentClass.superclass
-            } catch (t: Throwable) {
-                return null
-            }
-        }
-        return null
     }
 }

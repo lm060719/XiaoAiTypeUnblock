@@ -27,7 +27,7 @@ import java.io.File
  *  - CloudBlacklistHook    拦截云端黑名单下发
  *  - TelemetryBlockHook    拦截小米遥测与埋点
  *
- * 剪贴板、键盘、外观、词库、诊断等相关 Hook 不再装载。
+ * 剪贴板、键盘、外观、词库等相关 Hook 不再装载。
  */
 class XiaoAiTypeModule : XposedModule() {
 
