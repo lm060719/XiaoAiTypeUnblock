@@ -55,8 +55,8 @@ object TargetCompatibility {
                 .filter { it.parameterCount == 0 }.map { it.name }.toSet()
         }.getOrDefault(emptySet())
         val generation = serviceGeneration(methods) ?: when {
-            matchesModernStructure(classLoader, "hb.n0", "ta.j") -> TargetGeneration.V21571
-            matchesModernStructure(classLoader, "fb.h0", "ra.j") -> TargetGeneration.V21448
+            matchesModernStructure(classLoader, "hb.n0") -> TargetGeneration.V21571
+            matchesModernStructure(classLoader, "fb.h0") -> TargetGeneration.V21448
             matchesV21053Structure(classLoader) -> TargetGeneration.V21053
             matchesV209Structure(classLoader) -> TargetGeneration.V209
             matchesLegacyStructure(classLoader) -> TargetGeneration.LEGACY
@@ -95,7 +95,7 @@ object TargetCompatibility {
         }
     }
 
-    // These service getters survive R8 renaming of the helper, palette and renderer.
+    // These service getter names survive R8 renaming of the classes they return.
     internal fun serviceGeneration(methods: Set<String>): TargetGeneration? {
         val names = methods.map { it.substringBefore('$') }.toSet()
         val shortGetters = listOf("getServiceScope", "getCandidateManager", "getDecodingInfo", "getSmartReplyInputHost")
@@ -118,24 +118,21 @@ object TargetCompatibility {
         }
     }
 
-    private fun matchesModernStructure(classLoader: ClassLoader, helperName: String, paletteName: String): Boolean {
+    /** Version-discriminating method set of the service helper; no palette / renderer shape. */
+    private fun matchesModernStructure(classLoader: ClassLoader, helperName: String): Boolean {
         val service = XposedUtils.findClass("com.mi.ime.MiInputMethodService", classLoader) ?: return false
         val helper = XposedUtils.findClass(helperName, classLoader) ?: return false
-        val palette = XposedUtils.findClass(paletteName, classLoader) ?: return false
         if (runCatching { service.getDeclaredField("hyperMaterialHelper").type }.getOrNull() != helper) return false
         return hasMethod(helper, "a", java.lang.Boolean.TYPE, View::class.java) &&
             hasMethod(helper, "f", java.lang.Boolean.TYPE,
                 java.lang.Boolean.TYPE, FrameLayout::class.java, Integer.TYPE) &&
             helper.declaredFields.any { it.type == service } &&
-            helper.declaredFields.any { it.type == View::class.java } &&
-            palette.declaredFields.count { it.type == java.lang.Long.TYPE } >= 30
+            helper.declaredFields.any { it.type == View::class.java }
     }
 
     private fun matchesV21053Structure(classLoader: ClassLoader): Boolean {
         val service = XposedUtils.findClass("com.mi.ime.MiInputMethodService", classLoader) ?: return false
         val helper = XposedUtils.findClass("ab.i0", classLoader) ?: return false
-        val palette = XposedUtils.findClass("ma.k", classLoader) ?: return false
-        val factory = XposedUtils.findClass("ma.v", classLoader) ?: return false
         if (runCatching { service.getDeclaredField("hyperMaterialHelper").type }.getOrNull() != helper) {
             return false
         }
@@ -147,11 +144,7 @@ object TargetCompatibility {
             hasMethod(helper, "f", java.lang.Boolean.TYPE,
                 java.lang.Boolean.TYPE, FrameLayout::class.java, Integer.TYPE) &&
             helper.declaredFields.any { it.name == "a" && it.type == service } &&
-            helper.declaredFields.any { it.name == "i" && it.type == View::class.java } &&
-            palette.declaredFields.count { it.type == java.lang.Long.TYPE } == 40 &&
-            factory.declaredMethods.any {
-                it.name == "z" && it.parameterTypes.size == 1 && it.returnType == palette
-            }
+            helper.declaredFields.any { it.name == "i" && it.type == View::class.java }
     }
 
     private fun matchesV209Structure(classLoader: ClassLoader): Boolean {
@@ -162,27 +155,12 @@ object TargetCompatibility {
         if (helperField.type.name != "bb.b0") return false
 
         val helperClass = XposedUtils.findClass("bb.b0", classLoader) ?: return false
-        val clipboardClass = XposedUtils.findClass("bb.u", classLoader) ?: return false
-        val paletteClass = XposedUtils.findClass("na.j", classLoader) ?: return false
 
-        val helperMatches =
-            hasMethod(helperClass, "b", java.lang.Boolean.TYPE, View::class.java) &&
-                hasMethod(helperClass, "g", java.lang.Boolean.TYPE) &&
-                helperClass.declaredFields.any {
-                    it.name == "a" && it.type.name == "com.mi.ime.MiInputMethodService"
-                }
-
-        val clipboardMatches =
-            clipboardClass.declaredFields.any {
-                it.type.name == "android.content.ClipboardManager"
+        return hasMethod(helperClass, "b", java.lang.Boolean.TYPE, View::class.java) &&
+            hasMethod(helperClass, "g", java.lang.Boolean.TYPE) &&
+            helperClass.declaredFields.any {
+                it.name == "a" && it.type.name == "com.mi.ime.MiInputMethodService"
             }
-
-        val paletteMatches =
-            paletteClass.declaredFields.count {
-                it.type == Long::class.javaPrimitiveType
-            } >= 30
-
-        return helperMatches && clipboardMatches && paletteMatches
     }
 
     private fun matchesLegacyStructure(classLoader: ClassLoader): Boolean {
