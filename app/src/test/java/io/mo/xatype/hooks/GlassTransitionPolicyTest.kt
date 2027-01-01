@@ -34,4 +34,35 @@ class GlassTransitionPolicyTest {
         assertFalse(GlassTransitionPolicy.usesCompositor(false, 0, 42, 20))
         assertFalse(GlassTransitionPolicy.usesCompositor(true, 0, 42, 0))
     }
+
+    @Test fun floatingPopupNeverPreservesGlassTeardownOnHide() {
+        assertFalse(GlassTransitionPolicy.preserveOnHide(
+            styleEnabled = true, backgroundType = 0, hasArtwork = false,
+            popupMaterial = true, usesCompositor = true, compositorRetained = false
+        ))
+        assertFalse(GlassTransitionPolicy.preserveOnHide(
+            styleEnabled = true, backgroundType = 0, hasArtwork = false,
+            popupMaterial = true, usesCompositor = false, compositorRetained = false
+        ))
+        assertFalse(GlassTransitionPolicy.preserveOnHide(
+            styleEnabled = true, backgroundType = 0, hasArtwork = false,
+            popupMaterial = false, usesCompositor = true, compositorRetained = false
+        ))
+        assertTrue(GlassTransitionPolicy.preserveOnHide(
+            styleEnabled = true, backgroundType = 0, hasArtwork = false,
+            popupMaterial = false, usesCompositor = true, compositorRetained = true
+        ))
+        assertTrue(GlassTransitionPolicy.preserveOnHide(
+            styleEnabled = true, backgroundType = 0, hasArtwork = false,
+            popupMaterial = false, usesCompositor = false, compositorRetained = false
+        ))
+    }
+
+    @Test fun hiddenOrDetachedWindowSkipsDeferredMaterialRefresh() {
+        assertFalse(GlassTransitionPolicy.shouldRefreshMaterial(windowHidden = true, attached = true, inputViewShown = false))
+        assertFalse(GlassTransitionPolicy.shouldRefreshMaterial(windowHidden = true, attached = false, inputViewShown = false))
+        assertFalse(GlassTransitionPolicy.shouldRefreshMaterial(windowHidden = false, attached = false, inputViewShown = false))
+        assertTrue(GlassTransitionPolicy.shouldRefreshMaterial(windowHidden = false, attached = true, inputViewShown = false))
+        assertTrue(GlassTransitionPolicy.shouldRefreshMaterial(windowHidden = false, attached = false, inputViewShown = true))
+    }
 }

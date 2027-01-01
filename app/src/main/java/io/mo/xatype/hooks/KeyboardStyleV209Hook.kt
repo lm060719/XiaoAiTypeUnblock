@@ -56,6 +56,7 @@ object KeyboardStyleV209Hook
     private val popupMaterialListeners = WeakHashMap<View, View.OnAttachStateChangeListener>()
     private val clipboardDetachListeners = WeakHashMap<View, View.OnAttachStateChangeListener>()
     private val pendingMaterialSize = WeakHashMap<View, ViewTreeObserver.OnPreDrawListener>()
+    private val hiddenServices = WeakHashMap<android.inputmethodservice.InputMethodService, Boolean>()
     // Materials painted with a custom color or image background.
     private val customBackgroundMaterials = WeakHashMap<View, Boolean>()
 
@@ -123,6 +124,7 @@ object KeyboardStyleV209Hook
                 view.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
             }
             pendingMaterialSize.clear()
+            hiddenServices.clear()
             KeyboardPaletteState.onMinimalChanged = null
             updateMinimalBackdrop(null)
             clipboardAppliedBackgrounds.keys.toList().forEach(::clearClipboardBackground)
@@ -205,6 +207,7 @@ object KeyboardStyleV209Hook
             module.hook(method).intercept { chain ->
                 hiddenGlassRetention.release()
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
+                if (service != null) hiddenServices.remove(service)
                 service?.let(::resolveDockedRadius)
                 service?.let(ConfigManager::syncFromProvider)
                 if (service != null) KeyboardPaletteState.sync()
@@ -227,6 +230,7 @@ object KeyboardStyleV209Hook
             module.hook(method).intercept { chain ->
                 hiddenGlassRetention.release()
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
+                if (service != null) hiddenServices.remove(service)
                 service?.let(ConfigManager::syncFromProvider)
                 if (service != null) KeyboardPaletteState.sync()
                 val result = chain.proceed()
@@ -247,26 +251,40 @@ object KeyboardStyleV209Hook
         XposedUtils.findMethodExact(serviceClass, "onWindowHidden")?.let { method ->
             module.hook(method).intercept { chain ->
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
+                if (service != null) hiddenServices[service] = true
+                cancelPendingMaterialSizes()
                 service?.let(ConfigManager::syncFromProvider)
 
-                val preserve = ConfigManager.isStyleEnabled() && ConfigManager.getBgType() == 0 &&
-                    KeyboardThemeRuntime.artwork() == null
+                val helper = service?.let { XposedUtils.getObjectField(it, "hyperMaterialHelper") }
+                val material = helper?.let {
+                    XposedUtils.getObjectField(it, profile.helperMaterialField) as? View
+                }
+                val popupMaterial = service != null && material != null && isPopupMaterial(service, material)
+                val usesCompositor = usesKeyboardCompositorGlass()
 
                 // 0.2.1363 posts f()/p()/q(false) 48 ms after onWindowHidden.
                 // The ThreadLocal below expires before that callback runs. Retain
                 // only the attached, compositor-owned main material across calls.
                 hiddenGlassRetention.release()
-                if (service != null && usesKeyboardCompositorGlass()) {
-                    val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper")
-                    val material = helper?.let {
-                        XposedUtils.getObjectField(it, profile.helperMaterialField) as? View
-                    }
-                    if (helper != null && material != null && material.isAttachedToWindow &&
-                        compositorGlass.owns(material) && !isPopupMaterial(service, material)) {
-                        hiddenGlassRetention.retain(helper, material)
-                        XposedUtils.logDebug(module) { "[AppearanceDiag] retaining docked glass after hide" }
-                    }
+                var retained = false
+                if (service != null && usesCompositor && helper != null && material != null &&
+                    material.isAttachedToWindow && compositorGlass.owns(material) && !popupMaterial) {
+                    hiddenGlassRetention.retain(helper, material)
+                    retained = true
+                    XposedUtils.logDebug(module) { "[AppearanceDiag] retaining docked glass after hide" }
                 }
+                if (popupMaterial) {
+                    floatingGlass.remove()
+                }
+
+                val preserve = GlassTransitionPolicy.preserveOnHide(
+                    styleEnabled = ConfigManager.isStyleEnabled(),
+                    backgroundType = ConfigManager.getBgType(),
+                    hasArtwork = KeyboardThemeRuntime.artwork() != null,
+                    popupMaterial = popupMaterial,
+                    usesCompositor = usesCompositor,
+                    compositorRetained = retained
+                )
 
                 if (preserve)
                 {
@@ -291,6 +309,8 @@ object KeyboardStyleV209Hook
         // before reaching InputMethodService.onDestroy.
         XposedUtils.findMethodExact(serviceClass, "onDestroy")?.let { method ->
             module.hook(method).intercept { chain ->
+                (chain.thisObject as? android.inputmethodservice.InputMethodService)?.let(hiddenServices::remove)
+                cancelPendingMaterialSizes()
                 hiddenGlassRetention.release()
                 chain.proceed()
             }
@@ -1907,6 +1927,16 @@ object KeyboardStyleV209Hook
         floatingGlass.remove()
     }
 
+    private fun cancelPendingMaterialSizes() {
+        pendingMaterialSize.toList().forEach { (view, listener) ->
+            view.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+        }
+        pendingMaterialSize.clear()
+    }
+
+    private fun isWindowHidden(service: android.inputmethodservice.InputMethodService): Boolean =
+        hiddenServices[service] == true
+
     private fun isPopupMaterial(service: android.inputmethodservice.InputMethodService, material: View): Boolean =
         material.rootView !== service.window?.window?.decorView
 
@@ -1938,24 +1968,26 @@ object KeyboardStyleV209Hook
         helper: Any,
         material: View,
         syncWithDraw: Boolean = false
-    ) {
+    ): Boolean {
         if (!usesKeyboardCompositorGlass()) {
             removeKeyboardGlass()
-            return
+            return false
         }
         if (material.width <= 0 || material.height <= 0 || !material.isAttachedToWindow) {
-            awaitMaterialSize(module, service, helper, material)
-            return
+            if (!isWindowHidden(service)) awaitMaterialSize(module, service, helper, material)
+            return false
         }
         val popup = isPopupMaterial(service, material)
         val surface = if (popup) floatingGlass else compositorGlass
-        if (surface.ensure(module, service, material, syncWithDraw)) {
+        val ensured = surface.ensure(module, service, material, syncWithDraw)
+        if (ensured) {
             if (popup) compositorGlass.remove() else floatingGlass.remove()
             // Clear both pass-window blur and the inner-shadow shader only
             // after the replacement is ready; retain native rendering on failure.
             invokeHelper(helper, profile.materialCleanupMethod)
         }
         if (popup) AppearanceDiagnostics.record(module, service, "floating-keyboard", material, surface.owns(material))
+        return ensured
     }
 
     // After a cold start the Compose material is still 0px tall at showWindow
@@ -1971,6 +2003,11 @@ object KeyboardStyleV209Hook
         val observer = material.viewTreeObserver
         val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
+                if (isWindowHidden(service)) {
+                    pendingMaterialSize.remove(material)
+                    material.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+                    return true
+                }
                 val current = XposedUtils.getObjectField(helper, profile.helperMaterialField) === material
                 if (current && (material.width <= 0 || material.height <= 0 || !material.isAttachedToWindow)) {
                     return true
@@ -1993,8 +2030,12 @@ object KeyboardStyleV209Hook
         ).forEach { method ->
             module.hook(method).intercept { chain ->
                 val service = chain.thisObject as? android.inputmethodservice.InputMethodService
-                if (method.name == "showWindow") hiddenGlassRetention.release()
-                fun prepare() {
+                val isShow = method.name == "showWindow"
+                if (isShow) {
+                    hiddenGlassRetention.release()
+                    if (service != null) hiddenServices.remove(service)
+                }
+                fun prepare(hiding: Boolean) {
                     if (service == null) return
                     ConfigManager.syncFromProvider(service)
                     if (!ConfigManager.isStyleEnabled()) {
@@ -2005,12 +2046,16 @@ object KeyboardStyleV209Hook
                     applyWindowStyle(service)
                     val helper = XposedUtils.getObjectField(service, "hyperMaterialHelper") ?: return
                     val material = XposedUtils.getObjectField(helper, profile.helperMaterialField) as? View ?: return
+                    if (hiding && isPopupMaterial(service, material)) {
+                        floatingGlass.remove()
+                        return
+                    }
                     useCompositorGlass(module, service, helper, material)
                 }
                 // Insets animation is submitted before onWindowShown/Hidden.
-                prepare()
+                prepare(hiding = !isShow)
                 val result = chain.proceed()
-                prepare()
+                if (isShow) prepare(hiding = false)
                 result
             }
         }
@@ -2122,6 +2167,9 @@ object KeyboardStyleV209Hook
             return
         }
         if (!ConfigManager.isStyleEnabled() || XposedUtils.getObjectField(helper, profile.helperMaterialField) !== material) return
+        if (!GlassTransitionPolicy.shouldRefreshMaterial(
+                isWindowHidden(service), material.isAttachedToWindow, service.isInputViewShown
+            )) return
         try
         {
             if (isPopupMaterial(service, material)) watchPopupMaterial(module, service, helper, material)
@@ -2148,7 +2196,10 @@ object KeyboardStyleV209Hook
                     // The complete tint lives in foreground, alongside the rim.
                     material.background = null
                     material.alpha = 1f
-                    invokeHelper(helper, profile.helperApplyMethod, material)
+                    if (!usesKeyboardCompositorGlass() || !ownsKeyboardGlass(material) ||
+                        !useCompositorGlass(module, service, helper, material)) {
+                        invokeHelper(helper, profile.helperApplyMethod, material)
+                    }
                 }
 
                 1 ->
