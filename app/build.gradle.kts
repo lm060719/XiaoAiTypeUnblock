@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.android")
 }
 
 val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
@@ -59,7 +59,6 @@ android {
     }
     buildFeatures {
         buildConfig = true
-        compose = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
