@@ -15,16 +15,13 @@ object AiSafetyHook {
         Pattern.CASE_INSENSITIVE
     )
 
-    fun sanitizeJson(input: String?): String? {
-        if (!ConfigManager.isAiSafetyEnabled()) return input
-        if (input == null || !input.contains("safety_blocked")) return input
-
-        val matcher = SAFETY_BLOCKED_PATTERN.matcher(input)
-        if (matcher.find()) {
-            return matcher.replaceAll("\"safety_blocked\": false")
-        }
-
-        return input
+    /**
+     * Returns [input] with every `safety_blocked` flag forced to false, or [input] itself when
+     * there is none. The pattern is case-insensitive, so no pre-filter on the raw string is used:
+     * a case-sensitive check would skip payloads such as `"SAFETY_BLOCKED":true`.
+     */
+    private fun sanitizeJson(input: String?): String? = input?.let {
+        SAFETY_BLOCKED_PATTERN.matcher(it).replaceAll("\"safety_blocked\": false")
     }
 
     fun install(module: XposedInterface, classLoader: ClassLoader) {
