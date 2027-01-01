@@ -1,6 +1,5 @@
 package io.mo.xatype
 
-import android.app.Application
 import android.os.Build
 import androidx.annotation.RequiresApi
 import io.github.libxposed.api.XposedModule
@@ -15,7 +14,6 @@ import io.mo.xatype.hooks.HyperOsVersionHook
 import io.mo.xatype.hooks.TelemetryBlockHook
 import io.mo.xatype.hooks.VoiceModerationHook
 import io.mo.xatype.util.XposedUtils
-import io.mo.xatype.util.HookLifetime
 import java.io.File
 
 /**
@@ -41,9 +39,7 @@ class XiaoAiTypeModule : XposedModule() {
         val apk: String,
         val dataDir: String,
         val first: Boolean
-    ) {
-        fun snapshot(): Array<Any> = arrayOf(name, loader, apk, dataDir, first)
-    }
+    )
 
     companion object {
         const val TARGET_PACKAGE = "com.xiaomi.type"
@@ -60,43 +56,15 @@ class XiaoAiTypeModule : XposedModule() {
 
     @Synchronized
     private fun registerPackage(param: XposedModuleInterface.PackageLoadedParam, loader: ClassLoader) {
-        if (HookLifetime.retired) return
         if (param.packageName != TARGET_PACKAGE) return
         val loaded = LoadedPackage(param.packageName, loader, param.applicationInfo.sourceDir,
             param.applicationInfo.deviceProtectedDataDir, param.isFirstPackage)
         if (packages.putIfAbsent(loaded.name to loaded.loader, loaded) == null) install(loaded)
     }
 
-    override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
-        val state = synchronized(this) {
-            packages.values.map(LoadedPackage::snapshot).toTypedArray()
-        }
-        param.setSavedInstanceState(state)
-        return HookLifetime.retire()
-    }
-
-    @Synchronized
-    override fun onHotReloaded(param: XposedModuleInterface.HotReloadedParam) {
-        val state = param.savedInstanceState as Array<*>
-        val application = XposedUtils.currentApplication()
-        if (application != null && packages.isEmpty()) {
-            ConfigManager.init(this)
-            ConfigManager.syncFromProvider(application)
-        }
-        for (snapshot in state[0] as Array<*>) {
-            val entry = snapshot as Array<*>
-            val loaded = LoadedPackage(entry[0] as String, entry[1] as ClassLoader,
-                entry[2] as String, entry[3] as String, entry[4] as Boolean)
-            packages[loaded.name to loaded.loader] = loaded
-            install(loaded, application)
-        }
-        param.oldHookHandles.forEach { it.unhook() }
-        XposedUtils.log(this, "Hot reload complete: ${BuildConfig.VERSION_NAME} in ${param.processName}")
-    }
-
-    private fun install(loaded: LoadedPackage, application: Application? = null) {
+    private fun install(loaded: LoadedPackage) {
         ConfigManager.init(this)
-        val app = application ?: XposedUtils.currentApplication()
+        val app = XposedUtils.currentApplication()
         if (app != null) {
             try {
                 ConfigManager.syncFromProvider(app)
