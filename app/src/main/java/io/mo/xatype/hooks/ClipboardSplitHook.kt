@@ -164,12 +164,12 @@ internal object ClipboardSplitHook {
                 val entry = (list.invoke(instance) as? List<*>)?.getOrNull(chain.getArg(1) as Int)
                 val popup = XposedUtils.getObjectField(instance, "mItemClickListener") as? PopupWindow
                 val service = XposedUtils.getObjectField(instance, "mInputMethodService") as? InputMethodService
-                if (entry != null && service != null) {
-                    runCatching { ClipboardSources.bind(module, service, holderInstance, entry) }
-                }
                 if (compactAdapters.getOrPut(instance) { ConfigManager.isClipboardCompactEnabled() }) {
                     runCatching { compactCard(card, holderInstance) }
                         .onFailure { XposedUtils.logWarn(module, "[Clipboard] Compact layout unavailable") }
+                }
+                if (entry != null && service != null) {
+                    runCatching { ClipboardSources.bind(module, service, holderInstance, entry) }
                 }
                 val entryType = entry?.let { type.invoke(it) as Int }
                 val canAdd = entry != null && entryType in textEntryTypes &&

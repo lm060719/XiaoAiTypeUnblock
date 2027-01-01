@@ -680,10 +680,8 @@ internal class ClipboardSearchPanel private constructor(
             background = cardBackground()
             val inset = dp(if (compact) 3 else 9)
             setPadding(dp(12), inset, dp(12), inset)
-            if (compact) {
-                minimumHeight = dp(48)
-                gravity = Gravity.CENTER_VERTICAL
-            }
+            gravity = Gravity.CENTER_VERTICAL
+            if (compact) minimumHeight = dp(48)
             val position = ConfigManager.clipboardSourcePosition()
             addView(preview, MATCH_PARENT, WRAP_CONTENT)
             addView(source, if (position.bottom) 1 else 0, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {

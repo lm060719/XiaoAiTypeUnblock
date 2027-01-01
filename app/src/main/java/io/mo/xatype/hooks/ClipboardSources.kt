@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
+import android.view.Gravity
 import android.view.View
 import android.widget.RelativeLayout
 import android.widget.ImageView
@@ -167,6 +168,14 @@ internal object ClipboardSources {
         val textParams = top.layoutParams as? RelativeLayout.LayoutParams ?: return
         val position = ConfigManager.clipboardSourcePosition()
         val gap = maxOf(sourceParams.topMargin, sourceParams.bottomMargin)
+
+        // Center the entire BELOW chain, preserving the source's horizontal alignment.
+        parent.setVerticalGravity(Gravity.CENTER_VERTICAL)
+        // The wrap-content card can measure its MATCH_PARENT child at content height.
+        (parent.parent as? View)?.let { card ->
+            parent.minimumHeight = (card.minimumHeight - card.paddingTop - card.paddingBottom)
+                .coerceAtLeast(0)
+        }
 
         // MIUI chains top text, image, and bottom text via BELOW. RelativeLayout
         // follows GONE anchors back to the last visible item in that chain.
