@@ -11,7 +11,6 @@ import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.hooks.AiAbilityUnlockHook
 import io.mo.xatype.hooks.AiSafetyHook
-import io.mo.xatype.hooks.CandidateTextSizeHook
 import io.mo.xatype.hooks.ClipboardPermanentHook
 import io.mo.xatype.hooks.ClipboardProviderWarmup
 import io.mo.xatype.hooks.ClipboardSensitiveHook
@@ -20,34 +19,18 @@ import io.mo.xatype.hooks.ClipboardSplitHook
 import io.mo.xatype.hooks.CloudBlacklistHook
 import io.mo.xatype.hooks.HyperOsVersionHook
 import io.mo.xatype.hooks.InputDiagnosticsHook
-import io.mo.xatype.hooks.DeleteSpeedHook
-import io.mo.xatype.hooks.EnglishAutoSpaceHook
-import io.mo.xatype.hooks.InlinePinyinHook
-import io.mo.xatype.hooks.EmojiCandidateHook
-import io.mo.xatype.hooks.Keyboard18Hook
-import io.mo.xatype.hooks.KeyboardBottomSpacingHook
-import io.mo.xatype.hooks.KeyboardToolbarHeightHook
-import io.mo.xatype.hooks.KeyboardToolbarMenuHook
-import io.mo.xatype.hooks.KeyboardToolbarIconHook
-import io.mo.xatype.hooks.OneHandHook
-import io.mo.xatype.hooks.KeyboardHapticsHook
-import io.mo.xatype.hooks.KeyboardHeightUnblockHook
-import io.mo.xatype.hooks.KeyboardSelectionHook
-import io.mo.xatype.hooks.KeyboardPositionsHook
-import io.mo.xatype.hooks.KeyboardShortcutsHook
-import io.mo.xatype.hooks.KeyboardStyleHook
-import io.mo.xatype.hooks.OnlineDictImportHook
-import io.mo.xatype.hooks.ShapeInputHook
-import io.mo.xatype.hooks.SystemUiNavigationGuardHook
 import io.mo.xatype.hooks.ScreenshotClipboardHook
+import io.mo.xatype.hooks.SystemUiNavigationGuardHook
 import io.mo.xatype.hooks.TelemetryBlockHook
-import io.mo.xatype.hooks.TextEditHook
-import io.mo.xatype.hooks.T9ShuangpinHook
 import io.mo.xatype.hooks.VoiceModerationHook
 import io.mo.xatype.util.XposedUtils
 import io.mo.xatype.util.HookLifetime
 import java.io.File
 
+/**
+ * 精简版入口：仅保留「净化」与「剪贴板」相关 Hook。
+ * 键盘布局/手势/双拼/形码/多语言/词库以及外观美化相关 Hook 已整体移除。
+ */
 class XiaoAiTypeModule : XposedModule() {
 
     private var processCacheDir: File? = null
@@ -202,113 +185,6 @@ class XiaoAiTypeModule : XposedModule() {
             XposedUtils.logError(this, "Clipboard shortcuts unavailable for this host", t)
         }
 
-        try {
-            TextEditHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Text edit panel unavailable for this host", t)
-        }
-
-        try {
-            KeyboardSelectionHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_PICKER, t)
-            XposedUtils.logError(this, "Independent keyboard picker unavailable for this host ABI", t)
-        }
-
-        try {
-            ShapeInputHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_ENGINE, t)
-            XposedUtils.logError(this, "Shape input unavailable for this host ABI", t)
-        }
-
-        try {
-            Keyboard18Hook.install(this, classLoader, application)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_LAYOUT, t)
-            XposedUtils.logError(this, "18-key keyboard unavailable for this host ABI", t)
-        }
-
-        try {
-            KeyboardPositionsHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Custom key positions unavailable for this host ABI", t)
-        }
-
-        try {
-            KeyboardShortcutsHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_SWIPE, t)
-            XposedUtils.logError(this, "Letter shortcuts unavailable for this host ABI", t)
-        }
-
-        try {
-            val gate = checkNotNull(HostSymbols.method(HostSymbols.ANTI_MISTOUCH_GATE))
-            val callers = HostSymbols.methods(HostSymbols.ANTI_MISTOUCH_CALLERS)
-            check(callers.isNotEmpty())
-            callers.forEach { deoptimize(it) }
-            hook(gate).intercept { chain ->
-                if (ConfigManager.isAntiMistouchDisabled()) false else chain.proceed()
-            }
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.ANTI_MISTOUCH_GATE, t)
-            XposedUtils.logError(this, "Anti-mistouch gate unavailable for this host", t)
-        }
-
-        try {
-            KeyboardHapticsHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_HAPTICS, t)
-            XposedUtils.logError(this, "Custom keyboard haptics unavailable for this host", t)
-        }
-
-        try {
-            T9ShuangpinHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.T9_SHUANGPIN_INIT, t)
-            XposedUtils.logError(this, "Nine-key ShuangPin unavailable for this host ABI", t)
-        }
-
-        try {
-            DeleteSpeedHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Delete speed control unavailable for this host", t)
-        }
-
-        try {
-            io.mo.xatype.hooks.TypingStatsHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Typing statistics unavailable", t)
-        }
-
-        try {
-            EnglishAutoSpaceHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "English auto-space control unavailable for this host", t)
-        }
-
-        try {
-            InlinePinyinHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.INLINE_EDITOR, t)
-            XposedUtils.logError(this, "Inline pinyin unavailable for this host", t)
-        }
-
-        try {
-            EmojiCandidateHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_EMOJI, t)
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_PERSONAL_DICTIONARY, t)
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_PREDICTION, t)
-            XposedUtils.logError(this, "Native candidate enhancements unavailable for this host ABI", t)
-        }
-
-        try {
-            OnlineDictImportHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Online word list unavailable for this host", t)
-        }
-
         if (BuildConfig.INPUT_DIAGNOSTICS) {
             try {
                 InputDiagnosticsHook.install(this, classLoader)
@@ -357,58 +233,6 @@ class XiaoAiTypeModule : XposedModule() {
             ClipboardSensitiveHook.install(this, classLoader)
         } catch (t: Throwable) {
             XposedUtils.logError(this, "Error installing ClipboardSensitiveHook", t)
-        }
-
-        try {
-            KeyboardStyleHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing KeyboardStyleHook", t)
-        }
-
-        try {
-            KeyboardHeightUnblockHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing KeyboardHeightUnblockHook", t)
-        }
-
-        try {
-            OneHandHook.install(this)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.ONE_HAND_DIMENSIONS, t)
-            XposedUtils.logError(this, "Native one-hand layout unavailable", t)
-        }
-
-        try {
-            KeyboardToolbarIconHook.install(this)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.TOOLBAR_PAINTER, t)
-            XposedUtils.logError(this, "Keyboard toolbar icons unavailable for this host", t)
-        }
-
-        try {
-            KeyboardToolbarMenuHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.ONE_HAND_MENU_GRID, t)
-            XposedUtils.logError(this, "Keyboard toolbar menu entries unavailable for this host", t)
-        }
-
-        try {
-            KeyboardBottomSpacingHook.install(this)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing KeyboardBottomSpacingHook", t)
-        }
-
-        try {
-            KeyboardToolbarHeightHook.install(this)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing KeyboardToolbarHeightHook", t)
-        }
-
-        try {
-            CandidateTextSizeHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            HostSymbols.markUnavailable(HostSymbols.KEYBOARD_CANDIDATE_TEXT_SIZE, t)
-            XposedUtils.logError(this, "Expanded candidate text size unavailable", t)
         }
 
         AdaptationReporter.report(this, TARGET_PACKAGE, HostSymbols)
