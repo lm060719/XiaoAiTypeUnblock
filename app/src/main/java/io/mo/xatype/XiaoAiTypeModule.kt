@@ -11,16 +11,8 @@ import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.config.ConfigManager
 import io.mo.xatype.hooks.AiAbilityUnlockHook
 import io.mo.xatype.hooks.AiSafetyHook
-import io.mo.xatype.hooks.ClipboardPermanentHook
-import io.mo.xatype.hooks.ClipboardProviderWarmup
-import io.mo.xatype.hooks.ClipboardSensitiveHook
-import io.mo.xatype.hooks.ClipboardShortcutHook
-import io.mo.xatype.hooks.ClipboardSplitHook
 import io.mo.xatype.hooks.CloudBlacklistHook
 import io.mo.xatype.hooks.HyperOsVersionHook
-import io.mo.xatype.hooks.InputDiagnosticsHook
-import io.mo.xatype.hooks.ScreenshotClipboardHook
-import io.mo.xatype.hooks.SystemUiNavigationGuardHook
 import io.mo.xatype.hooks.TelemetryBlockHook
 import io.mo.xatype.hooks.VoiceModerationHook
 import io.mo.xatype.util.XposedUtils
@@ -28,8 +20,17 @@ import io.mo.xatype.util.HookLifetime
 import java.io.File
 
 /**
- * 精简版入口：仅保留「净化」与「剪贴板」相关 Hook。
- * 键盘布局/手势/双拼/形码/多语言/词库以及外观美化相关 Hook 已整体移除。
+ * 极简提取版：仅装载「内容与隐私净化 / 系统与机型解锁」六项 Hook。
+ *
+ * 保留项：
+ *  - HyperOsVersionHook    解除澎湃 OS 4+ 限制
+ *  - AiAbilityUnlockHook   解除 AI 功能机型限制
+ *  - AiSafetyHook          解除 AI 表达拦截
+ *  - VoiceModerationHook   解除语音转写审查
+ *  - CloudBlacklistHook    拦截云端黑名单下发
+ *  - TelemetryBlockHook    拦截小米遥测与埋点
+ *
+ * 剪贴板、键盘、外观、词库、诊断等相关 Hook 不再装载。
  */
 class XiaoAiTypeModule : XposedModule() {
 
@@ -43,14 +44,11 @@ class XiaoAiTypeModule : XposedModule() {
         val dataDir: String,
         val first: Boolean
     ) {
-        // No objects defined in this module's class loader cross the reload boundary.
         fun snapshot(): Array<Any> = arrayOf(name, loader, apk, dataDir, first)
     }
 
     companion object {
         const val TARGET_PACKAGE = "com.xiaomi.type"
-        const val PHRASE_PACKAGE = "com.miui.phrase"
-        const val SYSTEM_UI_PACKAGE = "com.android.systemui"
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -59,18 +57,13 @@ class XiaoAiTypeModule : XposedModule() {
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
-        // The earlier onPackageLoaded callback is only available on Android 10 and newer.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) registerPackage(param, param.classLoader)
     }
 
     @Synchronized
     private fun registerPackage(param: XposedModuleInterface.PackageLoadedParam, loader: ClassLoader) {
         if (HookLifetime.retired) return
-        if (
-            param.packageName != TARGET_PACKAGE &&
-            param.packageName != PHRASE_PACKAGE &&
-            param.packageName != SYSTEM_UI_PACKAGE
-        ) return
+        if (param.packageName != TARGET_PACKAGE) return
         val loaded = LoadedPackage(param.packageName, loader, param.applicationInfo.sourceDir,
             param.applicationInfo.deviceProtectedDataDir, param.isFirstPackage)
         if (packages.putIfAbsent(loaded.name to loaded.loader, loaded) == null) install(loaded)
@@ -78,10 +71,7 @@ class XiaoAiTypeModule : XposedModule() {
 
     override fun onHotReloading(param: XposedModuleInterface.HotReloadingParam): Boolean {
         val state = synchronized(this) {
-            arrayOf(
-                packages.values.map(LoadedPackage::snapshot).toTypedArray(),
-                ClipboardPermanentHook.pluginLoaders()
-            )
+            packages.values.map(LoadedPackage::snapshot).toTypedArray()
         }
         param.setSavedInstanceState(state)
         return HookLifetime.retire(this)
@@ -92,8 +82,7 @@ class XiaoAiTypeModule : XposedModule() {
         val state = param.savedInstanceState as Array<*>
         val application = XposedUtils.currentApplication()
         if (application != null && packages.isEmpty()) {
-            ConfigManager.init(this, application.packageName == TARGET_PACKAGE,
-                systemUi = application.packageName == SYSTEM_UI_PACKAGE)
+            ConfigManager.init(this, application.packageName == TARGET_PACKAGE, systemUi = false)
             ConfigManager.syncFromProvider(application)
         }
         for (snapshot in state[0] as Array<*>) {
@@ -103,19 +92,14 @@ class XiaoAiTypeModule : XposedModule() {
             packages[loaded.name to loaded.loader] = loaded
             install(loaded, application)
         }
-        for (loader in state[1] as Array<*>) {
-            ClipboardPermanentHook.reattachPlugin(this, loader as ClassLoader)
-        }
         param.oldHookHandles.forEach { it.unhook() }
         XposedUtils.log(this, "Hot reload complete: ${BuildConfig.VERSION_NAME} in ${param.processName}")
     }
 
     private fun install(loaded: LoadedPackage, application: Application? = null) {
-        ConfigManager.init(this, loaded.first && loaded.name == TARGET_PACKAGE,
-            systemUi = loaded.name == SYSTEM_UI_PACKAGE)
+        ConfigManager.init(this, loaded.first && loaded.name == TARGET_PACKAGE, systemUi = false)
         AdaptationReporter.install(this, application)
         if (loaded.first) {
-            // The process's own storage; phrase classes also load inside the IME.
             processCacheDir = File(loaded.dataDir, "cache")
         }
 
@@ -133,65 +117,6 @@ class XiaoAiTypeModule : XposedModule() {
             initHostSymbols(loaded)
         }
         XposedUtils.log(this, "================================================")
-
-        if (loaded.name == SYSTEM_UI_PACKAGE) {
-            try {
-                ScreenshotClipboardHook.install(this, application)
-            } catch (t: Throwable) {
-                XposedUtils.logError(this, "Error installing ScreenshotClipboardHook", t)
-            }
-            try {
-                SystemUiNavigationGuardHook.install(this, classLoader)
-            } catch (t: Throwable) {
-                XposedUtils.logError(this, "Error installing SystemUiNavigationGuardHook", t)
-            }
-            return
-        }
-
-        try {
-            if (loaded.name == PHRASE_PACKAGE) {
-                ClipboardPermanentHook.install(
-                    this,
-                    classLoader,
-                    loaded.apk,
-                    processCacheDir
-                )
-            } else {
-                ClipboardPermanentHook.install(this, classLoader, cacheDir = processCacheDir)
-            }
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing ClipboardPermanentHook", t)
-        }
-
-        // com.miui.phrase owns persistence. The remaining hooks target only the
-        // Xiaomi input method process.
-        if (loaded.name == PHRASE_PACKAGE) return
-
-        try {
-            ClipboardProviderWarmup.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing ClipboardProviderWarmup", t)
-        }
-
-        try {
-            ClipboardSplitHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing ClipboardSplitHook", t)
-        }
-
-        try {
-            ClipboardShortcutHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Clipboard shortcuts unavailable for this host", t)
-        }
-
-        if (BuildConfig.INPUT_DIAGNOSTICS) {
-            try {
-                InputDiagnosticsHook.install(this, classLoader)
-            } catch (t: Throwable) {
-                XposedUtils.logError(this, "Error installing InputDiagnosticsHook", t)
-            }
-        }
 
         try {
             HyperOsVersionHook.install(this, classLoader)
@@ -229,20 +154,12 @@ class XiaoAiTypeModule : XposedModule() {
             XposedUtils.logError(this, "Error installing CloudBlacklistHook", t)
         }
 
-        try {
-            ClipboardSensitiveHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing ClipboardSensitiveHook", t)
-        }
-
         AdaptationReporter.report(this, TARGET_PACKAGE, HostSymbols)
-        XposedUtils.log(this, "XiaoAiTypeUnblock hooks installation complete.")
+        XposedUtils.log(this, "XiaoAiTypeUnblock purify hooks installation complete.")
     }
 
     private fun initHostSymbols(loaded: LoadedPackage) {
         try {
-            // Device-protected storage stays readable before the first unlock,
-            // when the input method already runs.
             val cache = File(loaded.dataDir, "cache/xatype-symbols.json")
             val summary = HostSymbols.init(
                 loaded.loader,
