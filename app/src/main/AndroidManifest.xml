@@ -1,27 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- API 102 modules carry their metadata in META-INF/xposed (module.prop,
+         scope.list); the legacy xposed* meta-data would only be a second copy.
+         The loader takes the module name from android:label and the description
+         from android:description. -->
     <application
         android:allowBackup="false"
+        android:description="@string/module_description"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.XiaoAiTypeUnblock">
-
-        <meta-data
-            android:name="xposedmodule"
-            android:value="true" />
-        <meta-data
-            android:name="xposeddescription"
-            android:value="@string/module_description" />
-        <meta-data
-            android:name="xposedminversion"
-            android:value="102" />
-        <meta-data
-            android:name="xposedtargetapiversion"
-            android:value="102" />
-        <meta-data
-            android:name="xposedscope"
-            android:resource="@array/xposed_scope" />
 
         <activity
             android:name=".ui.MainActivity"
