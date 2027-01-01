@@ -2,11 +2,9 @@ package io.mo.xatype.config
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
+import android.os.SystemClock
 import io.github.libxposed.api.XposedInterface
 import io.mo.xatype.provider.LogContentProvider
 import io.mo.xatype.util.HookLifetime
@@ -16,10 +14,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 净化/机型解锁相关开关。
  *
- * 取值由设置应用通过 [LogContentProvider] 下发到被 Hook 的宿主进程，本对象在内存中缓存；
- * 宿主进程内每个 Hook 调用前按需从 Provider 重新同步一次。
- *
- * 仅保留六项净化功能与详细日志开关，键盘、外观、剪贴板、词库等配置均已移除。
+ * 取值由设置应用通过 [LogContentProvider] 下发：宿主进程第一次读取开关时向 Provider
+ * 读一次，成功后缓存到进程结束；失败后 [RETRY_DELAY_MS] 内不再重试，避免高频 Hook
+ * 反复发起跨进程调用。设置页的改动在输入法进程重启后生效。
  */
 object ConfigManager {
     const val PREFS_NAME = "settings"
@@ -32,8 +29,6 @@ object ConfigManager {
     const val KEY_TELEMETRY_BLOCK = "pref_telemetry_block"
     const val KEY_VERBOSE_LOG = "pref_verbose_log"
 
-    /** The settings app notifies this URI after every write to the settings file. */
-    val CONFIG_URI: Uri = Uri.parse("content://io.mo.xatype.logprovider/config")
     private val PROVIDER_URI: Uri = Uri.parse("content://io.mo.xatype.logprovider")
 
     private val ALL_KEYS = listOf(
@@ -44,60 +39,53 @@ object ConfigManager {
 
     private val defaults: Map<String, Boolean> = ALL_KEYS.associateWith { false }
 
+    /** 读取失败后的重试间隔；期间开关继续按默认值（全 off）返回。 */
+    private const val RETRY_DELAY_MS = 5_000L
+
     @Volatile private var module: XposedInterface? = null
-    /** Latest local snapshot, overlaid with settings received from the provider. */
+    /** 进程内快照；非空表示已经成功读到过设置。 */
     @Volatile private var values: Map<String, Boolean>? = null
-    /** Context retained so a first switch read can lazily fetch the provider when nothing synced yet. */
+    /** 保留上下文，供第一次读开关时补做懒加载。 */
     @Volatile private var attachedContext: Context? = null
-    @Volatile private var observing = false
-    @Volatile private var observerAttempted = false
     @Volatile private var failureLogged = false
-    private var stopObserver: (() -> Unit)? = null
+    @Volatile private var retryAfter = 0L
     private val syncing = AtomicBoolean()
 
-    @Synchronized
     fun init(module: XposedInterface) {
-        if (this.module == null) HookLifetime.onWorkerCleanup(::stopObserving)
         this.module = module
     }
 
-    /**
-     * Makes sure the cached settings are current. Without a working change observer it
-     * falls back to syncing every call.
-     */
-    fun syncFromProvider(context: Context, force: Boolean = false) {
+    /** 宿主进程启动时读一次；之后重复调用不会重复跨进程。 */
+    fun syncFromProvider(context: Context) {
         if (HookLifetime.retired) return
         val app = context.applicationContext ?: context
         attachedContext = app
-        if (!observerAttempted) registerObserver(app)
-        if (!force && values != null && observing) return
-        if (syncing.compareAndSet(false, true)) {
-            try { fetch(app) } finally { syncing.set(false) }
-        }
+        load(app)
     }
 
     /**
-     * Ensures a snapshot is loaded before a switch is read. The previous build relied on a
-     * non-purification hook to trigger the first provider sync; after those hooks were removed,
-     * the cache could stay empty and every switch would fall back to its default (off).
+     * 第一次读开关时补一次懒加载。旧实现依赖已删除的键盘/剪贴板 Hook 触发首次同步，
+     * 精简后若安装阶段拿不到 Application，缓存会一直为空、开关全部退回默认 off。
      */
-    @Synchronized
     private fun ensureLoaded() {
         if (HookLifetime.retired || values != null) return
         val app = attachedContext ?: XposedUtils.currentApplication() ?: return
         attachedContext = app
-        if (syncing.compareAndSet(false, true)) {
-            try { fetch(app) } finally { syncing.set(false) }
-        }
+        load(app)
     }
 
-    private fun fetch(context: Context) {
+    private fun load(context: Context) {
+        if (values != null) return
+        if (SystemClock.elapsedRealtime() < retryAfter) return
+        // 只有一个线程真正跨进程；其余线程立刻用默认值返回，不阻塞宿主 Hook。
+        if (!syncing.compareAndSet(false, true)) return
+        retryAfter = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
         try {
             val bundle = context.contentResolver.call(
                 PROVIDER_URI, LogContentProvider.METHOD_GET_CONFIG, null, Bundle()
             ) ?: return
-            val incoming = ALL_KEYS.associateWith { key -> bundle.getBoolean(key, false) }
-            synchronized(this) { values = incoming }
+            values = ALL_KEYS.associateWith { key -> bundle.getBoolean(key, false) }
+            retryAfter = 0L
             if (failureLogged) {
                 failureLogged = false
                 module?.let { XposedUtils.log(it, "[Config] Settings sync recovered") }
@@ -105,9 +93,16 @@ object ConfigManager {
         } catch (t: Throwable) {
             if (!failureLogged) {
                 failureLogged = true
-                val using = if (values == null) "defaults (all features off)" else "last synced values"
-                module?.let { XposedUtils.logWarn(it, "[Config] Settings sync failed, using $using: $t") }
+                module?.let {
+                    XposedUtils.logWarn(
+                        it,
+                        "[Config] Settings sync failed, using defaults (all features off) " +
+                            "and retrying in ${RETRY_DELAY_MS / 1000}s: $t"
+                    )
+                }
             }
+        } finally {
+            syncing.set(false)
         }
     }
 
@@ -127,38 +122,4 @@ object ConfigManager {
 
     fun getLocalPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    /** One observer per process. Changes are fetched on its own thread. */
-    @Synchronized
-    private fun registerObserver(context: Context) {
-        if (observerAttempted || HookLifetime.retired) return
-        observerAttempted = true
-        val thread = HandlerThread("xatype-config").apply { start() }
-        val handler = Handler(thread.looper)
-        val refresh = Runnable { fetch(context) }
-        val observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) {
-                handler.removeCallbacks(refresh)
-                handler.postDelayed(refresh, 120L)
-            }
-        }
-        try {
-            context.contentResolver.registerContentObserver(CONFIG_URI, false, observer)
-            observing = true
-            stopObserver = {
-                thread.quit()
-                context.contentResolver.unregisterContentObserver(observer)
-                thread.join(4_000)
-                check(!thread.isAlive) { "Config observer is still running" }
-            }
-        } catch (t: Throwable) {
-            thread.quitSafely()
-            module?.let { XposedUtils.logWarn(it, "[Config] Change observer unavailable, syncing on every show: $t") }
-        }
-    }
-
-    private fun stopObserving() {
-        val stop = synchronized(this) { stopObserver.also { stopObserver = null } }
-        stop?.invoke()
-    }
 }

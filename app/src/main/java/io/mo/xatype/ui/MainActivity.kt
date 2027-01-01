@@ -60,6 +60,7 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(title())
         groups.forEachIndexed { index, group -> root.addView(groupCard(group, first = index == 0)) }
+        root.addView(restartHint())
 
         setContentView(scroll)
     }
@@ -115,7 +116,6 @@ class MainActivity : AppCompatActivity() {
             isChecked = prefs.getBoolean(feature.key, false)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean(feature.key, checked).apply()
-                contentResolver.notifyChange(ConfigManager.CONFIG_URI, null)
             }
         }
         row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -130,6 +130,14 @@ class MainActivity : AppCompatActivity() {
             marginStart = dp(4)
         }
         layoutParams = lp
+    }
+
+    /** The hooked process reads its switches once per process. */
+    private fun restartHint(): TextView = TextView(this).apply {
+        text = getString(R.string.restart_hint)
+        setTextColor(getColor(R.color.text_secondary))
+        textSize = 13f
+        setPadding(0, dp(20), 0, 0)
     }
 
     private fun dp(value: Int): Int =

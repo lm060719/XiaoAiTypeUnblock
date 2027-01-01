@@ -33,7 +33,6 @@ import java.io.File
  */
 class XiaoAiTypeModule : XposedModule() {
 
-    private var processCacheDir: File? = null
     private val packages = LinkedHashMap<Pair<String, ClassLoader>, LoadedPackage>()
 
     private data class LoadedPackage(
@@ -73,7 +72,7 @@ class XiaoAiTypeModule : XposedModule() {
             packages.values.map(LoadedPackage::snapshot).toTypedArray()
         }
         param.setSavedInstanceState(state)
-        return HookLifetime.retire(this)
+        return HookLifetime.retire()
     }
 
     @Synchronized
@@ -100,13 +99,10 @@ class XiaoAiTypeModule : XposedModule() {
         val app = application ?: XposedUtils.currentApplication()
         if (app != null) {
             try {
-                ConfigManager.syncFromProvider(app, force = true)
+                ConfigManager.syncFromProvider(app)
             } catch (t: Throwable) {
                 XposedUtils.logError(this, "Initial settings sync failed", t)
             }
-        }
-        if (loaded.first) {
-            processCacheDir = File(loaded.dataDir, "cache")
         }
 
         val classLoader = loaded.loader
