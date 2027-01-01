@@ -132,23 +132,25 @@ object VoiceModerationHook {
         classLoader: ClassLoader
     ) {
         val methodE = HostSymbols.method(HostSymbols.ASR_ERROR_CALLBACK)
-            ?: XposedUtils.findClass(
-                TargetCompatibility.asrCallbackClassName(classLoader),
-                classLoader
-            )?.let {
-                val generation = TargetCompatibility.detect(classLoader)
-                if (generation == TargetGeneration.V21571 || generation == TargetGeneration.V21788) {
-                    val error = XposedUtils.findClass(if (generation == TargetGeneration.V21788) "lp" else "oc.c", classLoader) ?: return@let null
-                    XposedUtils.findMethodExact(it, "c", error)
-                } else XposedUtils.findMethodExact(it, "e", Bundle::class.java)
-            }
+            ?: legacyCallbackMethod(classLoader)
             ?: return
         val label = "${methodE.declaringClass.name}.${methodE.name}"
 
         try {
             val argumentType = methodE.parameterTypes.single()
-            val codeField = if (argumentType == Bundle::class.java) null else
-                argumentType.declaredFields.single { it.type == Integer.TYPE }.apply { isAccessible = true }
+            // A Bundle carries the code as an int extra; the ASR error object as an int field.
+            val bundleArgument = argumentType == Bundle::class.java
+            val intField = if (bundleArgument) null else
+                argumentType.declaredFields.singleOrNull { it.type == Integer.TYPE }
+                    ?.apply { isAccessible = true }
+            if (!bundleArgument && intField == null) {
+                XposedUtils.logWarn(
+                    module,
+                    "[Voice Moderation] No int field on $argumentType; cannot read the ASR error code"
+                )
+                return
+            }
+
             module.hook(methodE).intercept { chain ->
                 if (!ConfigManager.isVoiceModerationEnabled()) {
                     return@intercept chain.proceed()
@@ -156,7 +158,7 @@ object VoiceModerationHook {
 
                 val argument = chain.getArg(0)
                 val code = if (argument is Bundle) argument.getInt("code", -1)
-                    else argument?.let { codeField?.getInt(it) }
+                    else argument?.let { intField?.getInt(it) }
                 if (code == 30002) {
                     XposedUtils.logDebug(module) {
                         "[Voice Moderation] Suppressed ASR error " +
@@ -178,6 +180,25 @@ object VoiceModerationHook {
                 "Failed to hook $label",
                 t
             )
+        }
+    }
+
+    /** Verified per host generation; used only when the fingerprint is unavailable. */
+    private fun legacyCallbackMethod(classLoader: ClassLoader): Method? {
+        val generation = TargetCompatibility.detect(classLoader)
+        val clazz = XposedUtils.findClass(
+            TargetCompatibility.asrCallbackClassName(classLoader),
+            classLoader
+        ) ?: return null
+        return when (generation) {
+            TargetGeneration.V21571, TargetGeneration.V21788 -> {
+                val errorClass = XposedUtils.findClass(
+                    if (generation == TargetGeneration.V21788) "lp" else "oc.c",
+                    classLoader
+                ) ?: return null
+                XposedUtils.findMethodExact(clazz, "c", errorClass)
+            }
+            else -> XposedUtils.findMethodExact(clazz, "e", Bundle::class.java)
         }
     }
 }

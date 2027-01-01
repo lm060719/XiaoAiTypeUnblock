@@ -2,6 +2,7 @@ package io.mo.xatype
 
 import android.os.Build
 import androidx.annotation.RequiresApi
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import io.mo.xatype.compat.HostSymbols
@@ -31,8 +32,6 @@ import java.io.File
  */
 class XiaoAiTypeModule : XposedModule() {
 
-    private val packages = LinkedHashMap<Pair<String, ClassLoader>, LoadedPackage>()
-
     private data class LoadedPackage(
         val name: String,
         val loader: ClassLoader,
@@ -43,7 +42,20 @@ class XiaoAiTypeModule : XposedModule() {
 
     companion object {
         const val TARGET_PACKAGE = "com.xiaomi.type"
+
+        /** Installed once per target process, in installation order. */
+        private val HOOKS: List<Pair<String, (XposedInterface, ClassLoader) -> Unit>> = listOf(
+            "HyperOsVersionHook" to HyperOsVersionHook::install,
+            "AiSafetyHook" to AiSafetyHook::install,
+            "AiAbilityUnlockHook" to AiAbilityUnlockHook::install,
+            "TelemetryBlockHook" to TelemetryBlockHook::install,
+            "VoiceModerationHook" to VoiceModerationHook::install,
+            "CloudBlacklistHook" to CloudBlacklistHook::install
+        )
     }
+
+    /** Targets already installed; the key is exactly what [LoadedPackage] carries. */
+    private val installedPackages = HashSet<Pair<String, ClassLoader>>()
 
     @RequiresApi(Build.VERSION_CODES.Q)
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
@@ -57,9 +69,16 @@ class XiaoAiTypeModule : XposedModule() {
     @Synchronized
     private fun registerPackage(param: XposedModuleInterface.PackageLoadedParam, loader: ClassLoader) {
         if (param.packageName != TARGET_PACKAGE) return
-        val loaded = LoadedPackage(param.packageName, loader, param.applicationInfo.sourceDir,
-            param.applicationInfo.deviceProtectedDataDir, param.isFirstPackage)
-        if (packages.putIfAbsent(loaded.name to loaded.loader, loaded) == null) install(loaded)
+        if (!installedPackages.add(param.packageName to loader)) return
+        install(
+            LoadedPackage(
+                param.packageName,
+                loader,
+                param.applicationInfo.sourceDir,
+                param.applicationInfo.deviceProtectedDataDir,
+                param.isFirstPackage
+            )
+        )
     }
 
     private fun install(loaded: LoadedPackage) {
@@ -78,50 +97,19 @@ class XiaoAiTypeModule : XposedModule() {
         XposedUtils.log(this, "XiaoAiTypeUnblock initialized on libxposed API 102")
         XposedUtils.log(this, "Target: ${loaded.name} (FirstPackage=${loaded.first})")
         XposedUtils.log(this, "Framework: $frameworkName $frameworkVersion (API $apiVersion)")
-        if (loaded.name == TARGET_PACKAGE) {
-            XposedUtils.log(
-                this,
-                "Target compatibility profile: " +
-                    TargetCompatibility.detect(classLoader).name
-            )
-            initHostSymbols(loaded)
-        }
+        XposedUtils.log(
+            this,
+            "Target compatibility profile: " + TargetCompatibility.detect(classLoader).name
+        )
+        initHostSymbols(loaded)
         XposedUtils.log(this, "=========================================")
 
-        try {
-            HyperOsVersionHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing HyperOsVersionHook", t)
-        }
-
-        try {
-            AiSafetyHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing AiSafetyHook", t)
-        }
-
-        try {
-            AiAbilityUnlockHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing AiAbilityUnlockHook", t)
-        }
-
-        try {
-            TelemetryBlockHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing TelemetryBlockHook", t)
-        }
-
-        try {
-            VoiceModerationHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing VoiceModerationHook", t)
-        }
-
-        try {
-            CloudBlacklistHook.install(this, classLoader)
-        } catch (t: Throwable) {
-            XposedUtils.logError(this, "Error installing CloudBlacklistHook", t)
+        HOOKS.forEach { (name, installer) ->
+            try {
+                installer(this, classLoader)
+            } catch (t: Throwable) {
+                XposedUtils.logError(this, "Error installing $name", t)
+            }
         }
 
         XposedUtils.log(this, "XiaoAiTypeUnblock purify hooks installation complete.")

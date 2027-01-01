@@ -30,13 +30,12 @@ object ConfigManager {
 
     private val PROVIDER_URI: Uri = Uri.parse("content://io.mo.xatype.logprovider")
 
-    private val ALL_KEYS = listOf(
+    /** 全部开关；设置页与 [LogContentProvider] 都按这张表遍历，新增开关只需改这里。 */
+    val ALL_KEYS = listOf(
         KEY_AI_SAFETY, KEY_VOICE_MODERATION, KEY_CLOUD_BLACKLIST,
         KEY_OS_VERSION_UNBLOCK, KEY_AI_ABILITY_UNLOCK, KEY_TELEMETRY_BLOCK,
         KEY_VERBOSE_LOG
     )
-
-    private val defaults: Map<String, Boolean> = ALL_KEYS.associateWith { false }
 
     /** 读取失败后的重试间隔；期间开关继续按默认值（全 off）返回。 */
     private const val RETRY_DELAY_MS = 5_000L
@@ -127,9 +126,8 @@ object ConfigManager {
 
     private fun bool(key: String): Boolean {
         ensureLoaded()
-        return current()[key] ?: false
+        return values?.get(key) ?: false
     }
-    private fun current(): Map<String, Boolean> = values ?: defaults
 
     /** 配置第一次读到手时通知一次，之后清空；单个回调失败不影响其它。 */
     private fun notifyLoaded() {

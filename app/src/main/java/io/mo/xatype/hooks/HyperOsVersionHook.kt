@@ -45,41 +45,27 @@ object HyperOsVersionHook {
 
     /**
      * 1. Hook android.os.SystemProperties to report HyperOS 4.0+ environment.
+     *
+     * 四个重载共用同一套 key 过滤与 mock 表，只有返回类型不同。
      */
     private fun hookSystemProperties(module: XposedInterface) {
         try {
             val sysPropClass = Class.forName("android.os.SystemProperties")
 
             // get(String, String)
-            val methodGet2 = XposedUtils.findMethodExact(sysPropClass, "get", String::class.java, String::class.java)
+            val methodGet2 = XposedUtils.findMethodExact(
+                sysPropClass, "get", String::class.java, String::class.java
+            )
             if (methodGet2 != null) {
                 module.hook(methodGet2).intercept { chain ->
-                    // SystemProperties is read constantly; filter by key before anything else.
-                    val key = chain.getArg(0) as? String
-                    if (!isMockedProperty(key) || !ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-
-                    when (key) {
-                        "ro.mi.os.version.code" -> {
-                            logPropertyMock(module, key, "4")
-                            "4"
-                        }
-                        "ro.mi.os.version.name" -> {
-                            logPropertyMock(module, key, "OS4.0")
-                            "OS4.0"
-                        }
-                        "ro.mi.os.version.incremental" -> {
-                            logPropertyMock(module, key, "OS4.0.1.0")
-                            "OS4.0.1.0"
-                        }
-                        "ro.miui.ui.version.code" -> {
-                            val orig = chain.proceed() as? String
-                            if (orig.isNullOrEmpty() || orig == "0") "15" else orig
-                        }
-                        "ro.miui.ui.version.name" -> {
-                            val orig = chain.proceed() as? String
-                            if (orig.isNullOrEmpty() || orig == "unknown") "V15" else orig
-                        }
-                        else -> chain.proceed()
+                    val key = mockKey(chain) ?: return@intercept chain.proceed()
+                    val mock = mockedString(key)
+                        ?: mockedMiuiString(key, original = { chain.proceed() as? String })
+                    if (mock == null) {
+                        chain.proceed()
+                    } else {
+                        logPropertyMock(module, key, mock)
+                        mock
                     }
                 }
                 XposedUtils.log(module, "[HyperOS Unblock] Hooked SystemProperties.get(String, String)")
@@ -89,24 +75,13 @@ object HyperOsVersionHook {
             val methodGet1 = XposedUtils.findMethodExact(sysPropClass, "get", String::class.java)
             if (methodGet1 != null) {
                 module.hook(methodGet1).intercept { chain ->
-                    // SystemProperties is read constantly; filter by key before anything else.
-                    val key = chain.getArg(0) as? String
-                    if (!isMockedProperty(key) || !ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-
-                    when (key) {
-                        "ro.mi.os.version.code" -> {
-                            logPropertyMock(module, key, "4")
-                            "4"
-                        }
-                        "ro.mi.os.version.name" -> {
-                            logPropertyMock(module, key, "OS4.0")
-                            "OS4.0"
-                        }
-                        "ro.mi.os.version.incremental" -> {
-                            logPropertyMock(module, key, "OS4.0.1.0")
-                            "OS4.0.1.0"
-                        }
-                        else -> chain.proceed()
+                    val key = mockKey(chain) ?: return@intercept chain.proceed()
+                    val mock = mockedString(key)
+                    if (mock == null) {
+                        chain.proceed()
+                    } else {
+                        logPropertyMock(module, key, mock)
+                        mock
                     }
                 }
                 XposedUtils.log(module, "[HyperOS Unblock] Hooked SystemProperties.get(String)")
@@ -117,13 +92,11 @@ object HyperOsVersionHook {
                 sysPropClass,
                 "getInt",
                 String::class.java,
-                Int::class.javaPrimitiveType ?: Integer.TYPE
+                Integer.TYPE
             )
             if (methodGetInt != null) {
                 module.hook(methodGetInt).intercept { chain ->
-                    // SystemProperties is read constantly; filter by key before anything else.
-                    val key = chain.getArg(0) as? String
-                    if (!isMockedProperty(key) || !ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
+                    val key = mockKey(chain) ?: return@intercept chain.proceed()
                     val def = (chain.getArg(1) as? Number)?.toInt() ?: 0
 
                     when (key) {
@@ -146,27 +119,56 @@ object HyperOsVersionHook {
                 sysPropClass,
                 "getLong",
                 String::class.java,
-                Long::class.javaPrimitiveType ?: java.lang.Long.TYPE
+                java.lang.Long.TYPE
             )
             if (methodGetLong != null) {
                 module.hook(methodGetLong).intercept { chain ->
-                    // SystemProperties is read constantly; filter by key before anything else.
-                    val key = chain.getArg(0) as? String
-                    if (!isMockedProperty(key) || !ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-                    if ("ro.mi.os.version.code" == key) {
+                    val key = mockKey(chain) ?: return@intercept chain.proceed()
+                    if (key == "ro.mi.os.version.code") {
+                        logPropertyMock(module, key, "4")
                         4L
                     } else {
                         chain.proceed()
                     }
                 }
+                XposedUtils.log(module, "[HyperOS Unblock] Hooked SystemProperties.getLong(String, long)")
             }
         } catch (t: Throwable) {
             XposedUtils.logError(module, "Failed to hook SystemProperties", t)
         }
     }
 
+    /**
+     * The property key this read must answer with a mock, or null when the host value stands.
+     * SystemProperties is read constantly, so the key filter runs before anything else.
+     */
+    private fun mockKey(chain: XposedInterface.Chain): String? {
+        val key = chain.getArg(0) as? String
+        return key?.takeIf { isMockedProperty(it) && ConfigManager.isOsVersionUnblockEnabled() }
+    }
+
     /** Every property the mock answers starts with this prefix ("ro.mi.os.*", "ro.miui.ui.*"). */
     private fun isMockedProperty(key: String?): Boolean = key != null && key.startsWith("ro.mi")
+
+    /** Fixed overrides for the three `ro.mi.os.*` properties; null keeps the host value. */
+    private fun mockedString(key: String): String? = when (key) {
+        "ro.mi.os.version.code" -> "4"
+        "ro.mi.os.version.name" -> "OS4.0"
+        "ro.mi.os.version.incremental" -> "OS4.0.1.0"
+        else -> null
+    }
+
+    /**
+     * MIUI-branding fallbacks, consulted only by get(String, String) and only when the host
+     * reports nothing usable. [original] is `chain.proceed()`, called at most once.
+     */
+    private fun mockedMiuiString(key: String, original: () -> String?): String? = when (key) {
+        "ro.miui.ui.version.code" ->
+            original()?.takeUnless { it.isEmpty() || it == "0" } ?: "15"
+        "ro.miui.ui.version.name" ->
+            original()?.takeUnless { it.isEmpty() || it == "unknown" } ?: "V15"
+        else -> null
+    }
 
     private fun logPropertyMock(module: XposedInterface, key: String, mockVal: String) {
         if (!hasLoggedSysProp) {
@@ -201,81 +203,53 @@ object HyperOsVersionHook {
      */
     private fun hookAiVersion(module: XposedInterface, classLoader: ClassLoader) {
         val aiVersionClass = XposedUtils.findClass("com.xiaomi.taiyi.sdk.common.AIVersion", classLoader)
-        if (aiVersionClass != null) {
-            // isOS4Service(Context) -> return true
-            val methodIsOS4 = XposedUtils.findMethodExact(aiVersionClass, "isOS4Service", Context::class.java)
-            if (methodIsOS4 != null) {
-                try {
-                    module.hook(methodIsOS4).intercept { chain ->
-                        if (!ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-                        XposedUtils.logDebug(module) { "[HyperOS Unblock] AIVersion.isOS4Service() -> true" }
-                        true
-                    }
-                    XposedUtils.log(module, "[HyperOS Unblock] Hooked AIVersion.isOS4Service(Context)")
-                } catch (t: Throwable) {
-                    XposedUtils.logError(module, "Failed to hook AIVersion.isOS4Service", t)
-                }
-            }
+            ?: return
 
-            // isServiceSupport(Context) -> return true
-            val methodIsSupport = XposedUtils.findMethodExact(aiVersionClass, "isServiceSupport", Context::class.java)
-            if (methodIsSupport != null) {
-                try {
-                    module.hook(methodIsSupport).intercept { chain ->
-                        if (!ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-                        XposedUtils.logDebug(module) { "[HyperOS Unblock] AIVersion.isServiceSupport() -> true" }
-                        true
-                    }
-                    XposedUtils.log(module, "[HyperOS Unblock] Hooked AIVersion.isServiceSupport(Context)")
-                } catch (t: Throwable) {
-                    XposedUtils.logError(module, "Failed to hook AIVersion.isServiceSupport", t)
-                }
-            }
+        // isOS4Service(Context) -> return true
+        hookAiVersionGetter(module, aiVersionClass, "isOS4Service") { chain ->
+            if (!ConfigManager.isOsVersionUnblockEnabled()) return@hookAiVersionGetter chain.proceed()
+            XposedUtils.logDebug(module) { "[HyperOS Unblock] AIVersion.isOS4Service() -> true" }
+            true
+        }
 
-            // SERVICE_SDK_INT(Context) -> return 200
-            val methodSdkInt = XposedUtils.findMethodExact(aiVersionClass, "SERVICE_SDK_INT", Context::class.java)
-            if (methodSdkInt != null) {
-                try {
-                    module.hook(methodSdkInt).intercept { chain ->
-                        if (!ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-                        val orig = (chain.proceed() as? Number)?.toInt() ?: -1
-                        if (orig < 200) 200 else orig
-                    }
-                    XposedUtils.log(module, "[HyperOS Unblock] Hooked AIVersion.SERVICE_SDK_INT(Context)")
-                } catch (t: Throwable) {
-                    XposedUtils.logError(module, "Failed to hook AIVersion.SERVICE_SDK_INT", t)
-                }
-            }
+        // isServiceSupport(Context) -> return true
+        hookAiVersionGetter(module, aiVersionClass, "isServiceSupport") { chain ->
+            if (!ConfigManager.isOsVersionUnblockEnabled()) return@hookAiVersionGetter chain.proceed()
+            XposedUtils.logDebug(module) { "[HyperOS Unblock] AIVersion.isServiceSupport() -> true" }
+            true
+        }
 
-            // SERVICE_SDK_NAME(Context) -> keep native value when available, otherwise provide a compatible fallback.
-            val methodSdkName = XposedUtils.findMethodExact(
-                aiVersionClass,
-                "SERVICE_SDK_NAME",
-                Context::class.java
-            )
-            if (methodSdkName != null) {
-                try {
-                    module.hook(methodSdkName).intercept { chain ->
-                        if (!ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-                        val original = chain.proceed() as? String
-                        if (original.isNullOrBlank()) {
-                            "2.0.0-b2a69a6-260410-SNAPSHOT01"
-                        } else {
-                            original
-                        }
-                    }
-                    XposedUtils.log(
-                        module,
-                        "[HyperOS Unblock] Hooked AIVersion.SERVICE_SDK_NAME(Context)"
-                    )
-                } catch (t: Throwable) {
-                    XposedUtils.logError(
-                        module,
-                        "Failed to hook AIVersion.SERVICE_SDK_NAME",
-                        t
-                    )
-                }
-            }
+        // SERVICE_SDK_INT(Context) -> at least 200
+        hookAiVersionGetter(module, aiVersionClass, "SERVICE_SDK_INT") { chain ->
+            if (!ConfigManager.isOsVersionUnblockEnabled()) return@hookAiVersionGetter chain.proceed()
+            val orig = (chain.proceed() as? Number)?.toInt() ?: -1
+            if (orig < 200) 200 else orig
+        }
+
+        // SERVICE_SDK_NAME(Context) -> keep native value when available, otherwise provide a compatible fallback.
+        hookAiVersionGetter(module, aiVersionClass, "SERVICE_SDK_NAME") { chain ->
+            if (!ConfigManager.isOsVersionUnblockEnabled()) return@hookAiVersionGetter chain.proceed()
+            (chain.proceed() as? String)?.takeIf { it.isNotBlank() }
+                ?: "2.0.0-b2a69a6-260410-SNAPSHOT01"
+        }
+    }
+
+    /**
+     * Hooks one `AIVersion` getter; [handler] passes through with `chain.proceed()` when the
+     * switch is off, so the guard stays next to the value it returns.
+     */
+    private fun hookAiVersionGetter(
+        module: XposedInterface,
+        aiVersionClass: Class<*>,
+        name: String,
+        handler: (XposedInterface.Chain) -> Any?
+    ) {
+        val target = XposedUtils.findMethodExact(aiVersionClass, name, Context::class.java) ?: return
+        try {
+            module.hook(target).intercept { chain -> handler(chain) }
+            XposedUtils.log(module, "[HyperOS Unblock] Hooked AIVersion.$name(Context)")
+        } catch (t: Throwable) {
+            XposedUtils.logError(module, "Failed to hook AIVersion.$name", t)
         }
     }
 
@@ -284,26 +258,24 @@ object HyperOsVersionHook {
      */
     private fun hookDialogHostActivity(module: XposedInterface, classLoader: ClassLoader) {
         val dialogHostClass = XposedUtils.findClass("com.mi.ime.dialog.DialogHostActivity", classLoader)
-        if (dialogHostClass != null) {
-            val methodOnCreate = XposedUtils.findMethodExact(dialogHostClass, "onCreate", Bundle::class.java)
-            if (methodOnCreate != null) {
-                try {
-                    module.hook(methodOnCreate).intercept { chain ->
-                        if (!ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
-                        val activity = chain.getThisObject() as? Activity
-                        val dialogType = activity?.intent?.getStringExtra("dialog_type")
-                        if ("OS_VERSION_UNSUPPORTED" == dialogType) {
-                            XposedUtils.logDebug(module) { "[HyperOS Unblock] Suppressed OS_VERSION_UNSUPPORTED DialogHostActivity" }
-                            activity.finish()
-                            return@intercept null
-                        }
-                        chain.proceed()
-                    }
-                    XposedUtils.log(module, "[HyperOS Unblock] Hooked DialogHostActivity.onCreate(Bundle)")
-                } catch (t: Throwable) {
-                    XposedUtils.logError(module, "Failed to hook DialogHostActivity.onCreate", t)
+            ?: return
+        val methodOnCreate = XposedUtils.findMethodExact(dialogHostClass, "onCreate", Bundle::class.java)
+            ?: return
+        try {
+            module.hook(methodOnCreate).intercept { chain ->
+                if (!ConfigManager.isOsVersionUnblockEnabled()) return@intercept chain.proceed()
+                val activity = chain.getThisObject() as? Activity
+                val dialogType = activity?.intent?.getStringExtra("dialog_type")
+                if ("OS_VERSION_UNSUPPORTED" == dialogType) {
+                    XposedUtils.logDebug(module) { "[HyperOS Unblock] Suppressed OS_VERSION_UNSUPPORTED DialogHostActivity" }
+                    activity.finish()
+                    return@intercept null
                 }
+                chain.proceed()
             }
+            XposedUtils.log(module, "[HyperOS Unblock] Hooked DialogHostActivity.onCreate(Bundle)")
+        } catch (t: Throwable) {
+            XposedUtils.logError(module, "Failed to hook DialogHostActivity.onCreate", t)
         }
     }
 }
