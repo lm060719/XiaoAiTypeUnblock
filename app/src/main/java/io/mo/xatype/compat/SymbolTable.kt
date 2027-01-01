@@ -67,9 +67,8 @@ abstract class SymbolTable(
     @Volatile private var symbols: Map<String, List<String>> = emptyMap()
     @Volatile private var activeCache: File? = null
 
-    /** Unresolved keys with the reason each fingerprint missed. */
-    @Volatile var missing: Map<String, String> = emptyMap()
-        private set
+    /** Unresolved keys with the reason each fingerprint missed; only read by [describeMissing]. */
+    @Volatile private var missing: Map<String, String> = emptyMap()
 
     /**
      * @param apkPath the APK [loader] was created from; without it the dex is
@@ -137,18 +136,24 @@ abstract class SymbolTable(
     private fun describeMissing(): String =
         if (missing.isEmpty()) "" else "; missing: " + missing.entries.joinToString { "${it.key} (${it.value})" }
 
-    fun clazz(key: String): Class<*>? = symbols[key]?.singleOrNull()?.takeIf { "->" !in it && it.startsWith('L') }?.let {
-        runCatching { DexClass(it).getInstance(loader()) }.getOrElse { failure ->
-            invalidate(key, failure)
-            null
-        }
-    }
+    /** A method descriptor is `Lpkg/Class;->name(sig)ret`, a class descriptor only `Lpkg/Class;`. */
+    private fun isMethodDescriptor(descriptor: String): Boolean =
+        descriptor.startsWith('L') && "->" in descriptor && '(' in descriptor
 
-    fun method(key: String): Method? = if (symbols[key]?.singleOrNull()?.let { it.startsWith('L') && "->" in it && '(' in it } == true)
-        first(key) { DexMethod(it).getMethodInstance(loader()) } else null
+    fun clazz(key: String): Class<*>? =
+        symbols[key]?.singleOrNull()?.takeIf { it.startsWith('L') && "->" !in it }?.let {
+            runCatching { DexClass(it).getInstance(loader()) }.getOrElse { failure ->
+                invalidate(key, failure)
+                null
+            }
+        }
+
+    fun method(key: String): Method? =
+        symbols[key]?.singleOrNull()?.takeIf { isMethodDescriptor(it) }
+            ?.let { first(key) { _ -> DexMethod(it).getMethodInstance(loader()) } }
 
     fun methods(key: String): List<Method> =
-        symbols[key].orEmpty().filter { it.startsWith('L') && "->" in it && '(' in it }.mapNotNull { descriptor ->
+        symbols[key].orEmpty().filter { isMethodDescriptor(it) }.mapNotNull { descriptor ->
             runCatching { DexMethod(descriptor).getMethodInstance(loader()).apply { isAccessible = true } }
                 .getOrElse { failure -> invalidate(key, failure); null }
         }
