@@ -53,7 +53,6 @@ object AiSafetyHook {
                     val sanitized = sanitizeJson(originalJson)
 
                     if (sanitized != originalJson) {
-                        XposedUtils.logDebug(module) { "[AI Safety] Sanitized safety_blocked in $label()" }
                         chain.proceed(arrayOf(sanitized))
                     } else {
                         chain.proceed()
