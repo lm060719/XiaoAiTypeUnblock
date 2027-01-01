@@ -68,17 +68,23 @@ object CloudBlacklistHook {
         }
     }
 
-    /** Verified on 0.2.701 to 0.2.1053; used only when the fingerprint is unavailable. */
+    /**
+     * Class names verified per host build (`c1` up to 0.2.1053, `d1` in 0.2.1246); used only when
+     * the fingerprint is unavailable.
+     */
     private fun legacyAttachMethod(classLoader: ClassLoader): Method? =
-        XposedUtils.findClass("com.iflytek.inputmethod.smartengine.c1", classLoader)?.let {
-            XposedUtils.findMethodExact(
-                it,
-                "onPyCloudAttachUpdate",
-                Integer.TYPE,
-                String::class.java,
-                String::class.java,
-                String::class.java,
-                String::class.java
-            )
+        listOf("c1", "d1").firstNotNullOfOrNull { simpleName ->
+            XposedUtils.findClass("com.iflytek.inputmethod.smartengine.$simpleName", classLoader)
+                ?.let { clazz ->
+                    XposedUtils.findMethodExact(
+                        clazz,
+                        "onPyCloudAttachUpdate",
+                        Integer.TYPE,
+                        String::class.java,
+                        String::class.java,
+                        String::class.java,
+                        String::class.java
+                    )
+                }
         }
 }
