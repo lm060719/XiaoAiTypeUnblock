@@ -8,11 +8,14 @@ import android.net.Uri
 import android.os.Bundle
 import io.mo.xatype.config.ConfigManager
 
-/** Settings bridge for the hooked processes. */
-class LogContentProvider : ContentProvider() {
+/** Settings bridge for the hooked processes; only the input method reads it. */
+class ConfigProvider : ContentProvider() {
 
     companion object {
         const val METHOD_GET_CONFIG = "get_config"
+
+        /** The manifest declares the authority as `${applicationId}.[AUTHORITY_SUFFIX]`. */
+        const val AUTHORITY_SUFFIX = "configprovider"
     }
 
     /** The hooked process reads the settings once per process; nothing to warm up here. */

@@ -1,5 +1,6 @@
 package io.mo.xatype.ui
 
+import android.app.Activity
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.Gravity
@@ -9,15 +10,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import io.mo.xatype.R
 import io.mo.xatype.config.ConfigManager
 
 /**
- * 净化设置页：仅保留「内容与隐私净化」「系统与机型解锁」两组开关。
- * 概览、键盘、外观、词库、剪贴板等页面与相关源码已全部移除。
+ * 净化设置页：仅保留「内容与隐私净化」「系统与机型解锁」两组开关，外加一个诊断开关。
+ * 平台 Activity + 平台控件即可，不需要 AppCompat。
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private data class Feature(val key: String, val title: String)
 
@@ -39,6 +39,12 @@ class MainActivity : AppCompatActivity() {
                 Feature(ConfigManager.KEY_OS_VERSION_UNBLOCK, "解除澎湃 OS 4+ 限制"),
                 Feature(ConfigManager.KEY_AI_ABILITY_UNLOCK, "解除 AI 功能机型限制")
             )
+        ),
+        // 没有这个入口时 isVerboseLogEnabled() 恒为 false，XposedUtils.logDebug 全是死代码，
+        // 指纹未命中、云黑名单参数形状这些排障信息也就永远看不到。
+        FeatureGroup(
+            "诊断",
+            listOf(Feature(ConfigManager.KEY_VERBOSE_LOG, "详细日志（排障用）"))
         )
     )
 

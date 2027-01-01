@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#0066FF</color>
-    <color name="primary_variant">#0052CC</color>
     <color name="background_light">#F5F6F9</color>
     <color name="surface_light">#FFFFFF</color>
     <color name="card_stroke">#E0E4EB</color>

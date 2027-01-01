@@ -1,7 +1,6 @@
 package io.mo.xatype
 
 import android.os.Build
-import androidx.annotation.RequiresApi
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
@@ -57,7 +56,7 @@ class XiaoAiTypeModule : XposedModule() {
     /** Targets already installed; the key is exactly what [LoadedPackage] carries. */
     private val installedPackages = HashSet<Pair<String, ClassLoader>>()
 
-    @RequiresApi(Build.VERSION_CODES.Q)
+    /** Called by libxposed only on API 29+; older devices arrive through [onPackageReady] instead. */
     override fun onPackageLoaded(param: XposedModuleInterface.PackageLoadedParam) {
         registerPackage(param, param.defaultClassLoader)
     }

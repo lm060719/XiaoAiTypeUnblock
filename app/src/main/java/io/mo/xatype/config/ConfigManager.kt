@@ -6,14 +6,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import io.github.libxposed.api.XposedInterface
-import io.mo.xatype.provider.LogContentProvider
+import io.mo.xatype.BuildConfig
+import io.mo.xatype.provider.ConfigProvider
 import io.mo.xatype.util.XposedUtils
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 净化/机型解锁相关开关。
  *
- * 取值由设置应用通过 [LogContentProvider] 下发：宿主进程第一次读取开关时向 Provider
+ * 取值由设置应用通过 [ConfigProvider] 下发：宿主进程第一次读取开关时向 Provider
  * 读一次，成功后缓存到进程结束；失败后 [RETRY_DELAY_MS] 内不再重试，避免高频 Hook
  * 反复发起跨进程调用。设置页的改动在输入法进程重启后生效。
  */
@@ -28,9 +29,11 @@ object ConfigManager {
     const val KEY_TELEMETRY_BLOCK = "pref_telemetry_block"
     const val KEY_VERBOSE_LOG = "pref_verbose_log"
 
-    private val PROVIDER_URI: Uri = Uri.parse("content://io.mo.xatype.logprovider")
+    /** Built from the same fields the manifest uses, so the two can never drift apart. */
+    private val PROVIDER_URI: Uri =
+        Uri.parse("content://${BuildConfig.APPLICATION_ID}.${ConfigProvider.AUTHORITY_SUFFIX}")
 
-    /** 全部开关；设置页与 [LogContentProvider] 都按这张表遍历，新增开关只需改这里。 */
+    /** 全部开关；设置页与 [ConfigProvider] 都按这张表遍历，新增开关只需改这里。 */
     val ALL_KEYS = listOf(
         KEY_AI_SAFETY, KEY_VOICE_MODERATION, KEY_CLOUD_BLACKLIST,
         KEY_OS_VERSION_UNBLOCK, KEY_AI_ABILITY_UNLOCK, KEY_TELEMETRY_BLOCK,
@@ -102,7 +105,7 @@ object ConfigManager {
         retryAfter = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
         try {
             val bundle = context.contentResolver.call(
-                PROVIDER_URI, LogContentProvider.METHOD_GET_CONFIG, null, Bundle()
+                PROVIDER_URI, ConfigProvider.METHOD_GET_CONFIG, null, Bundle()
             ) ?: return
             values = ALL_KEYS.associateWith { key -> bundle.getBoolean(key, false) }
             retryAfter = 0L

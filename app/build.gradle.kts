@@ -67,5 +67,4 @@ dependencies {
     compileOnly(files("libs/libxposed-api-102.0.0.jar"))
     implementation("io.github.libxposed:service:102.0.0")
     implementation("org.luckypray:dexkit:2.3.0")
-    implementation("androidx.appcompat:appcompat:1.6.1")
 }
