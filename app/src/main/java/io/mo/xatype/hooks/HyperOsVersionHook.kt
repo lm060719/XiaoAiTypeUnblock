@@ -13,8 +13,6 @@ import java.lang.reflect.Modifier
 
 object HyperOsVersionHook {
 
-    private var hasLoggedSysProp = false
-
     fun install(module: XposedInterface, classLoader: ClassLoader) {
         val generation = TargetCompatibility.detect(classLoader)
 
@@ -64,7 +62,6 @@ object HyperOsVersionHook {
                     if (mock == null) {
                         chain.proceed()
                     } else {
-                        logPropertyMock(module, key, mock)
                         mock
                     }
                 }
@@ -80,7 +77,6 @@ object HyperOsVersionHook {
                     if (mock == null) {
                         chain.proceed()
                     } else {
-                        logPropertyMock(module, key, mock)
                         mock
                     }
                 }
@@ -100,10 +96,7 @@ object HyperOsVersionHook {
                     val def = (chain.getArg(1) as? Number)?.toInt() ?: 0
 
                     when (key) {
-                        "ro.mi.os.version.code" -> {
-                            logPropertyMock(module, key, "4")
-                            4
-                        }
+                        "ro.mi.os.version.code" -> 4
                         "ro.miui.ui.version.code" -> {
                             val orig = (chain.proceed() as? Number)?.toInt() ?: def
                             if (orig <= 0) 15 else orig
@@ -125,7 +118,6 @@ object HyperOsVersionHook {
                 module.hook(methodGetLong).intercept { chain ->
                     val key = mockKey(chain) ?: return@intercept chain.proceed()
                     if (key == "ro.mi.os.version.code") {
-                        logPropertyMock(module, key, "4")
                         4L
                     } else {
                         chain.proceed()
@@ -170,13 +162,6 @@ object HyperOsVersionHook {
         else -> null
     }
 
-    private fun logPropertyMock(module: XposedInterface, key: String, mockVal: String) {
-        if (!hasLoggedSysProp) {
-            hasLoggedSysProp = true
-            XposedUtils.logDebug(module) { "[HyperOS Unblock] SystemProperties.$key -> mock '$mockVal'" }
-        }
-    }
-
     /**
      * 2. Reset the cached "below OS 4" flag in case its class initialized
      *    before the SystemProperties mock took effect.
@@ -188,9 +173,7 @@ object HyperOsVersionHook {
             for (field in gateClass.declaredFields) {
                 if (Modifier.isStatic(field.modifiers) && field.type == java.lang.Boolean.TYPE) {
                     field.isAccessible = true
-                    val oldVal = field.getBoolean(null)
                     field.setBoolean(null, false)
-                    XposedUtils.logDebug(module) { "[HyperOS Unblock] Patched ${gateClass.name}.${field.name} from $oldVal to false" }
                 }
             }
         } catch (t: Throwable) {
@@ -208,14 +191,12 @@ object HyperOsVersionHook {
         // isOS4Service(Context) -> return true
         hookAiVersionGetter(module, aiVersionClass, "isOS4Service") { chain ->
             if (!ConfigManager.isOsVersionUnblockEnabled()) return@hookAiVersionGetter chain.proceed()
-            XposedUtils.logDebug(module) { "[HyperOS Unblock] AIVersion.isOS4Service() -> true" }
             true
         }
 
         // isServiceSupport(Context) -> return true
         hookAiVersionGetter(module, aiVersionClass, "isServiceSupport") { chain ->
             if (!ConfigManager.isOsVersionUnblockEnabled()) return@hookAiVersionGetter chain.proceed()
-            XposedUtils.logDebug(module) { "[HyperOS Unblock] AIVersion.isServiceSupport() -> true" }
             true
         }
 
@@ -267,7 +248,6 @@ object HyperOsVersionHook {
                 val activity = chain.getThisObject() as? Activity
                 val dialogType = activity?.intent?.getStringExtra("dialog_type")
                 if ("OS_VERSION_UNSUPPORTED" == dialogType) {
-                    XposedUtils.logDebug(module) { "[HyperOS Unblock] Suppressed OS_VERSION_UNSUPPORTED DialogHostActivity" }
                     activity.finish()
                     return@intercept null
                 }
