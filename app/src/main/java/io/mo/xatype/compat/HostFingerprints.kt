@@ -14,20 +14,20 @@ import org.luckypray.dexkit.wrap.DexMethod
  * the cloud blacklist attach. Each one must match exactly one member;
  * ambiguity is treated as a miss rather than a guess.
  *
- * Everything the removed keyboard / appearance features used to scan for was
- * dropped with them, so a scan now covers six keys instead of seventy-four.
+ * Only the six retainable purify hooks are scanned for; a miss disables just the
+ * hook that needs the symbol.
  */
 internal object HostFingerprints {
 
     fun resolve(bridge: DexKitBridge, loader: ClassLoader): FingerprintResult {
         val collector = FingerprintCollector()
         val v21788 = TargetCompatibility.detect(loader) == TargetGeneration.V21788
-        collector.put(HostSymbols.AI_SAFETY_PARSERS) { listOf(aiSafetyParsers(bridge, loader)) }
-        collector.put(HostSymbols.VOICE_MODERATION) { listOf(listOf(voiceModeration(bridge, v21788))) }
-        collector.put(HostSymbols.ASR_ERROR_MAPPER) { listOf(listOf(asrErrorMapper(bridge, loader))) }
-        collector.put(HostSymbols.ASR_ERROR_CALLBACK) { listOf(listOf(asrErrorCallback(bridge))) }
-        collector.put(HostSymbols.OS_VERSION_GATE) { listOf(listOf(osVersionGate(bridge, loader))) }
-        collector.put(HostSymbols.CLOUD_BLACKLIST) { listOf(listOf(cloudBlacklistAttach(bridge))) }
+        collector.put(HostSymbols.AI_SAFETY_PARSERS) { aiSafetyParsers(bridge, loader) }
+        collector.put(HostSymbols.VOICE_MODERATION) { listOf(voiceModeration(bridge, v21788)) }
+        collector.put(HostSymbols.ASR_ERROR_MAPPER) { listOf(asrErrorMapper(bridge, loader)) }
+        collector.put(HostSymbols.ASR_ERROR_CALLBACK) { listOf(asrErrorCallback(bridge)) }
+        collector.put(HostSymbols.OS_VERSION_GATE) { listOf(osVersionGate(bridge, loader)) }
+        collector.put(HostSymbols.CLOUD_BLACKLIST) { listOf(cloudBlacklistAttach(bridge)) }
         return collector.result()
     }
 

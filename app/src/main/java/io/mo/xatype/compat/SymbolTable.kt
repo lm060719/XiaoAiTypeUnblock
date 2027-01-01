@@ -32,15 +32,13 @@ internal class FingerprintCollector {
     private val missing = LinkedHashMap<String, String>()
     private val retryable = LinkedHashSet<String>()
 
-    /** [block] returns one descriptor list per key, in [keys] order. */
-    fun put(vararg keys: String, block: () -> List<List<String>>) {
+    /** [block] returns every descriptor for one key; a miss is recorded, never thrown. */
+    fun put(key: String, block: () -> List<String>) {
         try {
-            val values = block()
-            if (values.size != keys.size) throw FingerprintMiss("Expected ${keys.size} results, got ${values.size}")
-            values.forEachIndexed { index, entries -> resolved[keys[index]] = entries }
+            resolved[key] = block()
         } catch (t: Throwable) {
-            keys.forEach { missing[it] = (t as? FingerprintMiss)?.message ?: t.toString() }
-            if (t !is FingerprintMiss) retryable.addAll(keys)
+            missing[key] = (t as? FingerprintMiss)?.message ?: t.toString()
+            if (t !is FingerprintMiss) retryable.add(key)
         }
     }
 
@@ -75,7 +73,6 @@ abstract class SymbolTable(
      * read through the class loader and the result is not cached.
      * @param moduleStamp identifies the installed module build, so any
      * reinstall rescans even when the version code is unchanged.
-     * @param loadNative loads libdexkit; only called on a cache miss.
      * @return a one-line summary for the module log.
      */
     @Synchronized
@@ -83,8 +80,7 @@ abstract class SymbolTable(
         loader: ClassLoader,
         apkPath: String?,
         cacheFile: File?,
-        moduleStamp: String,
-        loadNative: () -> Unit = { System.loadLibrary("dexkit") }
+        moduleStamp: String
     ): String {
         classLoader = loader
         activeCache = cacheFile
@@ -104,7 +100,7 @@ abstract class SymbolTable(
 
         val started = System.nanoTime()
         val result = try {
-            val scanned = performScan(loader, apkPath, loadNative)
+            val scanned = performScan(loader, apkPath)
             val invalid = scanned.resolved.filter { (name, values) -> name !in keys || !validateValues(name, values) }.keys
             val absent = keys.toSet() - scanned.resolved.keys - scanned.missing.keys
             FingerprintResult(scanned.resolved - invalid,
@@ -127,8 +123,8 @@ abstract class SymbolTable(
         return "fingerprint scan ${elapsed}ms: ${result.resolved.size} resolved" + describeMissing()
     }
 
-    protected open fun performScan(loader: ClassLoader, apkPath: String?, loadNative: () -> Unit): FingerprintResult {
-        loadNative()
+    private fun performScan(loader: ClassLoader, apkPath: String?): FingerprintResult {
+        System.loadLibrary("dexkit")
         val bridge = apkPath?.let { DexKitBridge.create(it) } ?: DexKitBridge.create(loader, false)
         return bridge.use { scan(it, loader) }
     }

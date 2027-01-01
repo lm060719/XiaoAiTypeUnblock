@@ -4,7 +4,10 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
-/** Hash every ZIP entry, including DEX entries at the start of large central directories. */
+/**
+ * Digest of every entry's name, CRC and sizes, sorted by name. Entry content is never read,
+ * so the cost stays flat regardless of APK size.
+ */
 internal object ApkFingerprint {
     fun of(apk: File): String? = runCatching {
         val digest = MessageDigest.getInstance("SHA-256")
