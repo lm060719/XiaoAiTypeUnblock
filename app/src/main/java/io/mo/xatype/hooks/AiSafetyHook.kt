@@ -10,18 +10,29 @@ import java.util.regex.Pattern
 
 object AiSafetyHook {
 
-    private val SAFETY_BLOCKED_PATTERN = Pattern.compile(
+    /** The key as it appears in a plain JSON payload. */
+    private val SAFETY_BLOCKED = Pattern.compile(
         "\"safety_blocked\"\\s*:\\s*true",
+        Pattern.CASE_INSENSITIVE
+    )
+
+    /** The same key inside a JSON string field, where its own quotes are escaped (`\"`). */
+    private val SAFETY_BLOCKED_ESCAPED = Pattern.compile(
+        "\\\\\"safety_blocked\\\\\"\\s*:\\s*true",
         Pattern.CASE_INSENSITIVE
     )
 
     /**
      * Returns [input] with every `safety_blocked` flag forced to false, or [input] itself when
-     * there is none. The pattern is case-insensitive, so no pre-filter on the raw string is used:
-     * a case-sensitive check would skip payloads such as `"SAFETY_BLOCKED":true`.
+     * there is none. Both the plain and the string-escaped form are rewritten: a reply may be
+     * nested as `{"payload":"{\\"safety_blocked\\":true}"}`, and a plain-only pattern would miss it.
+     * The patterns are case-insensitive, so no pre-filter on the raw string is used: a
+     * case-sensitive check would skip payloads such as `"SAFETY_BLOCKED":true`.
      */
-    private fun sanitizeJson(input: String?): String? = input?.let {
-        SAFETY_BLOCKED_PATTERN.matcher(it).replaceAll("\"safety_blocked\": false")
+    private fun sanitizeJson(input: String?): String? = input?.let { json ->
+        SAFETY_BLOCKED_ESCAPED.matcher(json)
+            .replaceAll("\\\\\"safety_blocked\\\\\": false")
+            .let { SAFETY_BLOCKED.matcher(it).replaceAll("\"safety_blocked\": false") }
     }
 
     fun install(module: XposedInterface, classLoader: ClassLoader) {

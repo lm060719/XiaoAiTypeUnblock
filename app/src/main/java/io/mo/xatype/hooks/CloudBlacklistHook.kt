@@ -17,11 +17,15 @@ object CloudBlacklistHook {
             try {
                 module.hook(methodAttach).intercept { chain ->
                     if (!ConfigManager.isCloudBlacklistEnabled()) return@intercept chain.proceed()
+                    // Which of the five arguments actually carries the blacklist has never been
+                    // verified against a real attach; the shapes below are the evidence needed to
+                    // settle it (lengths and heads only, the payload itself stays out of the log).
+                    XposedUtils.logDebug(module) { "[Cloud Blacklist] onPyCloudAttachUpdate(${describeArgs(chain)})" }
                     val blacklistStr = chain.getArg(1) as? String
                     if (!blacklistStr.isNullOrEmpty()) {
-                        XposedUtils.logDebug(module) { "[Cloud Blacklist] Intercepted and cleared cloud blacklist (len=${blacklistStr.length}) in $label" }
+                        XposedUtils.logDebug(module) { "[Cloud Blacklist] Cleared args 1/2 (len=${blacklistStr.length}) in $label" }
                     }
-                    // Replace blacklist string and version with empty strings
+                    // Replace the assumed blacklist string and version with empty strings.
                     chain.proceed(arrayOf(chain.getArg(0), "", "", chain.getArg(3), chain.getArg(4)))
                 }
                 XposedUtils.log(module, "[Cloud Blacklist] Hooked $label()")
@@ -71,6 +75,13 @@ object CloudBlacklistHook {
             }
         }
     }
+
+    /** Argument shapes only: code plus each string's length and first 80 chars. */
+    private fun describeArgs(chain: XposedInterface.Chain): String =
+        (0 until chain.args.size).joinToString { index ->
+            val arg = chain.getArg(index)
+            if (arg is String) "$index=String(len=${arg.length}, head=${arg.take(80)})" else "$index=$arg"
+        }
 
     /** Verified on 0.2.701 to 0.2.1053; used only when the fingerprint is unavailable. */
     private fun legacyAttachMethod(classLoader: ClassLoader): Method? =
