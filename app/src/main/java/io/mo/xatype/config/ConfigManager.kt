@@ -50,9 +50,29 @@ object ConfigManager {
     @Volatile private var failureLogged = false
     @Volatile private var retryAfter = 0L
     private val syncing = AtomicBoolean()
+    /** 配置首次加载成功后执行一次的监听器。 */
+    private val loadedListeners = mutableListOf<() -> Unit>()
 
     fun init(module: XposedInterface) {
         this.module = module
+    }
+
+    /**
+     * 配置首次加载成功后执行一次；已经加载过则立即执行。
+     *
+     * 供只在安装阶段才有机会拿到的对象使用：安装发生在 Application 创建之前，
+     * 那时读开关只能拿到默认的 off，之后也没有第二次机会。
+     */
+    fun onLoaded(listener: () -> Unit) {
+        val runNow = synchronized(loadedListeners) {
+            if (values != null) {
+                true
+            } else {
+                loadedListeners += listener
+                false
+            }
+        }
+        if (runNow) listener()
     }
 
     /** 宿主进程启动时读一次；之后重复调用不会重复跨进程。 */
@@ -90,6 +110,7 @@ object ConfigManager {
                 failureLogged = false
                 module?.let { XposedUtils.log(it, "[Config] Settings sync recovered") }
             }
+            notifyLoaded()
         } catch (t: Throwable) {
             if (!failureLogged) {
                 failureLogged = true
@@ -111,6 +132,20 @@ object ConfigManager {
         return current()[key] ?: false
     }
     private fun current(): Map<String, Boolean> = values ?: defaults
+
+    /** 配置第一次读到手时通知一次，之后清空；单个回调失败不影响其它。 */
+    private fun notifyLoaded() {
+        val pending = synchronized(loadedListeners) {
+            loadedListeners.toList().also { loadedListeners.clear() }
+        }
+        pending.forEach { listener ->
+            try {
+                listener()
+            } catch (t: Throwable) {
+                module?.let { XposedUtils.logError(it, "[Config] Post-load step failed", t) }
+            }
+        }
+    }
 
     fun isAiSafetyEnabled() = bool(KEY_AI_SAFETY)
     fun isVoiceModerationEnabled() = bool(KEY_VOICE_MODERATION)
