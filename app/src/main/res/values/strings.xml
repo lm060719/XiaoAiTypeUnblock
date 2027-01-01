@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">超级小爱输入法净化</string>
+    <string name="restart_hint">修改开关后请重启输入法进程（或重启手机）生效。</string>
     <string name="module_description">解除超级小爱输入法的内容风控、语音转写审查、云端黑名单与遥测埋点，并解除澎湃 OS 版本与 AI 功能机型限制</string>
 </resources>
