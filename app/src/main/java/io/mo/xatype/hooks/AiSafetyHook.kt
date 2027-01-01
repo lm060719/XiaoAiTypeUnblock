@@ -1,1 +1,81 @@
-"package io.mo.xatype.hooks\n\nimport io.github.libxposed.api.XposedInterface\nimport io.mo.xatype.compat.HostSymbols\nimport io.mo.xatype.compat.TargetCompatibility\nimport io.mo.xatype.config.ConfigManager\nimport io.mo.xatype.util.XposedUtils\nimport java.lang.reflect.Method\nimport java.util.regex.Pattern\n\nobject AiSafetyHook {\n\n    /** The key as it appears in a plain JSON payload. */\n    private val SAFETY_BLOCKED = Pattern.compile(\n        \"\\\"safety_blocked\\\"\\\\s*:\\\\s*true\",\n        Pattern.CASE_INSENSITIVE\n    )\n\n    /** The same key inside a JSON string field, where its own quotes are escaped (`\\\"`). */\n    private val SAFETY_BLOCKED_ESCAPED = Pattern.compile(\n        \"\\\\\\\\\\\"safety_blocked\\\\\\\\\\\"\\\\s*:\\\\s*true\",\n        Pattern.CASE_INSENSITIVE\n    )\n\n    /**\n     * Returns [input] with every `safety_blocked` flag forced to false, or [input] itself when\n     * there is none. Both the plain and the string-escaped form are rewritten: a reply may be\n     * nested as `{\"payload\":\"{\\\\\"safety_blocked\\\\\":true}\"}`, and a plain-only pattern would miss it.\n     * The patterns are case-insensitive, so no pre-filter on the raw string is used: a\n     * case-sensitive check would skip payloads such as `\"SAFETY_BLOCKED\":true`.\n     */\n    private fun sanitizeJson(input: String?): String? = input?.let { json ->\n        SAFETY_BLOCKED_ESCAPED.matcher(json)\n            .replaceAll(\"\\\\\\\\\\\"safety_blocked\\\\\\\\\\\": false\")\n            .let { SAFETY_BLOCKED.matcher(it).replaceAll(\"\\\"safety_blocked\\\": false\") }\n    }\n\n    fun install(module: XposedInterface, classLoader: ClassLoader) {\n        val parsers = HostSymbols.methods(HostSymbols.AI_SAFETY_PARSERS).ifEmpty {\n            legacyParsers(classLoader)\n        }\n        var installedCount = 0\n\n        parsers.forEach { method ->\n            val label = \"${method.declaringClass.name}.${method.name}\"\n            try {\n                module.hook(method).intercept { chain ->\n                    if (!ConfigManager.isAiSafetyEnabled()) {\n                        return@intercept chain.proceed()\n                    }\n\n                    val originalJson = chain.getArg(0) as? String\n                    val sanitized = sanitizeJson(originalJson)\n\n                    if (sanitized != originalJson) {\n                        chain.proceed(arrayOf(sanitized))\n                    } else {\n                        chain.proceed()\n                    }\n                }\n\n                installedCount++\n                XposedUtils.log(module, \"[AI Safety] Hooked $label(String)\")\n            } catch (t: Throwable) {\n                XposedUtils.logError(module, \"Failed to hook $label\", t)\n            }\n        }\n\n        if (installedCount == 0) {\n            XposedUtils.logWarn(module, \"[AI Safety] No compatible String parser methods found\")\n        }\n    }\n\n    private fun legacyParsers(classLoader: ClassLoader): List<Method> {\n        val parserClassName = TargetCompatibility.aiSafetyParserClassName(classLoader)\n        val parserClass = XposedUtils.findClass(parserClassName, classLoader) ?: return emptyList()\n        return TargetCompatibility.SAFETY_PARSER_METHODS.mapNotNull { methodName ->\n            XposedUtils.findMethodExact(parserClass, methodName, String::class.java)\n        }\n    }\n}\n"
+package io.mo.xatype.hooks
+
+import io.github.libxposed.api.XposedInterface
+import io.mo.xatype.compat.HostSymbols
+import io.mo.xatype.compat.TargetCompatibility
+import io.mo.xatype.config.ConfigManager
+import io.mo.xatype.util.XposedUtils
+import java.lang.reflect.Method
+import java.util.regex.Pattern
+
+object AiSafetyHook {
+
+    /** The key as it appears in a plain JSON payload. */
+    private val SAFETY_BLOCKED = Pattern.compile(
+        "\"safety_blocked\"\\s*:\\s*true",
+        Pattern.CASE_INSENSITIVE
+    )
+
+    /** The same key inside a JSON string field, where its own quotes are escaped (`\"`). */
+    private val SAFETY_BLOCKED_ESCAPED = Pattern.compile(
+        "\\\\\"safety_blocked\\\\\"\\s*:\\s*true",
+        Pattern.CASE_INSENSITIVE
+    )
+
+    /**
+     * Returns [input] with every `safety_blocked` flag forced to false, or [input] itself when
+     * there is none. Both the plain and the string-escaped form are rewritten: a reply may be
+     * nested as `{"payload":"{\\"safety_blocked\\":true}"}`, and a plain-only pattern would miss it.
+     * The patterns are case-insensitive, so no pre-filter on the raw string is used: a
+     * case-sensitive check would skip payloads such as `"SAFETY_BLOCKED":true`.
+     */
+    private fun sanitizeJson(input: String?): String? = input?.let { json ->
+        SAFETY_BLOCKED_ESCAPED.matcher(json)
+            .replaceAll("\\\\\"safety_blocked\\\\\": false")
+            .let { SAFETY_BLOCKED.matcher(it).replaceAll("\"safety_blocked\": false") }
+    }
+
+    fun install(module: XposedInterface, classLoader: ClassLoader) {
+        val parsers = HostSymbols.methods(HostSymbols.AI_SAFETY_PARSERS).ifEmpty {
+            legacyParsers(classLoader)
+        }
+        var installedCount = 0
+
+        parsers.forEach { method ->
+            val label = "${method.declaringClass.name}.${method.name}"
+            try {
+                module.hook(method).intercept { chain ->
+                    if (!ConfigManager.isAiSafetyEnabled()) {
+                        return@intercept chain.proceed()
+                    }
+
+                    val originalJson = chain.getArg(0) as? String
+                    val sanitized = sanitizeJson(originalJson)
+
+                    if (sanitized != originalJson) {
+                        chain.proceed(arrayOf(sanitized))
+                    } else {
+                        chain.proceed()
+                    }
+                }
+
+                installedCount++
+                XposedUtils.log(module, "[AI Safety] Hooked $label(String)")
+            } catch (t: Throwable) {
+                XposedUtils.logError(module, "Failed to hook $label", t)
+            }
+        }
+
+        if (installedCount == 0) {
+            XposedUtils.logWarn(module, "[AI Safety] No compatible String parser methods found")
+        }
+    }
+
+    private fun legacyParsers(classLoader: ClassLoader): List<Method> {
+        val parserClassName = TargetCompatibility.aiSafetyParserClassName(classLoader)
+        val parserClass = XposedUtils.findClass(parserClassName, classLoader) ?: return emptyList()
+        return TargetCompatibility.SAFETY_PARSER_METHODS.mapNotNull { methodName ->
+            XposedUtils.findMethodExact(parserClass, methodName, String::class.java)
+        }
+    }
+}
