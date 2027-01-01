@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -90,7 +91,7 @@ class MainActivity : AppCompatActivity() {
                 card.addView(divider())
             }
         }
-        val margin = LinearLayout.MarginLayoutParams(
+        val margin = ViewGroup.MarginLayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = if (first) 0 else dp(16)
         }
@@ -125,8 +126,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun divider(): View = View(this).apply {
         setBackgroundColor(getColor(R.color.card_stroke))
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        marginStart = dp(4)
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+            marginStart = dp(4)
+        }
         layoutParams = lp
     }
 
