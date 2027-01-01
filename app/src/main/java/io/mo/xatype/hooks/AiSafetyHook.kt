@@ -74,7 +74,7 @@ object AiSafetyHook {
     private fun legacyParsers(classLoader: ClassLoader): List<Method> {
         val parserClassName = TargetCompatibility.aiSafetyParserClassName(classLoader)
         val parserClass = XposedUtils.findClass(parserClassName, classLoader) ?: return emptyList()
-        return listOf("h", "e", "f").mapNotNull { methodName ->
+        return TargetCompatibility.SAFETY_PARSER_METHODS.mapNotNull { methodName ->
             XposedUtils.findMethodExact(parserClass, methodName, String::class.java)
         }
     }

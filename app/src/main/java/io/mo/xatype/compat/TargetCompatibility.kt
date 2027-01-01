@@ -18,6 +18,9 @@ enum class TargetGeneration {
 
 object TargetCompatibility {
 
+    /** Legacy JSON parser method names, tried in this order when no fingerprint is available. */
+    internal val SAFETY_PARSER_METHODS = listOf("h", "e", "f")
+
     private val detectedGenerations = WeakHashMap<ClassLoader, TargetGeneration>()
 
     fun voiceModerationClassName(classLoader: ClassLoader): String =
@@ -44,6 +47,24 @@ object TargetCompatibility {
             TargetGeneration.V21448 -> "m8.e"
             TargetGeneration.V21053 -> "r8.d"
             else -> "s8.d"
+        }
+
+    /**
+     * Class carrying the ASR error payload, for the generations whose callback takes it instead
+     * of a Bundle; null means that generation hands over a Bundle.
+     */
+    fun asrErrorClassName(classLoader: ClassLoader): String? =
+        when (detect(classLoader)) {
+            TargetGeneration.V21788 -> "lp"
+            TargetGeneration.V21571 -> "oc.c"
+            else -> null
+        }
+
+    /** Callback method name; the two generations above pass the error object, the rest a Bundle. */
+    fun asrCallbackMethodName(classLoader: ClassLoader): String =
+        when (detect(classLoader)) {
+            TargetGeneration.V21788, TargetGeneration.V21571 -> "c"
+            else -> "e"
         }
 
     @Synchronized
@@ -86,7 +107,7 @@ object TargetCompatibility {
         TargetGeneration.LEGACY -> "f"
         // Unknown build: keep the entry point the 1053-era profile uses when it is there.
         TargetGeneration.UNKNOWN -> {
-            val helper = XposedUtils.findClass("a8.n", classLoader)
+            val helper = XposedUtils.findClass(voiceModerationClassName(classLoader), classLoader)
             val matches = hasMethod(
                 helper, "g", Void.TYPE,
                 Context::class.java, String::class.java, String::class.java
@@ -180,7 +201,7 @@ object TargetCompatibility {
         classLoader: ClassLoader
     ): Boolean {
         val clazz = XposedUtils.findClass(className, classLoader) ?: return false
-        return listOf("h", "e", "f").count { name ->
+        return SAFETY_PARSER_METHODS.count { name ->
             clazz.declaredMethods.any { method ->
                 method.name == name &&
                     method.parameterTypes.contentEquals(arrayOf(String::class.java))

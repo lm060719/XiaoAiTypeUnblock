@@ -49,12 +49,9 @@ object AiAbilityUnlockHook {
             }
             try {
                 module.hook(method).intercept { chain ->
-                    if (!ConfigManager.isAiAbilityUnlockEnabled()) return@intercept chain.proceed()
-
-                    val original = chain.proceed()
-                    if (original == true) return@intercept true
-
-                    true
+                    // Force the verdict without running the original: the gate is called on every
+                    // request, and its result is discarded either way.
+                    if (!ConfigManager.isAiAbilityUnlockEnabled()) chain.proceed() else true
                 }
                 installed++
                 XposedUtils.log(module, "[AI Ability] Hooked AIDetail.$methodName()")

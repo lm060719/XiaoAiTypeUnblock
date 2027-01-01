@@ -8,18 +8,14 @@ import android.os.Process
 object ProviderAccess {
     const val IME = "com.xiaomi.type"
 
-    /** Every process in the module's scope: only the input method reads settings. */
-    val SCOPE: Set<String> = setOf(IME)
-
-    fun isAllowed(context: Context, uid: Int, allowed: Set<String>): Boolean {
+    fun isAllowed(context: Context, uid: Int): Boolean {
         if (uid == Process.myUid()) return true
-        val packages = context.packageManager.getPackagesForUid(uid) ?: return false
-        return packages.any { it in allowed }
+        return context.packageManager.getPackagesForUid(uid)?.contains(IME) == true
     }
 
-    fun require(context: Context?, allowed: Set<String>) {
+    fun require(context: Context?) {
         val ctx = checkNotNull(context)
-        if (!isAllowed(ctx, Binder.getCallingUid(), allowed)) {
+        if (!isAllowed(ctx, Binder.getCallingUid())) {
             throw SecurityException("Caller is not allowed to use this provider")
         }
     }
