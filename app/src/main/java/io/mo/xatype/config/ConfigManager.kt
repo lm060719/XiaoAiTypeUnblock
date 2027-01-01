@@ -27,7 +27,6 @@ object ConfigManager {
     const val KEY_OS_VERSION_UNBLOCK = "pref_os_version_unblock"
     const val KEY_AI_ABILITY_UNLOCK = "pref_ai_ability_unlock"
     const val KEY_TELEMETRY_BLOCK = "pref_telemetry_block"
-    const val KEY_VERBOSE_LOG = "pref_verbose_log"
 
     /** Built from the same fields the manifest uses, so the two can never drift apart. */
     private val PROVIDER_URI: Uri =
@@ -36,8 +35,7 @@ object ConfigManager {
     /** 全部开关；设置页与 [ConfigProvider] 都按这张表遍历，新增开关只需改这里。 */
     val ALL_KEYS = listOf(
         KEY_AI_SAFETY, KEY_VOICE_MODERATION, KEY_CLOUD_BLACKLIST,
-        KEY_OS_VERSION_UNBLOCK, KEY_AI_ABILITY_UNLOCK, KEY_TELEMETRY_BLOCK,
-        KEY_VERBOSE_LOG
+        KEY_OS_VERSION_UNBLOCK, KEY_AI_ABILITY_UNLOCK, KEY_TELEMETRY_BLOCK
     )
 
     /** 读取失败后的重试间隔；期间开关继续按默认值（全 off）返回。 */
@@ -155,7 +153,6 @@ object ConfigManager {
     fun isOsVersionUnblockEnabled() = bool(KEY_OS_VERSION_UNBLOCK)
     fun isAiAbilityUnlockEnabled() = bool(KEY_AI_ABILITY_UNLOCK)
     fun isTelemetryBlockEnabled() = bool(KEY_TELEMETRY_BLOCK)
-    fun isVerboseLogEnabled() = bool(KEY_VERBOSE_LOG)
 
     fun getLocalPrefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

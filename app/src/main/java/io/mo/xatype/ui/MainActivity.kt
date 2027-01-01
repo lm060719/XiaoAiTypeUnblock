@@ -14,7 +14,7 @@ import io.mo.xatype.R
 import io.mo.xatype.config.ConfigManager
 
 /**
- * 净化设置页：仅保留「内容与隐私净化」「系统与机型解锁」两组开关，外加一个诊断开关。
+ * 净化设置页：仅保留「内容与隐私净化」「系统与机型解锁」两组开关。
  * 平台 Activity + 平台控件即可，不需要 AppCompat。
  */
 class MainActivity : Activity() {
@@ -39,12 +39,6 @@ class MainActivity : Activity() {
                 Feature(ConfigManager.KEY_OS_VERSION_UNBLOCK, "解除澎湃 OS 4+ 限制"),
                 Feature(ConfigManager.KEY_AI_ABILITY_UNLOCK, "解除 AI 功能机型限制")
             )
-        ),
-        // 没有这个入口时 isVerboseLogEnabled() 恒为 false，XposedUtils.logDebug 全是死代码，
-        // 指纹未命中、云黑名单参数形状这些排障信息也就永远看不到。
-        FeatureGroup(
-            "诊断",
-            listOf(Feature(ConfigManager.KEY_VERBOSE_LOG, "详细日志（排障用）"))
         )
     )
 
