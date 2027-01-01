@@ -15,8 +15,6 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.xiaomi.type" />
-        <package android:name="com.miui.phrase" />
-        <package android:name="com.android.systemui" />
     </queries>
 
     <application

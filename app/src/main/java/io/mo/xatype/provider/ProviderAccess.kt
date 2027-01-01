@@ -4,15 +4,12 @@ import android.content.Context
 import android.os.Binder
 import android.os.Process
 
-/** Caller check shared by the exported providers: the module itself plus a fixed set of hooked packages. */
+/** Caller check for the exported settings provider: the module itself plus the hooked input method. */
 object ProviderAccess {
     const val IME = "com.xiaomi.type"
-    const val PHRASE = "com.miui.phrase"
-    const val SYSTEM_UI = "com.android.systemui"
 
-    val IME_ONLY: Set<String> = setOf(IME)
-    /** Every process in the module's scope: they all read settings through [LogContentProvider]. */
-    val SCOPE: Set<String> = setOf(IME, PHRASE, SYSTEM_UI)
+    /** Every process in the module's scope: only the input method reads settings. */
+    val SCOPE: Set<String> = setOf(IME)
 
     fun isAllowed(context: Context, uid: Int, allowed: Set<String>): Boolean {
         if (uid == Process.myUid()) return true

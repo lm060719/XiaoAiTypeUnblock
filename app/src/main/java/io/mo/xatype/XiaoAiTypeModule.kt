@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
-import io.mo.xatype.compat.AdaptationReporter
 import io.mo.xatype.compat.HostSymbols
 import io.mo.xatype.compat.TargetCompatibility
 import io.mo.xatype.config.ConfigManager
@@ -82,7 +81,7 @@ class XiaoAiTypeModule : XposedModule() {
         val state = param.savedInstanceState as Array<*>
         val application = XposedUtils.currentApplication()
         if (application != null && packages.isEmpty()) {
-            ConfigManager.init(this, application.packageName == TARGET_PACKAGE, systemUi = false)
+            ConfigManager.init(this)
             ConfigManager.syncFromProvider(application)
         }
         for (snapshot in state[0] as Array<*>) {
@@ -97,7 +96,7 @@ class XiaoAiTypeModule : XposedModule() {
     }
 
     private fun install(loaded: LoadedPackage, application: Application? = null) {
-        ConfigManager.init(this, loaded.first && loaded.name == TARGET_PACKAGE, systemUi = false)
+        ConfigManager.init(this)
         val app = application ?: XposedUtils.currentApplication()
         if (app != null) {
             try {
@@ -106,16 +105,15 @@ class XiaoAiTypeModule : XposedModule() {
                 XposedUtils.logError(this, "Initial settings sync failed", t)
             }
         }
-        AdaptationReporter.install(this, application)
         if (loaded.first) {
             processCacheDir = File(loaded.dataDir, "cache")
         }
 
         val classLoader = loaded.loader
-        XposedUtils.log(this, "================================================")
+        XposedUtils.log(this, "=========================================")
         XposedUtils.log(this, "XiaoAiTypeUnblock initialized on libxposed API 102")
         XposedUtils.log(this, "Target: ${loaded.name} (FirstPackage=${loaded.first})")
-        XposedUtils.log(this, "Framework: $frameworkName $frameworkVersion (API ${apiVersion})")
+        XposedUtils.log(this, "Framework: $frameworkName $frameworkVersion (API $apiVersion)")
         if (loaded.name == TARGET_PACKAGE) {
             XposedUtils.log(
                 this,
@@ -124,7 +122,7 @@ class XiaoAiTypeModule : XposedModule() {
             )
             initHostSymbols(loaded)
         }
-        XposedUtils.log(this, "================================================")
+        XposedUtils.log(this, "=========================================")
 
         try {
             HyperOsVersionHook.install(this, classLoader)
@@ -162,7 +160,6 @@ class XiaoAiTypeModule : XposedModule() {
             XposedUtils.logError(this, "Error installing CloudBlacklistHook", t)
         }
 
-        AdaptationReporter.report(this, TARGET_PACKAGE, HostSymbols)
         XposedUtils.log(this, "XiaoAiTypeUnblock purify hooks installation complete.")
     }
 

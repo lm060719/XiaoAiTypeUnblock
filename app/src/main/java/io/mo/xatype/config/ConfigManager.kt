@@ -49,7 +49,6 @@ object ConfigManager {
     @Volatile private var values: Map<String, Boolean>? = null
     /** Context retained so a first switch read can lazily fetch the provider when nothing synced yet. */
     @Volatile private var attachedContext: Context? = null
-    @Volatile internal var systemUiProcess = false
     @Volatile private var observing = false
     @Volatile private var observerAttempted = false
     @Volatile private var failureLogged = false
@@ -57,8 +56,7 @@ object ConfigManager {
     private val syncing = AtomicBoolean()
 
     @Synchronized
-    fun init(module: XposedInterface, ime: Boolean, systemUi: Boolean) {
-        if (systemUi) systemUiProcess = true
+    fun init(module: XposedInterface) {
         if (this.module == null) HookLifetime.onWorkerCleanup(::stopObserving)
         this.module = module
     }
