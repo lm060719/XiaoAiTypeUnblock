@@ -44,7 +44,7 @@ android {
             if (!releaseKeystorePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // Enable shrinking after the prototype and diagnostic variants copy the release defaults.
+            // Release shrinks and strips; debug keeps names and symbols for diagnostics.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
