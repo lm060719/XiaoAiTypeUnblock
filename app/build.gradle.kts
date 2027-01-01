@@ -19,8 +19,10 @@ android {
         targetSdk = 34
         versionCode = 332
         versionName = "2.3.3.6"
-        // DexKit ships a native library; the module only runs in ARM host processes.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // DexKit ships a native library for several ABIs; only the 64-bit ARM slice is
+        // kept, because the HyperOS host process that loads this module is arm64 and the
+        // other slices would only add dead weight to the APK.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
