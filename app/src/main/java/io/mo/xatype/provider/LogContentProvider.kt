@@ -7,12 +7,9 @@ import android.content.SharedPreferences
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
-import io.mo.xatype.compat.AdaptationStatus
 import io.mo.xatype.config.ConfigManager
-import org.json.JSONArray
-import org.json.JSONObject
 
-/** Settings and adaptation reports for the hooked processes. */
+/** Settings bridge for the hooked processes. */
 class LogContentProvider : ContentProvider() {
 
     companion object {
@@ -20,7 +17,6 @@ class LogContentProvider : ContentProvider() {
         val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY")
 
         const val METHOD_GET_CONFIG = "get_config"
-        const val METHOD_REPORT = AdaptationStatus.METHOD_REPORT
     }
 
     /** Held here because SharedPreferences only keeps weak references to listeners. */
@@ -41,10 +37,6 @@ class LogContentProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         ProviderAccess.require(context, ProviderAccess.SCOPE)
         return when (method) {
-            METHOD_REPORT -> {
-                saveAdaptationReport(extras)
-                Bundle()
-            }
             METHOD_GET_CONFIG -> readConfig()
             else -> super.call(method, arg, extras)
         }
@@ -62,24 +54,6 @@ class LogContentProvider : ContentProvider() {
             putBoolean(ConfigManager.KEY_TELEMETRY_BLOCK, local.getBoolean(ConfigManager.KEY_TELEMETRY_BLOCK, false))
             putBoolean(ConfigManager.KEY_VERBOSE_LOG, local.getBoolean(ConfigManager.KEY_VERBOSE_LOG, false))
         }
-    }
-
-    private fun saveAdaptationReport(extras: Bundle?) {
-        val ctx = context ?: return
-        val caller = callingPackage
-        val reported = extras?.getString(AdaptationStatus.EXTRA_PACKAGE) ?: return
-        val trusted = setOf(AdaptationStatus.IME_PACKAGE, AdaptationStatus.PHRASE_PACKAGE)
-        if (caller !in trusted || reported !in trusted) return
-        val json = JSONObject()
-            .put(AdaptationStatus.EXTRA_VERSION_CODE, extras.getLong(AdaptationStatus.EXTRA_VERSION_CODE, -1L))
-            .put(AdaptationStatus.EXTRA_MODULE_STAMP, extras.getString(AdaptationStatus.EXTRA_MODULE_STAMP))
-            .put(AdaptationStatus.EXTRA_SOURCE, extras.getString(AdaptationStatus.EXTRA_SOURCE))
-            .put(
-                AdaptationStatus.EXTRA_MISSING,
-                JSONArray(extras.getStringArrayList(AdaptationStatus.EXTRA_MISSING).orEmpty())
-            )
-        ctx.getSharedPreferences(AdaptationStatus.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putString(reported, json.toString()).apply()
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null

@@ -3,7 +3,6 @@ package io.mo.xatype.util
 import android.os.Handler
 import android.os.Looper
 import io.github.libxposed.api.XposedInterface
-import java.lang.ref.WeakReference
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -15,41 +14,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object HookLifetime {
     @Volatile var retired = false
         private set
-    private val mainCleanup = LinkedHashSet<() -> Unit>()
     private val workerCleanup = LinkedHashSet<() -> Unit>()
-    private val busy = LinkedHashMap<String, () -> Boolean>()
-    private val hostEngines = ArrayList<WeakReference<Any>>()
-
-    @Synchronized
-    fun onMainCleanup(cleanup: () -> Unit) {
-        check(!retired)
-        mainCleanup.add(cleanup)
-    }
 
     @Synchronized
     fun onWorkerCleanup(cleanup: () -> Unit) {
         check(!retired)
         workerCleanup.add(cleanup)
-    }
-
-    @Synchronized
-    fun waitForIdle(description: String, condition: () -> Boolean) {
-        busy[description] = condition
-    }
-
-    @Synchronized
-    fun begin(condition: () -> Boolean): Boolean = !retired && condition()
-
-    @Synchronized
-    fun trackEngine(engine: Any) {
-        check(!retired)
-        hostEngines.removeAll { it.get() == null }
-        hostEngines.add(WeakReference(engine))
-    }
-
-    @Synchronized
-    fun releaseEngine(engine: Any) {
-        hostEngines.removeAll { it.get().let { value -> value == null || value === engine } }
     }
 
     fun worker(name: String): ((() -> Unit) -> Unit) {
@@ -68,35 +38,40 @@ internal object HookLifetime {
         }
     }
 
+    /**
+     * Tears the module down so a hot reload starts from a clean state. Worker
+     * threads stop on the main thread: their cleanup waits for the thread to
+     * exit, and a hook call may still be holding the worker.
+     */
     fun retire(module: XposedInterface): Boolean {
-        val cleanup = onMain {
-            val actions = synchronized(this) {
-                val busyResource = busy.entries.firstOrNull { it.value() }?.key
-                    ?: "custom keyboard engine".takeIf { hostEngines.any { reference -> reference.get() != null } }
-                if (busyResource != null) {
-                    XposedUtils.logWarn(module, "Hot reload deferred: $busyResource is still active")
-                    return@onMain null
-                }
-                retired = true
-                mainCleanup.toList().asReversed() to workerCleanup.toList().asReversed()
-            }
-            actions.first.forEach { it() }
-            actions.second
-        } ?: return false
-        cleanup.forEach { it() }
+        val cleanup = synchronized(this) {
+            if (retired) return false
+            retired = true
+            workerCleanup.toList().asReversed()
+        }
+        val ran = onMain { cleanup.forEach { it() } }
+        if (!ran) {
+            XposedUtils.logWarn(module, "Hot reload deferred: cleanup did not run in time")
+            return false
+        }
         return true
     }
 
-    private fun <T> onMain(action: () -> T): T? {
+    private fun onMain(action: () -> Unit): Boolean {
         val main = Looper.getMainLooper()
-        if (Looper.myLooper() == main) return action()
+        if (Looper.myLooper() == main) {
+            return runCatching { action() }.isSuccess
+        }
         val claimed = AtomicBoolean(false)
         val task = FutureTask(Callable { if (claimed.compareAndSet(false, true)) action() else null })
-        if (!Handler(main).post(task)) return null
+        if (!Handler(main).post(task)) return false
         return try {
             task.get(4, TimeUnit.SECONDS)
+            true
         } catch (_: TimeoutException) {
-            if (claimed.compareAndSet(false, true)) null else task.get()
+            false
+        } catch (_: Throwable) {
+            false
         }
     }
 }
