@@ -12,9 +12,6 @@ import io.mo.xatype.config.ConfigManager
 class LogContentProvider : ContentProvider() {
 
     companion object {
-        const val AUTHORITY = "io.mo.xatype.logprovider"
-        val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY")
-
         const val METHOD_GET_CONFIG = "get_config"
     }
 

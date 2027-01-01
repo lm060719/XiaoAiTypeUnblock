@@ -10,10 +10,6 @@
 # Java class files
 *.class
 
-# Python verification-tool caches
-__pycache__/
-*.pyc
-
 # Generated files
 bin/
 gen/
@@ -64,7 +60,7 @@ app/proguard/
 ._*
 .Spotlight-V100
 .Trashes
-ehthumbs.db
+ethumbs.db
 Thumbs.db
 
 # Native build artifacts
