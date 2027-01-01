@@ -19,8 +19,8 @@
 ## 作用范围
 
 - `com.xiaomi.type`（超级小爱输入法）
-- `com.miui.phrase`（小爱短语 / 剪贴板面板）
-- `com.android.systemui`
+
+六个净化 Hook 全部安装在输入法进程内，其余系统应用不注入：`com.miui.phrase` 与 `com.android.systemui` 只服务于原仓库的剪贴板、外观等功能，随这些功能一并移除。
 
 ## 源码结构
 
@@ -28,7 +28,7 @@
 app/src/main/java/io/mo/xatype/
 ├── XiaoAiTypeModule.kt      # 模块入口，装载下列六项 Hook
 ├── hooks/                   # 六项净化 Hook
-├── compat/                  # 宿主符号 / 指纹匹配与适配上报基础设施
+├── compat/                  # 宿主符号 / 指纹匹配基础设施
 ├── config/                  # 净化开关配置（由设置页经 Provider 下发）
 ├── provider/                # 设置桥接 Provider 与调用方校验
 ├── util/                    # Hook 生命周期与日志工具
